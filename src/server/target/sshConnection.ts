@@ -140,7 +140,7 @@ export class SshConnection {
     const lastSignal = signalsSent.at(-1);
     if (lastSignal) return { exit: { exitCode: null, signal: `SIG${lastSignal}` } };
     if (await this.isMasterRunning()) return { exit };
-    return { exit, lastWords: `\r\nweb-shell: the connection to ${this.#alias} was lost\r\n` };
+    return { exit, lastWords: `\r\nThe connection to ${this.#alias} was lost.\r\n` };
   }
 
   // ssh keeps the first value it is given for an option, so the caller's options come first.

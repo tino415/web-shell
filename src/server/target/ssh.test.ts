@@ -211,7 +211,7 @@ describeOnTestMachine("over ssh to the test machine of the compose stack", () =>
       process.kill(masterProcessId(sockets), "SIGKILL");
 
       expect((await done).exit).toEqual({ exitCode: 255, signal: null });
-      expect(output()).toContain("web-shell: the connection to remote was lost");
+      expect(output()).toContain("\r\nThe connection to remote was lost.\r\n");
       await waitUntil(() => lossy.summary().status === "disconnected");
       expect((await runBlock(lossy, session, "pwd")).output).toBe(`${directory}\r\n`);
       await lossy.disconnect();

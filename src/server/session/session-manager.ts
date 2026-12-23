@@ -266,6 +266,7 @@ export class SessionManager {
   }
 
   private async refreshDirectory(session: Session): Promise<void> {
+    if (session.target.summary().status !== "connected") return;
     let cwd: string;
     try {
       cwd = await session.target.sessionCwd(session.summary.id);

@@ -237,6 +237,17 @@ describe("blocks", () => {
     expect(messagesOfType("sessionChanged")).toEqual([]);
   });
 
+  test("a block that ends with its machine's connection does not reconnect for the directory", async () => {
+    const manager = createManager();
+    const session = await manager.createSession("local");
+    manager.run(session.id, "sleep 60", size);
+    target.changeStatus("disconnected");
+    target.lastBlock().exit({ exitCode: 255, signal: null });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(target.cwdQuestions).toBe(0);
+  });
+
   test("input, resize and signal reach the running process", async () => {
     const manager = createManager();
     const session = await manager.createSession("local");

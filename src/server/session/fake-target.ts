@@ -57,6 +57,7 @@ export class FakeTarget implements Target {
   cwd = "/home/owner";
   connectCalls = 0;
   disconnectCalls = 0;
+  cwdQuestions = 0;
   readonly openedSessions: SessionId[] = [];
   readonly closedSessions: SessionId[] = [];
   readonly blocks: FakeBlockProcess[] = [];
@@ -101,6 +102,7 @@ export class FakeTarget implements Target {
   }
 
   async sessionCwd(): Promise<string> {
+    this.cwdQuestions++;
     return this.cwd;
   }
 
