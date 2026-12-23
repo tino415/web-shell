@@ -1,0 +1,130 @@
+import { createAdaptorServer } from "@hono/node-server";
+import { STATUS_CODES, type IncomingMessage, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { userInfo } from "node:os";
+import { join } from "node:path";
+import type { Duplex } from "node:stream";
+import { websocketPath } from "../../shared/protocol";
+import type { Completer } from "../completion/completer";
+import { preparePrivateHome, type Config } from "../config";
+import { HistoryFile } from "../session/history";
+import { SessionManager } from "../session/session-manager";
+import type { Target } from "../target/target";
+import { createApp } from "./app";
+import { Auth } from "./auth/auth";
+import { webAuthnCeremony, type PasskeyCeremony } from "./auth/ceremony";
+import { loginCookieFor, loginTokenFrom, type LoginCookie } from "./auth/login-cookie";
+import { SocketHub } from "./socket/socket-hub";
+
+export interface ServerOptions {
+  config: Config;
+  targets: Target[];
+  completer: Completer;
+  webRoot: string;
+  ceremony?: PasskeyCeremony;
+  user?: string;
+  now?: () => number;
+  pingIntervalMs?: number;
+  completionTimeoutMs?: number;
+}
+
+export interface RunningServer {
+  port: number;
+  close(): Promise<void>;
+}
+
+export async function startServer(options: ServerOptions): Promise<RunningServer> {
+  const { config } = options;
+  const now = options.now ?? Date.now;
+  const user = options.user ?? userInfo().username;
+  await preparePrivateHome(config.home);
+
+  const auth = await Auth.open({
+    home: config.home,
+    ceremony:
+      options.ceremony ?? webAuthnCeremony({ origin: config.origin, id: config.relyingPartyId }),
+    userName: user,
+    now,
+  });
+  const sessions = new SessionManager({
+    targets: options.targets,
+    history: new HistoryFile(join(config.home, "history.jsonl")),
+    now,
+  });
+  const hub = new SocketHub({
+    sessions,
+    completer: options.completer,
+    user,
+    pingIntervalMs: options.pingIntervalMs,
+    completionTimeoutMs: options.completionTimeoutMs,
+  });
+  const cookie = loginCookieFor(config.secureCookies);
+  const app = createApp({
+    origin: config.origin,
+    auth,
+    cookie,
+    webRoot: options.webRoot,
+    onLogout: (login) => hub.closeLogin(login.hash),
+  });
+
+  const server = createAdaptorServer({ fetch: app.fetch }) as Server;
+  server.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) => {
+    void acceptUpgrade({ request, socket, head, origin: config.origin, auth, cookie, hub });
+  });
+  await listen(server, config.listen.host, config.listen.port);
+
+  return {
+    port: (server.address() as AddressInfo).port,
+    async close() {
+      await hub.close();
+      await new Promise<void>((resolve) => {
+        server.close(() => resolve());
+        server.closeAllConnections();
+      });
+      await sessions.shutdown();
+    },
+  };
+}
+
+interface Upgrade {
+  request: IncomingMessage;
+  socket: Duplex;
+  head: Buffer;
+  origin: string;
+  auth: Auth;
+  cookie: LoginCookie;
+  hub: SocketHub;
+}
+
+async function acceptUpgrade({ request, socket, head, origin, auth, cookie, hub }: Upgrade) {
+  socket.on("error", () => socket.destroy());
+  if (pathOf(request.url) !== websocketPath) return refuseUpgrade(socket, 404);
+  if (request.headers.origin !== origin) return refuseUpgrade(socket, 403);
+  const login = await auth.findLogin(loginTokenFrom(request.headers.cookie, cookie));
+  if (!login) return refuseUpgrade(socket, 401);
+  hub.accept(request, socket, head, login.hash);
+}
+
+function refuseUpgrade(socket: Duplex, status: number): void {
+  socket.end(
+    `HTTP/1.1 ${status} ${STATUS_CODES[status]}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`,
+  );
+}
+
+function pathOf(url: string | undefined): string {
+  try {
+    return new URL(url ?? "/", "http://localhost").pathname;
+  } catch {
+    return "";
+  }
+}
+
+function listen(server: Server, host: string, port: number): Promise<void> {
+  return new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(port, host, () => {
+      server.off("error", reject);
+      resolve();
+    });
+  });
+}

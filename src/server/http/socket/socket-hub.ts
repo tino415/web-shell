@@ -1,0 +1,240 @@
+import type { IncomingMessage } from "node:http";
+import type { Duplex } from "node:stream";
+import { WebSocket, WebSocketServer } from "ws";
+import { emptyCompletion } from "../../../shared/completion";
+import type { ClientMessage, RequestId, ServerMessage, SessionId } from "../../../shared/protocol";
+import type { Completer } from "../../completion/completer";
+import { Refusal } from "../../session/refusal";
+import type { SessionEvent, SessionManager } from "../../session/session-manager";
+import { parseClientMessage } from "./client-message";
+
+export interface SocketHubOptions {
+  sessions: SessionManager;
+  completer: Completer;
+  user: string;
+  completionTimeoutMs?: number;
+  pingIntervalMs?: number;
+  maxBufferedBytes?: number;
+}
+
+interface Client {
+  socket: WebSocket;
+  loginId: string;
+  attached: Set<SessionId>;
+  alive: boolean;
+}
+
+type MessageOfType<T extends ClientMessage["type"]> = Extract<ClientMessage, { type: T }>;
+
+const maxMessageBytes = 1024 * 1024;
+const closeGraceMs = 1000;
+export const loggedOutCloseCode = 4401;
+
+export class SocketHub {
+  private readonly server = new WebSocketServer({ noServer: true, maxPayload: maxMessageBytes });
+  private readonly clients = new Set<Client>();
+  private readonly pingTimer: ReturnType<typeof setInterval>;
+  private readonly stopListening: () => void;
+  private readonly completionTimeoutMs: number;
+  private readonly maxBufferedBytes: number;
+
+  constructor(private readonly options: SocketHubOptions) {
+    this.completionTimeoutMs = options.completionTimeoutMs ?? 5000;
+    this.maxBufferedBytes = options.maxBufferedBytes ?? 16 * 1024 * 1024;
+    this.stopListening = options.sessions.onEvent((event) => this.deliver(event));
+    this.pingTimer = setInterval(() => this.pingClients(), options.pingIntervalMs ?? 30_000);
+    this.pingTimer.unref();
+  }
+
+  accept(request: IncomingMessage, socket: Duplex, head: Buffer, loginId: string): void {
+    this.server.handleUpgrade(request, socket, head, (webSocket) =>
+      this.connect(webSocket, loginId),
+    );
+  }
+
+  closeLogin(loginId: string): void {
+    for (const client of this.clients) {
+      if (client.loginId === loginId) client.socket.close(loggedOutCloseCode, "logged out");
+    }
+  }
+
+  async close(): Promise<void> {
+    clearInterval(this.pingTimer);
+    this.stopListening();
+    const closed = [...this.clients].map(
+      (client) =>
+        new Promise<void>((resolve) => {
+          client.socket.once("close", () => resolve());
+          client.socket.close(1001, "server shutting down");
+        }),
+    );
+    await Promise.race([Promise.all(closed), delay(closeGraceMs)]);
+    for (const client of this.clients) client.socket.terminate();
+    this.server.close();
+  }
+
+  private connect(socket: WebSocket, loginId: string): void {
+    const client: Client = { socket, loginId, attached: new Set(), alive: true };
+    this.clients.add(client);
+    socket.on("pong", () => (client.alive = true));
+    socket.on("close", () => this.clients.delete(client));
+    socket.on("error", () => socket.terminate());
+    socket.on("message", (data, isBinary) => {
+      if (isBinary) return;
+      const message = parseClientMessage(data.toString());
+      if (message) void this.handle(client, message);
+    });
+    const { sessions, user } = this.options;
+    this.send(client, {
+      type: "ready",
+      user,
+      targets: sessions.targetSummaries(),
+      sessions: sessions.sessionSummaries(),
+    });
+  }
+
+  private async handle(client: Client, message: ClientMessage): Promise<void> {
+    try {
+      await this.dispatch(client, message);
+    } catch (error) {
+      if ("requestId" in message) {
+        this.send(client, {
+          type: "failed",
+          requestId: message.requestId,
+          message: shortMessage(error),
+        });
+      }
+      if (!(error instanceof Refusal)) console.warn("web-shell:", shortMessage(error));
+    }
+  }
+
+  private async dispatch(client: Client, message: ClientMessage): Promise<void> {
+    const { sessions } = this.options;
+    switch (message.type) {
+      case "createSession":
+        return this.createSession(client, message);
+      case "closeSession":
+        await sessions.closeSession(message.sessionId);
+        return this.ok(client, message.requestId);
+      case "attachSession":
+        return this.attach(client, message);
+      case "run":
+        sessions.targetOfSession(message.sessionId);
+        client.attached.add(message.sessionId);
+        sessions.run(message.sessionId, message.line, message.size, message.requestId);
+        return;
+      case "input":
+        return sessions.input(message.blockId, message.data);
+      case "resize":
+        return sessions.resize(message.blockId, message.size);
+      case "signal":
+        return sessions.signal(message.blockId, message.signal);
+      case "removeBlock":
+        sessions.removeBlock(message.blockId);
+        return this.ok(client, message.requestId);
+      case "complete":
+        return this.complete(client, message);
+      case "history":
+        return this.history(client, message);
+      case "connectTarget":
+        await sessions.connectTarget(message.targetId);
+        return this.ok(client, message.requestId);
+    }
+  }
+
+  private async createSession(client: Client, message: MessageOfType<"createSession">) {
+    const session = await this.options.sessions.createSession(message.targetId);
+    client.attached.add(session.id);
+    this.send(client, { type: "sessionCreated", requestId: message.requestId, session });
+  }
+
+  private attach(client: Client, message: MessageOfType<"attachSession">): void {
+    const snapshot = this.options.sessions.snapshot(message.sessionId);
+    client.attached.add(message.sessionId);
+    this.send(client, {
+      type: "sessionAttached",
+      requestId: message.requestId,
+      session: snapshot.session,
+      blocks: snapshot.blocks,
+    });
+    for (const output of snapshot.output) this.send(client, output);
+  }
+
+  private async complete(client: Client, message: MessageOfType<"complete">): Promise<void> {
+    const target = this.options.sessions.targetOfSession(message.sessionId);
+    const request = { line: message.line, cursor: message.cursor };
+    const result = await withTimeout(
+      this.options.completer.complete(target, message.sessionId, request),
+      this.completionTimeoutMs,
+      () => emptyCompletion(message.cursor),
+    );
+    this.send(client, { type: "completion", requestId: message.requestId, result });
+  }
+
+  private async history(client: Client, message: MessageOfType<"history">): Promise<void> {
+    const entries = await this.options.sessions.queryHistory(message.query, message.limit);
+    this.send(client, { type: "historyResult", requestId: message.requestId, entries });
+  }
+
+  private ok(client: Client, requestId: RequestId): void {
+    this.send(client, { type: "ok", requestId });
+  }
+
+  private deliver(event: SessionEvent): void {
+    const text = JSON.stringify(event.message);
+    for (const client of this.clients) {
+      if (event.audience === "everyone" || client.attached.has(event.sessionId)) {
+        this.sendText(client, text);
+      }
+    }
+    if (event.message.type === "sessionClosed") {
+      for (const client of this.clients) client.attached.delete(event.message.sessionId);
+    }
+  }
+
+  private send(client: Client, message: ServerMessage): void {
+    this.sendText(client, JSON.stringify(message));
+  }
+
+  private sendText(client: Client, text: string): void {
+    if (client.socket.readyState !== WebSocket.OPEN) return;
+    if (client.socket.bufferedAmount > this.maxBufferedBytes) {
+      client.socket.terminate();
+      return;
+    }
+    client.socket.send(text);
+  }
+
+  private pingClients(): void {
+    for (const client of this.clients) {
+      if (!client.alive) {
+        client.socket.terminate();
+        continue;
+      }
+      client.alive = false;
+      client.socket.ping();
+    }
+  }
+}
+
+async function withTimeout<T>(work: Promise<T>, timeoutMs: number, fallback: () => T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timedOut = new Promise<T>((resolve) => {
+    timer = setTimeout(() => resolve(fallback()), timeoutMs);
+  });
+  try {
+    return await Promise.race([work, timedOut]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms).unref());
+}
+
+function shortMessage(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  const firstLine = message.split("\n")[0]!.trim();
+  return (firstLine || "failed").slice(0, 200);
+}

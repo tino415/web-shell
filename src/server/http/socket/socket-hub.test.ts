@@ -1,0 +1,361 @@
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { emptyCompletion } from "../../../shared/completion";
+import { websocketPath, type SessionSummary } from "../../../shared/protocol";
+import { TestClient, startTestServer, testOrigin, type TestServer } from "../test-support";
+import { loggedOutCloseCode } from "./socket-hub";
+
+const size = { cols: 80, rows: 24 };
+
+let server: TestServer;
+let cookie: string;
+const clients: TestClient[] = [];
+
+beforeEach(async () => {
+  server = await startTestServer({ options: { completionTimeoutMs: 200 } });
+  cookie = await server.enrolledLogin();
+});
+
+afterEach(async () => {
+  for (const client of clients.splice(0)) client.close();
+  await server.close();
+});
+
+async function connect(): Promise<TestClient> {
+  const client = await server.connect(cookie);
+  clients.push(client);
+  await client.waitFor("ready");
+  return client;
+}
+
+async function createSession(client: TestClient): Promise<SessionSummary> {
+  client.send({ type: "createSession", requestId: "create", targetId: "local" });
+  return (await client.waitFor("sessionCreated")).session;
+}
+
+describe("the upgrade", () => {
+  const socketUrl = () => server.url.replace("http", "ws") + websocketPath;
+
+  test("is refused without an Origin", async () => {
+    await expect(TestClient.open(socketUrl(), { Cookie: cookie })).rejects.toThrow(
+      "upgrade refused with 403",
+    );
+  });
+
+  test("is refused from another origin", async () => {
+    await expect(
+      TestClient.open(socketUrl(), { Origin: "http://evil.test", Cookie: cookie }),
+    ).rejects.toThrow("upgrade refused with 403");
+  });
+
+  test("is refused without a login cookie", async () => {
+    await expect(TestClient.open(socketUrl(), { Origin: testOrigin })).rejects.toThrow(
+      "upgrade refused with 401",
+    );
+  });
+
+  test("is refused with a forged cookie", async () => {
+    await expect(
+      TestClient.open(socketUrl(), { Origin: testOrigin, Cookie: "web-shell-login=forged" }),
+    ).rejects.toThrow("upgrade refused with 401");
+  });
+
+  test("is refused on another path", async () => {
+    await expect(
+      TestClient.open(server.url.replace("http", "ws") + "/other", {
+        Origin: testOrigin,
+        Cookie: cookie,
+      }),
+    ).rejects.toThrow("upgrade refused with 404");
+  });
+
+  test("with the origin and a login, the client is greeted with the state", async () => {
+    const client = await connect();
+
+    expect(client.messages[0]).toEqual({
+      type: "ready",
+      user: "owner",
+      targets: [{ id: "local", kind: "local", label: "local", status: "disconnected" }],
+      sessions: [],
+    });
+  });
+
+  test("logging out closes the sockets of that login", async () => {
+    const client = await connect();
+    await server.post("/api/auth/logout", {}, { Cookie: cookie });
+
+    expect(await client.waitForClose()).toBe(loggedOutCloseCode);
+  });
+});
+
+describe("sessions and blocks over the socket", () => {
+  test("a block runs from start to exit", async () => {
+    const client = await connect();
+    const session = await createSession(client);
+
+    client.send({ type: "run", requestId: "run-1", sessionId: session.id, line: "ls", size });
+    const started = await client.waitFor("blockStarted");
+    server.target.lastBlock().print("file\n");
+    await client.waitFor("blockOutput");
+    server.target.lastBlock().exit({ exitCode: 0, signal: null });
+    const exited = await client.waitFor("blockExited");
+
+    expect(started.requestId).toBe("run-1");
+    expect(started.block.line).toBe("ls");
+    expect(client.ofType("blockOutput")).toEqual([
+      { type: "blockOutput", blockId: started.block.id, offset: 0, data: "file\n" },
+    ]);
+    expect(exited.block.state).toMatchObject({ status: "exited", exitCode: 0 });
+  });
+
+  test("input, resize and signal reach the block", async () => {
+    const client = await connect();
+    const session = await createSession(client);
+    client.send({ type: "run", requestId: "run", sessionId: session.id, line: "cat", size });
+    const { block } = await client.waitFor("blockStarted");
+
+    client.send({ type: "input", blockId: block.id, data: "hi\r" });
+    client.send({ type: "resize", blockId: block.id, size: { cols: 50, rows: 20 } });
+    client.send({ type: "signal", blockId: block.id, signal: "INT" });
+    const process = server.target.lastBlock();
+
+    await expect.poll(() => process.signals).toEqual(["INT"]);
+    expect(process.written).toEqual(["hi\r"]);
+    expect(process.sizes).toEqual([{ cols: 50, rows: 20 }]);
+  });
+
+  test("two clients on one session both get its block events", async () => {
+    const first = await connect();
+    const second = await connect();
+    const session = await createSession(first);
+    second.send({ type: "attachSession", requestId: "attach", sessionId: session.id });
+    await second.waitFor("sessionAttached");
+
+    first.send({ type: "run", requestId: "run", sessionId: session.id, line: "date", size });
+    await first.waitFor("blockStarted");
+    server.target.lastBlock().print("today");
+    server.target.lastBlock().exit();
+
+    for (const client of [first, second]) {
+      await client.waitFor("blockExited");
+      expect(client.ofType("blockOutput").map((message) => message.data)).toEqual(["today"]);
+    }
+  });
+
+  test("a client that is not attached gets no block events", async () => {
+    const runner = await connect();
+    const bystander = await connect();
+    const session = await createSession(runner);
+    runner.send({ type: "run", requestId: "run", sessionId: session.id, line: "date", size });
+    await runner.waitFor("blockStarted");
+    server.target.lastBlock().exit();
+    await runner.waitFor("blockExited");
+    await bystander.waitFor("sessionChanged");
+
+    expect(bystander.ofType("blockStarted")).toEqual([]);
+    expect(bystander.ofType("sessionChanged").map((message) => message.session.id)).toEqual([
+      session.id,
+    ]);
+  });
+
+  test("attaching answers the blocks and then replays their output", async () => {
+    const runner = await connect();
+    const session = await createSession(runner);
+    runner.send({ type: "run", requestId: "run", sessionId: session.id, line: "seq 2", size });
+    const { block } = await runner.waitFor("blockStarted");
+    server.target.lastBlock().print("1\n");
+    await runner.waitFor("blockOutput");
+    server.target.lastBlock().print("2\n");
+    await runner.waitFor("blockOutput", (message) => message.offset === 2);
+
+    const late = await connect();
+    late.send({ type: "attachSession", requestId: "attach", sessionId: session.id });
+    await late.waitFor("blockOutput", (message) => message.offset === 2);
+
+    expect(late.messages.slice(1)).toEqual([
+      { type: "sessionAttached", requestId: "attach", session, blocks: [block] },
+      { type: "blockOutput", blockId: block.id, offset: 0, data: "1\n" },
+      { type: "blockOutput", blockId: block.id, offset: 2, data: "2\n" },
+    ]);
+  });
+
+  test("a client that disconnects loses nothing", async () => {
+    const first = await connect();
+    const session = await createSession(first);
+    first.send({ type: "run", requestId: "run", sessionId: session.id, line: "top", size });
+    const { block } = await first.waitFor("blockStarted");
+    first.close();
+    await first.waitForClose();
+    server.target.lastBlock().print("still running");
+
+    const again = await connect();
+    expect(again.messages[0]).toMatchObject({ type: "ready", sessions: [session] });
+    again.send({ type: "attachSession", requestId: "attach", sessionId: session.id });
+    const output = await again.waitFor("blockOutput");
+
+    expect(output).toEqual({
+      type: "blockOutput",
+      blockId: block.id,
+      offset: 0,
+      data: "still running",
+    });
+    expect(server.target.lastBlock().signals).toEqual([]);
+  });
+
+  test("closing and removing answer ok and tell the others", async () => {
+    const client = await connect();
+    const other = await connect();
+    const session = await createSession(client);
+    client.send({ type: "run", requestId: "run", sessionId: session.id, line: "true", size });
+    const { block } = await client.waitFor("blockStarted");
+    server.target.lastBlock().exit();
+    await client.waitFor("blockExited");
+
+    client.send({ type: "removeBlock", requestId: "remove", blockId: block.id });
+    await client.waitFor("ok", (message) => message.requestId === "remove");
+    client.send({ type: "closeSession", requestId: "close", sessionId: session.id });
+    await client.waitFor("ok", (message) => message.requestId === "close");
+
+    expect(client.ofType("blockRemoved")).toEqual([{ type: "blockRemoved", blockId: block.id }]);
+    expect(await other.waitFor("sessionClosed")).toEqual({
+      type: "sessionClosed",
+      sessionId: session.id,
+    });
+  });
+
+  test("connecting a target answers ok and announces the target", async () => {
+    const client = await connect();
+    client.send({ type: "connectTarget", requestId: "connect", targetId: "local" });
+    await client.waitFor("ok");
+
+    const changed = await client.waitFor("targetChanged", (m) => m.target.status === "connected");
+    expect(changed.target.id).toBe("local");
+  });
+
+  test("the history answers the newest matching lines", async () => {
+    const client = await connect();
+    const session = await createSession(client);
+    for (const line of ["make test", "ls", "make build"]) {
+      client.send({ type: "run", requestId: line, sessionId: session.id, line, size });
+      await client.waitFor("blockStarted", (message) => message.requestId === line);
+      server.target.lastBlock().exit();
+      await client.waitFor("blockExited", (message) => message.block.line === line);
+    }
+
+    await expect
+      .poll(async () => {
+        client.send({
+          type: "history",
+          requestId: "h",
+          sessionId: session.id,
+          query: "make",
+          limit: 5,
+        });
+        const answers = await client.waitFor("historyResult");
+        client.messages.splice(client.messages.indexOf(answers), 1);
+        return answers.entries.map((entry) => entry.line);
+      })
+      .toEqual(["make build", "make test"]);
+  });
+});
+
+describe("failures and validation", () => {
+  test("a request that fails answers a short message", async () => {
+    const client = await connect();
+    client.send({ type: "run", requestId: "run", sessionId: "missing", line: "ls", size });
+
+    expect(await client.waitFor("failed")).toEqual({
+      type: "failed",
+      requestId: "run",
+      message: "no such session",
+    });
+  });
+
+  test("an error from the target answers its first line, never a stack", async () => {
+    const client = await connect();
+    server.target.openSession = async () => {
+      throw new Error("agent did not start\n    at somewhere (file.ts:1:1)");
+    };
+    client.send({ type: "createSession", requestId: "create", targetId: "local" });
+
+    expect(await client.waitFor("failed")).toEqual({
+      type: "failed",
+      requestId: "create",
+      message: "agent did not start",
+    });
+  });
+
+  test("malformed messages are dropped and the connection keeps serving", async () => {
+    const client = await connect();
+    client.send("not json");
+    client.send({ type: "exec", requestId: "x", line: "id" });
+    client.send({ type: "createSession", requestId: 5, targetId: "local" });
+    client.socket.send(
+      Buffer.from(JSON.stringify({ type: "connectTarget", requestId: "bin", targetId: "local" })),
+      {
+        binary: true,
+      },
+    );
+    client.send({ type: "connectTarget", requestId: "good", targetId: "local" });
+
+    await client.waitFor("ok", (message) => message.requestId === "good");
+    expect(client.ofType("ok")).toEqual([{ type: "ok", requestId: "good" }]);
+    expect(client.ofType("failed")).toEqual([]);
+  });
+});
+
+describe("completion", () => {
+  test("the completer answers through the socket", async () => {
+    const client = await connect();
+    const session = await createSession(client);
+    server.completer.answer = async (cursor) => ({
+      ...emptyCompletion(cursor),
+      replaceStart: 0,
+      candidates: [
+        { insertText: "git", label: "git", kind: "command", source: "commands", appendSpace: true },
+      ],
+    });
+
+    client.send({ type: "complete", requestId: "c", sessionId: session.id, line: "gi", cursor: 2 });
+    const answer = await client.waitFor("completion");
+
+    expect(answer.result.candidates.map((candidate) => candidate.insertText)).toEqual(["git"]);
+  });
+
+  test("a completion that takes too long answers empty", async () => {
+    const client = await connect();
+    const session = await createSession(client);
+    server.completer.answer = () => new Promise(() => {});
+
+    client.send({ type: "complete", requestId: "c", sessionId: session.id, line: "gi", cursor: 2 });
+
+    expect(await client.waitFor("completion")).toEqual({
+      type: "completion",
+      requestId: "c",
+      result: emptyCompletion(2),
+    });
+  });
+});
+
+describe("liveness", () => {
+  test("a client that stops answering pings is dropped", async () => {
+    const pinging = await startTestServer({ options: { pingIntervalMs: 50 } });
+    const pingCookie = await pinging.enrolledLogin();
+    const silent = await TestClient.open(
+      pinging.url.replace("http", "ws") + websocketPath,
+      { Origin: testOrigin, Cookie: pingCookie },
+      { autoPong: false },
+    );
+
+    expect(await silent.waitForClose()).toBe(1006);
+    await pinging.close();
+  });
+
+  test("closing the server closes the sockets and disconnects the targets", async () => {
+    const client = await connect();
+    await server.close();
+
+    expect(await client.waitForClose()).toBe(1001);
+    expect(server.target.disconnectCalls).toBe(1);
+    server = await startTestServer();
+  });
+});
