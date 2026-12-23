@@ -7,6 +7,7 @@ import { websocketPath } from "../../shared/protocol";
 import type { Completer } from "../completion/completer";
 import { preparePrivateHome, type Config } from "../config";
 import { HistoryFile, historyPath, type History } from "../session/history";
+import { SavedCommands, savedCommandsPath } from "../session/saved-commands";
 import { SessionManager } from "../session/session-manager";
 import type { Target } from "../target/target";
 import { createApp } from "./app";
@@ -57,8 +58,10 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     history: options.history ?? new HistoryFile(historyPath(config.home)),
     now,
   });
+  const savedCommands = await SavedCommands.open(savedCommandsPath(config.home), now);
   const hub = new SocketHub({
     sessions,
+    savedCommands,
     completer: options.completer,
     user,
     isLoginCurrent: (loginId) => auth.isLoginCurrent(loginId),

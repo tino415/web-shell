@@ -84,11 +84,22 @@ const parsers: { [K in ClientMessage["type"]]: ParserOf<K> } = {
     requestId: identifier(m, "requestId"),
     targetId: identifier(m, "targetId"),
   }),
+  saveCommand: (m) => ({
+    type: "saveCommand",
+    requestId: identifier(m, "requestId"),
+    line: text(m, "line", maxSavedLineLength),
+  }),
+  forgetCommand: (m) => ({
+    type: "forgetCommand",
+    requestId: identifier(m, "requestId"),
+    line: text(m, "line", maxSavedLineLength),
+  }),
 };
 
 const maxIdentifierLength = 128;
 const maxLineLength = 64 * 1024;
 const maxInputLength = 256 * 1024;
+const maxSavedLineLength = 4096;
 const maxHistoryLimit = 1000;
 const maxTerminalDimension = 1000;
 const blockSignals: readonly BlockSignal[] = ["INT", "TERM", "KILL", "HUP", "QUIT"];

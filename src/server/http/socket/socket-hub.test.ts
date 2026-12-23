@@ -253,7 +253,7 @@ describe("sessions and blocks over the socket", () => {
     late.send({ type: "attachSession", requestId: "attach", sessionId: session.id });
     await late.waitFor("sessionReplayed");
 
-    expect(late.messages.slice(1)).toEqual([
+    expect(late.messages.slice(2)).toEqual([
       { type: "sessionAttached", requestId: "attach", session, blocks: [block] },
       { type: "blockOutput", blockId: block.id, offset: 0, data: "1\n" },
       { type: "blockOutput", blockId: block.id, offset: 2, data: "2\n" },
@@ -338,6 +338,66 @@ describe("sessions and blocks over the socket", () => {
         return answers.entries.map((entry) => entry.line);
       })
       .toEqual(["make build", "make test"]);
+  });
+});
+
+describe("saved commands", () => {
+  test("arrive right after ready", async () => {
+    const client = await server.connect(cookie);
+    clients.push(client);
+
+    expect(await client.waitFor("savedCommands")).toEqual({ type: "savedCommands", commands: [] });
+    expect(client.messages.map((message) => message.type)).toEqual(["ready", "savedCommands"]);
+  });
+
+  test("a saved line is answered ok and announced to every client", async () => {
+    const client = await connect();
+    const other = await connect();
+    client.send({ type: "saveCommand", requestId: "save", line: "git status" });
+    await client.waitFor("ok");
+
+    const commands = [{ line: "git status", savedAt: server.clock.time }];
+    for (const each of [client, other]) {
+      expect(
+        await each.waitFor("savedCommands", (message) => message.commands.length === 1),
+      ).toEqual({ type: "savedCommands", commands });
+    }
+  });
+
+  test("a forgotten line is announced without it", async () => {
+    const client = await connect();
+    client.send({ type: "saveCommand", requestId: "save", line: "git status" });
+    await client.waitFor("savedCommands", (message) => message.commands.length === 1);
+    client.send({ type: "forgetCommand", requestId: "forget", line: "git status" });
+
+    expect(
+      await client.waitFor("savedCommands", (message) => message.commands.length === 0),
+    ).toEqual({ type: "savedCommands", commands: [] });
+  });
+
+  test("are kept for the next server", async () => {
+    const client = await connect();
+    client.send({ type: "saveCommand", requestId: "save", line: "make test" });
+    await client.waitFor("ok");
+    client.close();
+    await server.restart();
+
+    const next = await server.connect(cookie);
+    clients.push(next);
+    expect((await next.waitFor("savedCommands")).commands.map((each) => each.line)).toEqual([
+      "make test",
+    ]);
+  });
+
+  test("an empty line is refused with its reason", async () => {
+    const client = await connect();
+    client.send({ type: "saveCommand", requestId: "save", line: " " });
+
+    expect(await client.waitFor("failed")).toEqual({
+      type: "failed",
+      requestId: "save",
+      message: "An empty line cannot be saved.",
+    });
   });
 });
 

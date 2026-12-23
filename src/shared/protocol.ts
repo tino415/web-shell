@@ -41,6 +41,11 @@ export interface HistoryEntry {
   exitCode: number | null;
 }
 
+export interface SavedCommand {
+  line: string;
+  savedAt: number;
+}
+
 export type ClientMessage =
   | { type: "createSession"; requestId: RequestId; targetId: string }
   | { type: "closeSession"; requestId: RequestId; sessionId: SessionId }
@@ -52,7 +57,9 @@ export type ClientMessage =
   | { type: "removeBlock"; requestId: RequestId; blockId: BlockId }
   | ({ type: "complete"; requestId: RequestId; sessionId: SessionId } & CompletionRequest)
   | { type: "history"; requestId: RequestId; sessionId: SessionId; query: string; limit: number }
-  | { type: "connectTarget"; requestId: RequestId; targetId: string };
+  | { type: "connectTarget"; requestId: RequestId; targetId: string }
+  | { type: "saveCommand"; requestId: RequestId; line: string }
+  | { type: "forgetCommand"; requestId: RequestId; line: string };
 
 export type ServerMessage =
   | { type: "ready"; user: string; targets: TargetSummary[]; sessions: SessionSummary[] }
@@ -73,6 +80,7 @@ export type ServerMessage =
   | { type: "blockRemoved"; blockId: BlockId }
   | { type: "completion"; requestId: RequestId; result: CompletionResult }
   | { type: "historyResult"; requestId: RequestId; entries: HistoryEntry[] }
+  | { type: "savedCommands"; commands: SavedCommand[] }
   | { type: "ok"; requestId: RequestId }
   | { type: "failed"; requestId: RequestId; message: string };
 

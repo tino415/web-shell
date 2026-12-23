@@ -16,6 +16,8 @@ const validMessages: ClientMessage[] = [
   { type: "complete", requestId: "r", sessionId: "s", line: "git ch", cursor: 6 },
   { type: "history", requestId: "r", sessionId: "s", query: "", limit: 20 },
   { type: "connectTarget", requestId: "r", targetId: "local" },
+  { type: "saveCommand", requestId: "r", line: "git status" },
+  { type: "forgetCommand", requestId: "r", line: "git status" },
 ];
 
 describe("valid messages", () => {
@@ -55,6 +57,11 @@ describe("invalid messages", () => {
       JSON.stringify({ type: "resize", blockId: "b", size: { cols: 80.5, rows: 24 } }),
     ],
     ["an unknown signal", JSON.stringify({ type: "signal", blockId: "b", signal: "STOP" })],
+    [
+      "a saved line longer than 4096 characters",
+      JSON.stringify({ type: "saveCommand", requestId: "r", line: "x".repeat(4097) }),
+    ],
+    ["a saved command without a line", JSON.stringify({ type: "forgetCommand", requestId: "r" })],
     [
       "a cursor beyond the line",
       JSON.stringify({ type: "complete", requestId: "r", sessionId: "s", line: "ls", cursor: 3 }),

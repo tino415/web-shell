@@ -2,14 +2,22 @@ import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import { WebSocket, WebSocketServer } from "ws";
 import { emptyCompletion } from "../../../shared/completion";
-import type { ClientMessage, RequestId, ServerMessage, SessionId } from "../../../shared/protocol";
+import type {
+  ClientMessage,
+  RequestId,
+  SavedCommand,
+  ServerMessage,
+  SessionId,
+} from "../../../shared/protocol";
 import type { Completer } from "../../completion/completer";
 import { Refusal } from "../../session/refusal";
+import type { SavedCommands } from "../../session/saved-commands";
 import type { SessionEvent, SessionManager } from "../../session/session-manager";
 import { parseClientMessage } from "./client-message";
 
 export interface SocketHubOptions {
   sessions: SessionManager;
+  savedCommands: SavedCommands;
   completer: Completer;
   user: string;
   isLoginCurrent: (loginId: string) => boolean;
@@ -37,14 +45,17 @@ export class SocketHub {
   private readonly clients = new Set<Client>();
   private readonly pingTimer: ReturnType<typeof setInterval>;
   private readonly loginTimer: ReturnType<typeof setInterval>;
-  private readonly stopListening: () => void;
+  private readonly stopListening: (() => void)[];
   private readonly completionTimeoutMs: number;
   private readonly maxBufferedBytes: number;
 
   constructor(private readonly options: SocketHubOptions) {
     this.completionTimeoutMs = options.completionTimeoutMs ?? 5000;
     this.maxBufferedBytes = options.maxBufferedBytes ?? 16 * 1024 * 1024;
-    this.stopListening = options.sessions.onEvent((event) => this.deliver(event));
+    this.stopListening = [
+      options.sessions.onEvent((event) => this.deliver(event)),
+      options.savedCommands.onChange((commands) => this.announceSavedCommands(commands)),
+    ];
     this.pingTimer = setInterval(() => this.pingClients(), options.pingIntervalMs ?? 30_000);
     this.pingTimer.unref();
     this.loginTimer = setInterval(
@@ -69,7 +80,7 @@ export class SocketHub {
   async close(): Promise<void> {
     clearInterval(this.pingTimer);
     clearInterval(this.loginTimer);
-    this.stopListening();
+    for (const stop of this.stopListening) stop();
     const closed = [...this.clients].map(
       (client) =>
         new Promise<void>((resolve) => {
@@ -93,13 +104,14 @@ export class SocketHub {
       const message = parseClientMessage(data.toString());
       if (message) void this.handle(client, message);
     });
-    const { sessions, user } = this.options;
+    const { sessions, savedCommands, user } = this.options;
     this.send(client, {
       type: "ready",
       user,
       targets: sessions.targetSummaries(),
       sessions: sessions.sessionSummaries(),
     });
+    this.send(client, { type: "savedCommands", commands: savedCommands.list() });
   }
 
   private async handle(client: Client, message: ClientMessage): Promise<void> {
@@ -152,6 +164,12 @@ export class SocketHub {
       case "connectTarget":
         await sessions.connectTarget(message.targetId);
         return this.ok(client, message.requestId);
+      case "saveCommand":
+        await this.options.savedCommands.save(message.line);
+        return this.ok(client, message.requestId);
+      case "forgetCommand":
+        await this.options.savedCommands.forget(message.line);
+        return this.ok(client, message.requestId);
     }
   }
 
@@ -196,6 +214,11 @@ export class SocketHub {
 
   private ok(client: Client, requestId: RequestId): void {
     this.send(client, { type: "ok", requestId });
+  }
+
+  private announceSavedCommands(commands: SavedCommand[]): void {
+    const text = JSON.stringify({ type: "savedCommands", commands } satisfies ServerMessage);
+    for (const client of this.clients) this.sendText(client, text);
   }
 
   private deliver(event: SessionEvent): void {

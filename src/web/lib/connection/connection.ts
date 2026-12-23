@@ -45,6 +45,8 @@ export interface AnswerTo {
   complete: MessageOf<"completion">;
   history: MessageOf<"historyResult">;
   connectTarget: MessageOf<"ok">;
+  saveCommand: MessageOf<"ok">;
+  forgetCommand: MessageOf<"ok">;
 }
 
 export class RequestFailed extends Error {
