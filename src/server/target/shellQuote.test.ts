@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
-import { quoteShellWord, shellCommand } from "./shellQuote";
+import { commandForEveryLoginShell, quoteShellWord, shellCommand } from "./shellQuote";
 
 const awkwardWords = [
   "",
@@ -59,3 +59,44 @@ describe("quoteShellWord", () => {
     expect(quoteShellWord("it's")).toBe(`'it'\\''s'`);
   });
 });
+
+describe("commandForEveryLoginShell", () => {
+  const wordsEveryShellReads = awkwardWords.filter((word) => !/['\\\n!]/.test(word));
+  const shells = ["sh", "dash", "bash", "fish", "csh", "tcsh", "zsh"].filter(isInstalled);
+
+  for (const shell of shells) {
+    it(`gives ${shell} back every word as it was`, () => {
+      const command = commandForEveryLoginShell(["printf", "%s@@", ...wordsEveryShellReads]);
+      const output = execFileSync(shell, ["-c", command], { encoding: "utf8" });
+      expect(output.split("@@").slice(0, -1)).toEqual(wordsEveryShellReads);
+    });
+  }
+
+  it("is tried at least under sh and fish", () => {
+    expect(shells).toEqual(expect.arrayContaining(["sh", "fish"]));
+  });
+
+  it("quotes every word but a plain one", () => {
+    expect(commandForEveryLoginShell(["sh", "-c", "exec bash", "$1", "a.b/c_d-e"])).toBe(
+      "sh -c 'exec bash' '$1' a.b/c_d-e",
+    );
+  });
+
+  it.each(["it's", "back\\slash", "line\nbreak", "!event"])(
+    "refuses %j, which some login shell would read otherwise",
+    (word) => {
+      expect(() => commandForEveryLoginShell([word])).toThrow(
+        "cannot be quoted for every login shell",
+      );
+    },
+  );
+});
+
+function isInstalled(shell: string): boolean {
+  try {
+    execFileSync("sh", ["-c", `command -v ${shell}`], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+}

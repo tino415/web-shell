@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import { agentBootstrapCommand, noBashMessage } from "./sshBootstrap";
 import { TemporaryDirectories } from "./testing";
 
@@ -12,8 +12,17 @@ interface ShellRun {
 }
 
 function runUnderSh(command: string, input: string, env: NodeJS.ProcessEnv): Promise<ShellRun> {
+  return runUnder("/bin/sh", command, input, env);
+}
+
+function runUnder(
+  loginShell: string,
+  command: string,
+  input: string,
+  env: NodeJS.ProcessEnv,
+): Promise<ShellRun> {
   return new Promise((resolve) => {
-    const shell = spawn("/bin/sh", ["-c", command], { env });
+    const shell = spawn(loginShell, ["-c", command], { env });
     let stdout = "";
     let stderr = "";
     shell.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString("utf8")));
@@ -51,6 +60,20 @@ describe("the agent bootstrap command", () => {
     expect(run.stdout).toBe("echo:after\n");
   });
 
+  it("starts the same from a fish login shell", async () => {
+    const run = await runUnder(
+      "fish",
+      agentBootstrapCommand(echoEveryLine),
+      `${echoEveryLine}first\n`,
+      {
+        PATH: process.env.PATH,
+        HOME: directories.make(),
+      },
+    );
+
+    expect(run).toEqual({ exitCode: 0, stdout: "echo:first\n", stderr: "" });
+  });
+
   it("says so plainly when the machine has no bash", async () => {
     const pathWithoutBash = directories.make();
 
@@ -59,6 +82,23 @@ describe("the agent bootstrap command", () => {
     });
 
     expect(run).toEqual({ exitCode: 127, stdout: "", stderr: `${noBashMessage}\n` });
-    directories.removeAll();
+  });
+
+  it("says so plainly from a fish login shell too", async () => {
+    const pathWithoutBash = directories.make();
+
+    const run = await runUnder(
+      "/usr/bin/fish",
+      agentBootstrapCommand(echoEveryLine),
+      echoEveryLine,
+      {
+        PATH: pathWithoutBash,
+        HOME: directories.make(),
+      },
+    );
+
+    expect(run).toEqual({ exitCode: 127, stdout: "", stderr: `${noBashMessage}\n` });
   });
 });
+
+afterAll(() => directories.removeAll());
