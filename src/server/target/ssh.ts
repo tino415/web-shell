@@ -21,8 +21,7 @@ export function createSshTarget(options: SshTargetOptions): AgentTarget {
     { id: sshTargetId(options.alias), kind: "ssh", label: options.alias },
     {
       startAgent: () => connection.startAgent(),
-      spawnUnderTerminal: (argv, size, signalThroughAgent) =>
-        connection.spawnBlock(argv, size, signalThroughAgent),
+      spawnUnderTerminal: (argv, size, signals) => connection.spawnBlock(argv, size, signals),
       close: () => connection.close(),
     },
     { keepSessionsWhenCutOff: true, ...options.agent },

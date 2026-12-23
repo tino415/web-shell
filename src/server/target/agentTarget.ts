@@ -3,12 +3,19 @@ import type { MachineFacts, TargetKind, TargetStatus, TargetSummary } from "../.
 import type { BlockSignal, SessionId, TerminalSize } from "../../shared/protocol";
 import {
   AgentClient,
+  AgentFailure,
   type AgentChange,
   type AgentClientOptions,
   type AgentProcess,
 } from "../agent/agentClient";
 import { agentShellArguments } from "../agent/agentScript";
 import { UnencodableRequestError, splitFields, takeFields } from "../agent/wire";
+import {
+  blockNotRunningMessage,
+  deliverOnceLauncherIsUp,
+  type BlockSignalRoute,
+  type SignalOutcome,
+} from "./blockSignals";
 import { completionWords } from "./completionWords";
 import { PendingBlock } from "./pendingBlock";
 import type {
@@ -22,11 +29,7 @@ import type {
 
 export interface TargetTransport {
   startAgent(): AgentProcess | Promise<AgentProcess>;
-  spawnUnderTerminal(
-    argv: string[],
-    size: TerminalSize,
-    signalThroughAgent: (signal: BlockSignal) => Promise<void>,
-  ): BlockProcess;
+  spawnUnderTerminal(argv: string[], size: TerminalSize, signals: BlockSignalRoute): BlockProcess;
   close?(): Promise<void>;
 }
 
@@ -40,6 +43,7 @@ const factsTimeoutMs = 30_000;
 const openSessionTimeoutMs = 20_000;
 const completionTimeoutMs = 8_000;
 const captureMarginMs = 5_000;
+const signalCommandDeadlineMs = 5_000;
 
 const answerWithoutSpec: BashCompletionAnswer = {
   words: [],
@@ -274,12 +278,33 @@ export class AgentTarget implements Target {
         `${hello.sessionsDirectory}/blocks/${blockKey}`,
       ],
       size,
-      (signal) => this.#signalThroughAgent(blockKey, signal),
+      {
+        throughAgent: (signal) =>
+          deliverOnceLauncherIsUp(() => this.#signalThroughAgent(blockKey, signal)),
+        commandOnMachine: (signal) => [
+          hello.bashPath,
+          ...agentShellArguments,
+          `${hello.runtimeDirectory}/worker.bash`,
+          hello.runtimeDirectory,
+          String(signalCommandDeadlineMs),
+          "signal-block",
+          blockKey,
+          signal,
+        ],
+      },
     );
   }
 
-  async #signalThroughAgent(blockKey: string, signal: BlockSignal): Promise<void> {
-    await this.#client.request("signal-block", [blockKey, signal]);
+  async #signalThroughAgent(blockKey: string, signal: BlockSignal): Promise<SignalOutcome> {
+    if (this.#client.hello === null) return "failed";
+    try {
+      await this.#client.request("signal-block", [blockKey, signal]);
+      return "delivered";
+    } catch (error) {
+      const notRunning =
+        error instanceof AgentFailure && error.message.includes(blockNotRunningMessage);
+      return notRunning ? "notRunning" : "failed";
+    }
   }
 
   async #liveSession(sessionId: SessionId): Promise<string> {

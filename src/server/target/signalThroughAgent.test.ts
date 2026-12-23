@@ -3,7 +3,7 @@ import type { BlockSignal } from "../../shared/protocol";
 import { AgentTarget } from "./agentTarget";
 import { startLocalAgent } from "./local";
 import { TerminalBlock, openTerminal } from "./terminalBlock";
-import { TemporaryDirectories, freshSession, signalAProgram } from "./testing";
+import { TemporaryDirectories, finished, freshSession, signalAProgram } from "./testing";
 
 const directories = new TemporaryDirectories();
 let target: AgentTarget;
@@ -13,9 +13,9 @@ beforeAll(async () => {
     { id: "agent-signals", kind: "local", label: "agent signals" },
     {
       startAgent: () => startLocalAgent(process.env),
-      spawnUnderTerminal: (argv, size, signalThroughAgent) =>
+      spawnUnderTerminal: (argv, size, signals) =>
         new TerminalBlock(openTerminal(argv, size, process.env), {
-          deliverSignal: (signal) => void signalThroughAgent(signal),
+          deliverSignal: (signal) => void signals.throughAgent(signal),
         }),
     },
   );
@@ -48,6 +48,38 @@ describe("a signal sent through the agent", () => {
       stillRunning: false,
       exit: { exitCode: null, signal: "SIGKILL" },
     });
+  });
+
+  it("reaches a block that was not up yet when it was sent", async () => {
+    const slowToStart = new AgentTarget(
+      { id: "slow-blocks", kind: "local", label: "slow blocks" },
+      {
+        startAgent: () => startLocalAgent(process.env),
+        spawnUnderTerminal: (argv, size, signals) =>
+          new TerminalBlock(
+            openTerminal(
+              ["sh", "-c", 'sleep 0.5; exec "$@"', "slow-start", ...argv],
+              size,
+              process.env,
+            ),
+            { deliverSignal: (signal) => void signals.throughAgent(signal) },
+          ),
+      },
+    );
+    try {
+      const session = await freshSession(slowToStart);
+      const block = slowToStart.spawnBlock(session, "sleep 20; echo finished", {
+        cols: 80,
+        rows: 24,
+      });
+      const done = finished(block);
+
+      block.signal("INT");
+
+      expect(await done).toEqual({ output: "", exit: { exitCode: null, signal: "SIGINT" } });
+    } finally {
+      await slowToStart.disconnect();
+    }
   });
 
   it("fails for a block the agent never launched", async () => {

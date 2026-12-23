@@ -233,6 +233,49 @@ describeOnTestMachine("over ssh to the test machine of the compose stack", () =>
         exit: { exitCode: null, signal: "SIGKILL" },
       });
     });
+
+    describe("a signal the machine cannot deliver", () => {
+      const lineHidingItsLauncher =
+        'rm -f -- "$__ws_block_launcher_file"; echo ready; sleep 4; echo survived';
+
+      it("leaves the block running when it is INT", async () => {
+        const session = await freshSession(target);
+        const block = target.spawnBlock(session, lineHidingItsLauncher, { cols: 80, rows: 24 });
+        const output = outputSoFar(block);
+        const done = finished(block);
+        await waitUntil(() => output().includes("ready"));
+        block.signal("INT");
+        expect((await done).exit).toEqual({ exitCode: 0, signal: null });
+        expect(output()).toContain("survived");
+      });
+
+      it("ends the block when it is TERM", async () => {
+        const session = await freshSession(target);
+        const block = target.spawnBlock(session, lineHidingItsLauncher, { cols: 80, rows: 24 });
+        const output = outputSoFar(block);
+        const done = finished(block);
+        await waitUntil(() => output().includes("ready"));
+        block.signal("TERM");
+        expect((await done).exit).toEqual({ exitCode: null, signal: "SIGTERM" });
+        expect(output()).not.toContain("survived");
+      });
+    });
+
+    it("passes a signal ahead of a slow request waiting in the agent", async () => {
+      const session = await freshSession(target);
+      const block = target.spawnBlock(session, "echo ready; sleep 30", { cols: 80, rows: 24 });
+      const output = outputSoFar(block);
+      const done = finished(block);
+      await waitUntil(() => output().includes("ready"));
+      const slowRequest = target.capture({ argv: ["sleep", "3"], timeoutMs: 5_000, maxBytes: 10 });
+      const signalledAt = Date.now();
+
+      block.signal("TERM");
+      await done;
+
+      expect(Date.now() - signalledAt).toBeLessThan(1_500);
+      await slowRequest;
+    });
   });
 
   describe("the agent bootstrap", () => {

@@ -427,9 +427,11 @@ agent_signal_block() {
     printf 'invalid block signal\n' >&2
     return 1
   fi
-  if ! launcher=$(<"$agent_runtime/sessions/blocks/$block") 2>/dev/null || ! [[ $launcher =~ ^[0-9]+$ ]]; then
+  local launcher_file=$agent_runtime/sessions/blocks/$block
+  [[ -f $launcher_file ]] && launcher=$(<"$launcher_file")
+  if ! [[ $launcher =~ ^[0-9]+$ ]]; then
     printf 'the block is not running\n' >&2
-    return 1
+    return 3
   fi
   group=$(agent_terminal_foreground_group "$launcher")
   kill -s "$signal" -- "-${group:-$launcher}" 2>/dev/null ||

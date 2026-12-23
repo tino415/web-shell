@@ -3,6 +3,13 @@ import type { BlockSignal, TerminalSize } from "../../shared/protocol";
 import type { AgentProcess } from "../agent/agentClient";
 import { readAgentScript } from "../agent/agentScript";
 import { agentProcessFrom } from "../agent/childProcessAgent";
+import {
+  blockNotRunningExitCode,
+  deliverOnceLauncherIsUp,
+  isClosingSignal,
+  type BlockSignalRoute,
+  type SignalOutcome,
+} from "./blockSignals";
 import type { ControlSockets } from "./controlSockets";
 import { commandThroughShForEveryLoginShell, shellCommand } from "./shellQuote";
 import { agentBootstrapCommand } from "./sshBootstrap";
@@ -22,6 +29,7 @@ export class SshFailure extends Error {}
 const sshFailedExitCode = 255;
 const controlPersistSeconds = 60;
 const masterExitWaitMs = 3_000;
+const signalCommandTimeoutMs = 5_000;
 
 const sharedOptions = [
   "BatchMode=yes",
@@ -58,11 +66,7 @@ export class SshConnection {
     return this.#agentProcess(child);
   }
 
-  spawnBlock(
-    argv: string[],
-    size: TerminalSize,
-    signalThroughAgent: (signal: BlockSignal) => Promise<void>,
-  ): BlockProcess {
+  spawnBlock(argv: string[], size: TerminalSize, signals: BlockSignalRoute): BlockProcess {
     const terminal = openTerminal(
       ["ssh", ...this.#arguments(["-tt", "-q"], commandThroughShForEveryLoginShell(argv))],
       size,
@@ -72,7 +76,9 @@ export class SshConnection {
     return new TerminalBlock(terminal, {
       deliverSignal: (signal) => {
         signalsSent.push(signal);
-        signalThroughAgent(signal).catch(() => terminal.kill("SIGTERM"));
+        void this.#signalBlock(signals, signal).then((outcome) => {
+          if (outcome !== "delivered" && isClosingSignal(signal)) terminal.kill("SIGTERM");
+        });
       },
       settleExit: (exit) => this.#settleBlockExit(exit, signalsSent),
     });
@@ -87,6 +93,22 @@ export class SshConnection {
 
   async isMasterRunning(): Promise<boolean> {
     return (await runSsh(this.#arguments(["-O", "check"]), this.#env)).exitCode === 0;
+  }
+
+  // Its own channel over the shared connection keeps a signal from waiting behind the requests
+  // queued for the agent; the agent is the way left when that channel cannot run.
+  async #signalBlock(signals: BlockSignalRoute, signal: BlockSignal): Promise<SignalOutcome> {
+    if (!(await this.isMasterRunning())) return "failed";
+    const command = commandThroughShForEveryLoginShell(signals.commandOnMachine(signal));
+    const overOwnChannel = await deliverOnceLauncherIsUp(() => this.#runSignalCommand(command));
+    if (overOwnChannel !== "failed") return overOwnChannel;
+    return signals.throughAgent(signal);
+  }
+
+  async #runSignalCommand(command: string): Promise<SignalOutcome> {
+    const run = await runSsh(this.#arguments(["-T"], command), this.#env, signalCommandTimeoutMs);
+    if (run.exitCode === 0) return "delivered";
+    return run.exitCode === blockNotRunningExitCode ? "notRunning" : "failed";
   }
 
   #ensureMaster(): Promise<void> {
@@ -174,9 +196,13 @@ interface SshRun {
   stderr: string;
 }
 
-function runSsh(args: string[], env: NodeJS.ProcessEnv): Promise<SshRun> {
+function runSsh(args: string[], env: NodeJS.ProcessEnv, timeoutMs?: number): Promise<SshRun> {
   return new Promise((resolve) => {
-    const ssh = spawn("ssh", args, { stdio: ["ignore", "ignore", "pipe"], env });
+    const ssh = spawn("ssh", args, {
+      stdio: ["ignore", "ignore", "pipe"],
+      env,
+      timeout: timeoutMs,
+    });
     let stderr = "";
     ssh.stderr.on("data", (chunk: Buffer) => (stderr = (stderr + chunk.toString()).slice(-4_000)));
     ssh.once("error", (error) => resolve({ exitCode: null, stderr: error.message }));
