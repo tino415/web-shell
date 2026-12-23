@@ -58,9 +58,15 @@
     created.loadAddon(fit);
     created.open(host);
     const measureAfterWrite = () => measure(created);
-    created.write(block.receivedData, measureAfterWrite);
+    let replaying = true;
+    created.write(block.receivedData, () => {
+      replaying = false;
+      measure(created);
+    });
     const stopListening = block.onOutput((data) => created.write(data, measureAfterWrite));
-    created.onData((data) => onTyped(data));
+    created.onData((data) => {
+      if (!replaying) onTyped(data);
+    });
     created.buffer.onBufferChange((buffer) => {
       onAlternateScreen(buffer.type === "alternate");
       measure(created);
