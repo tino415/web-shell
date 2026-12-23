@@ -17,8 +17,11 @@ and builds the command from tap menus fed by the machine's own completions.
 - **Exploring**: on connect the agent reports the machine: its commands and
   which completion sources it has.
 - **Completions**: asked from the target for the line typed so far:
-  bash-completion, the program itself where it can answer (cobra), files. Every
-  candidate has a kind, and the page groups them into a tap menu.
+  bash-completion, the program itself where it can answer (cobra), fish where
+  the machine has it, files. Flags and subcommands get their descriptions from
+  fish or from the program's `--help`, which runs only for a program installed
+  in a system directory. Every candidate has a kind, and the page groups them
+  into a tap menu. Words used before on that machine come first.
 
 Bash on the target launches the programs: it expands the words, wires the pipes
 and gives the program a terminal. The loop, the parser, the session and the
