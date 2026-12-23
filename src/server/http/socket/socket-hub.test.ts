@@ -1,3 +1,5 @@
+import { mkdir, rm } from "node:fs/promises";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { emptyCompletion } from "../../../shared/completion";
 import { websocketPath, type SessionSummary } from "../../../shared/protocol";
@@ -66,6 +68,18 @@ describe("the upgrade", () => {
         Cookie: cookie,
       }),
     ).rejects.toThrow("upgrade refused with 404");
+  });
+
+  test("a login store that cannot be written refuses with 500 and the server stays up", async () => {
+    const loginsPath = join(server.home, "logins.json");
+    await rm(loginsPath);
+    await mkdir(join(loginsPath, "in-the-way"), { recursive: true });
+    server.clock.advance(2 * 60 * 60_000);
+
+    await expect(
+      TestClient.open(socketUrl(), { Origin: testOrigin, Cookie: cookie }),
+    ).rejects.toThrow("upgrade refused with 500");
+    expect((await server.get("/api/health")).status).toBe(200);
   });
 
   test("with the origin and a login, the client is greeted with the state", async () => {

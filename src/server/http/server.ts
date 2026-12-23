@@ -69,7 +69,12 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
 
   const server = createAdaptorServer({ fetch: app.fetch }) as Server;
   server.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) => {
-    void acceptUpgrade({ request, socket, head, origin: config.origin, auth, cookie, hub });
+    acceptUpgrade({ request, socket, head, origin: config.origin, auth, cookie, hub }).catch(
+      (error: unknown) => {
+        console.error("web-shell: upgrade failed:", error instanceof Error ? error.message : error);
+        refuseUpgrade(socket, 500);
+      },
+    );
   });
   await listen(server, config.listen.host, config.listen.port);
 
