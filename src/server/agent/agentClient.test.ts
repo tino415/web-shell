@@ -1,0 +1,155 @@
+import { spawn } from "node:child_process";
+import { appendFileSync, existsSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { startLocalAgent } from "../target/local";
+import { AgentClient, AgentTimeoutError, type AgentProcess } from "./agentClient";
+import { agentShellArguments, feedAgentScript } from "./agentScript";
+import { agentProcessFrom } from "./childProcessAgent";
+import { splitFields } from "./wire";
+import {
+  TemporaryDirectories,
+  agentProcessesMentioning,
+  isRunning,
+  waitUntil,
+} from "../target/testing";
+
+const clients: AgentClient[] = [];
+const directories = new TemporaryDirectories();
+
+afterEach(async () => {
+  await Promise.all(clients.splice(0).map((client) => client.stop()));
+  directories.removeAll();
+});
+
+function clientFor(start: () => AgentProcess, graceMs?: number): AgentClient {
+  const client = new AgentClient(start, graceMs === undefined ? {} : { graceMs });
+  clients.push(client);
+  return client;
+}
+
+function startPipedAgent(): AgentProcess {
+  const child = spawn("bash", [...agentShellArguments, "-s"], { stdio: "pipe", detached: true });
+  feedAgentScript(child.stdin);
+  return agentProcessFrom(child);
+}
+
+const awkwardFields = [
+  "",
+  " leading and trailing ",
+  "line\nbreak\r\n",
+  "quotes ' \" ` and $(touch pwned) ; & | < > * ? [ ] { } ~ # \\ %41 %%",
+  "ünïcødé ✓ 🐚",
+  "\x01\x02\x1b[31m\x7f",
+  "_%",
+];
+
+describe("the agent started from its file", () => {
+  it("echoes any bytes back unchanged", async () => {
+    const client = clientFor(() => startLocalAgent(process.env));
+    const reply = await client.request("echo-fields", awkwardFields);
+    expect(splitFields(reply)).toEqual(awkwardFields);
+  });
+
+  it("answers requests one at a time in order", async () => {
+    const client = clientFor(() => startLocalAgent(process.env));
+    const replies = await Promise.all(
+      Array.from({ length: 20 }, (_, index) => client.request("echo-fields", [String(index)])),
+    );
+    expect(replies.map((reply) => splitFields(reply)[0])).toEqual(
+      Array.from({ length: 20 }, (_, index) => String(index)),
+    );
+  });
+
+  it("makes a private runtime directory under XDG_RUNTIME_DIR and removes it on exit", async () => {
+    const runtimeBase = directories.make();
+    const client = clientFor(() =>
+      startLocalAgent({ ...process.env, XDG_RUNTIME_DIR: runtimeBase }),
+    );
+    const hello = await client.start();
+    expect(hello.runtimeDirectory.startsWith(`${runtimeBase}/web-shell.`)).toBe(true);
+    expect(statSync(hello.runtimeDirectory).mode & 0o777).toBe(0o700);
+    expect(existsSync(join(hello.runtimeDirectory, "launcher.bash"))).toBe(true);
+    await client.stop();
+    expect(existsSync(hello.runtimeDirectory)).toBe(false);
+  });
+
+  it("falls back to the temp directory without XDG_RUNTIME_DIR", async () => {
+    const temp = directories.make();
+    const env: NodeJS.ProcessEnv = { ...process.env, TMPDIR: temp };
+    delete env.XDG_RUNTIME_DIR;
+    const client = clientFor(() => startLocalAgent(env));
+    expect((await client.start()).runtimeDirectory.startsWith(`${temp}/web-shell.`)).toBe(true);
+  });
+
+  it("refuses an unknown request and stays usable", async () => {
+    const client = clientFor(() => startLocalAgent(process.env));
+    await expect(client.request("rm-everything")).rejects.toThrow(/unknown request/);
+    expect(splitFields(await client.request("echo-fields", ["still here"]))).toEqual([
+      "still here",
+    ]);
+  });
+
+  it("leaves no process behind once stopped", async () => {
+    const client = clientFor(() => startLocalAgent(process.env));
+    const hello = await client.start();
+    const agent = client.processId as number;
+    expect(isRunning(agent)).toBe(true);
+    await client.stop();
+    expect(isRunning(agent)).toBe(false);
+    expect(agentProcessesMentioning(hello.runtimeDirectory)).toEqual([]);
+  });
+});
+
+describe("the agent piped into bash -s", () => {
+  it("reads its requests from the stdin that carried the script", async () => {
+    const client = clientFor(startPipedAgent);
+    const hello = await client.start();
+    expect(hello.bashVersion).toMatch(/^\d+\.\d+/);
+    expect(splitFields(await client.request("echo-fields", awkwardFields))).toEqual(awkwardFields);
+    await client.stop();
+    expect(existsSync(hello.runtimeDirectory)).toBe(false);
+  });
+});
+
+describe("timeouts", () => {
+  it("lets the agent stop a slow request itself and keeps the same agent", async () => {
+    const client = clientFor(() => startLocalAgent(process.env));
+    const hello = await client.start();
+    const processId = client.processId;
+    await client.request("open-session", ["ab12"], 20_000);
+    appendFileSync(join(hello.runtimeDirectory, "sessions/ab12/aliases.bash"), "sleep 31.5\n");
+    const started = Date.now();
+    await expect(client.request("session-cwd", ["ab12"], 500)).rejects.toBeInstanceOf(
+      AgentTimeoutError,
+    );
+    expect(Date.now() - started).toBeLessThan(2_500);
+    await waitUntil(() => agentProcessesMentioning("sleep 31.5").length === 0);
+    expect(splitFields(await client.request("echo-fields", ["after"]))).toEqual(["after"]);
+    expect(client.processId).toBe(processId);
+    expect(client.generation).toBe(1);
+  });
+
+  it("ends a capture at the request deadline and leaves nothing running", async () => {
+    const client = clientFor(() => startLocalAgent(process.env));
+    const reply = await client.request("capture", ["", "", "60000", "100", "sleep", "32.5"], 800);
+    expect(splitFields(reply).slice(0, 2)).toEqual(["124", "1"]);
+    expect(agentProcessesMentioning("sleep 32.5")).toEqual([]);
+  });
+
+  it("restarts an agent that gives no reply at all", async () => {
+    const client = clientFor(() => startLocalAgent(process.env), 200);
+    const first = await client.start();
+    const stuckProcess = client.processId as number;
+    process.kill(stuckProcess, "SIGSTOP");
+    await expect(client.request("echo-fields", ["lost"], 300)).rejects.toBeInstanceOf(
+      AgentTimeoutError,
+    );
+    expect(splitFields(await client.request("echo-fields", ["fresh"]))).toEqual(["fresh"]);
+    expect(client.generation).toBe(2);
+    expect(client.processId).not.toBe(stuckProcess);
+    await waitUntil(() => !isRunning(stuckProcess));
+    expect(agentProcessesMentioning(first.runtimeDirectory)).toEqual([]);
+    await waitUntil(() => !existsSync(first.runtimeDirectory));
+  });
+});

@@ -1,0 +1,677 @@
+# web-shell agent. Started as `bash --noprofile --norc agent.bash`, or piped into
+# `bash --noprofile --norc -s` with the requests following the script on the same stdin.
+# Needs bash 4.2 or later and coreutils.
+#
+# Request: one line, `<id> <deadline-ms> <field>...`; the first field names the request and
+# every field is `_` followed by its bytes, percent-encoded outside [A-Za-z0-9_./,:@+=-].
+# Reply: `<id> <ok|error|timeout> <length>` and a newline, then <length> bytes of payload.
+
+agent_main() {
+  agent_take_streams
+  agent_make_runtime_directory || exit 1
+  trap agent_clean_up EXIT
+  trap 'exit 129' HUP
+  trap 'exit 130' INT
+  trap 'exit 141' PIPE
+  trap 'exit 143' TERM
+  agent_write_scripts
+  agent_serve
+}
+
+agent_take_streams() {
+  exec {agent_requests}<&0 {agent_replies}>&1 </dev/null >/dev/null
+}
+
+agent_make_runtime_directory() {
+  local base=${XDG_RUNTIME_DIR:-}
+  [[ -n $base && -d $base && -w $base ]] || base=${TMPDIR:-/tmp}
+  agent_runtime=$(mktemp -d "$base/web-shell.XXXXXXXXXX") || return 1
+  chmod 700 -- "$agent_runtime" && mkdir -- "$agent_runtime/sessions"
+}
+
+agent_clean_up() {
+  [[ -n ${agent_worker:-} ]] && kill -TERM "$agent_worker" 2>/dev/null
+  [[ -n ${agent_runtime:-} ]] && rm -rf -- "$agent_runtime"
+}
+
+agent_write_scripts() {
+  agent_write_script worker.bash 'agent_worker_main "$@"' \
+    $(compgen -A function agent_) $(compgen -A function __ws_state_)
+  agent_write_script launcher.bash "$(agent_launcher_trailer)" \
+    $(compgen -A function __ws_state_) $(compgen -A function __ws_block_)
+  agent_write_script in-session.bash '__ws_session_main "$@"' \
+    $(compgen -A function __ws_state_) $(compgen -A function __ws_session_)
+  agent_write_script completer.bash "$(agent_completer_trailer)" \
+    $(compgen -A function __ws_state_) $(compgen -A function __ws_complete_)
+}
+
+agent_write_script() {
+  local name=$1 trailer=$2
+  shift 2
+  {
+    declare -f -- "$@"
+    printf '%s\n' "$trailer"
+  } >"$agent_runtime/$name"
+}
+
+agent_launcher_trailer() {
+  printf '%s\n' \
+    '__ws_block_begin "$@"' \
+    'builtin set --' \
+    'builtin eval "$__ws_block_line"'
+}
+
+agent_completer_trailer() {
+  printf '%s\n' \
+    '__ws_complete_prepare "$@"' \
+    'builtin set --' \
+    'if [[ -n $__ws_complete_library ]]; then builtin source "$__ws_complete_library"; fi </dev/null >/dev/null 2>&1' \
+    'compopt() { __ws_complete_record_options "$@"; }' \
+    '__ws_complete_answer'
+}
+
+agent_serve() {
+  local request
+  while IFS= read -r -u "$agent_requests" request; do
+    agent_answer "$request"
+  done
+}
+
+agent_answer() {
+  local -a fields arguments=()
+  local field value escape='\x'
+  IFS=' ' read -r -a fields <<<"$1"
+  local id=${fields[0]:-} deadline=${fields[1]:-}
+  if ! [[ $id =~ ^[0-9]+$ && $deadline =~ ^[0-9]+$ ]]; then
+    printf 'malformed request\n' >"$agent_runtime/reply-errors"
+    agent_send "${id//[^0-9]/}" error "$agent_runtime/reply-errors"
+    return
+  fi
+  for field in "${fields[@]:2}"; do
+    field=${field#_}
+    printf -v value '%b' "${field//[%]/$escape}"
+    arguments+=("$value")
+  done
+  agent_run_worker "$deadline" "${arguments[@]}"
+  agent_reply "$id" "$agent_worker_status"
+}
+
+agent_run_worker() {
+  timeout -k 1 "$(agent_seconds "$1")" "$BASH" --noprofile --norc "$agent_runtime/worker.bash" "$agent_runtime" "$@" \
+    </dev/null >"$agent_runtime/reply" 2>"$agent_runtime/reply-errors" &
+  agent_worker=$!
+  wait "$agent_worker"
+  agent_worker_status=$?
+  agent_worker=
+}
+
+agent_seconds() {
+  printf '%d.%03d' $(($1 / 1000)) $(($1 % 1000))
+}
+
+agent_seconds_within_deadline() {
+  local limit=$((agent_deadline_ms - 300))
+  ((limit > 0)) || limit=1
+  agent_seconds $(($1 < limit ? $1 : limit))
+}
+
+agent_reply() {
+  case $2 in
+    0) agent_send "$1" ok "$agent_runtime/reply" ;;
+    124 | 137) agent_send "$1" timeout "$agent_runtime/reply-errors" ;;
+    *) agent_send "$1" error "$agent_runtime/reply-errors" ;;
+  esac
+}
+
+agent_send() {
+  local length
+  length=$(wc -c <"$3")
+  printf '%s %s %d\n' "${1:-0}" "$2" "$length" >&"$agent_replies"
+  cat -- "$3" >&"$agent_replies"
+}
+
+agent_worker_main() {
+  agent_runtime=$1
+  agent_deadline_ms=$2
+  local request=$3
+  shift 3
+  case $request in
+    hello) printf '%s\0' "$agent_runtime" "$BASH" "$BASH_VERSION" ;;
+    echo-fields) printf '%s\0' "$@" ;;
+    facts) agent_facts ;;
+    open-session) agent_open_session "$1" ;;
+    close-session) agent_close_session "$1" ;;
+    session-cwd) agent_in_session "$1" cwd ;;
+    list-directory) agent_in_session "$1" list "$2" 5000 ;;
+    complete) agent_complete "$@" ;;
+    capture) agent_capture "$@" ;;
+    *)
+      printf 'unknown request %q\n' "$request" >&2
+      return 2
+      ;;
+  esac
+}
+
+agent_facts() {
+  agent_ensure_login_environment || return
+  local library
+  library=$(agent_completion_library)
+  (
+    source "$agent_runtime/login-environment.bash"
+    printf '%s\0' "$(uname -n)" "$(id -un)" "$HOME" "$(agent_os_name)" "$(uname -sr)" \
+      "$(uname -m)" "$BASH_VERSION" "$library" \
+      "$(agent_has_command carapace)" "$(agent_has_command fish)"
+  )
+  agent_command_names
+}
+
+agent_os_name() {
+  local line pretty= name=
+  if [[ -r /etc/os-release ]]; then
+    while IFS= read -r line || [[ -n $line ]]; do
+      case $line in
+        PRETTY_NAME=*) pretty=$(agent_os_release_value "${line#PRETTY_NAME=}") ;;
+        NAME=*) name=$(agent_os_release_value "${line#NAME=}") ;;
+      esac
+    done </etc/os-release
+  fi
+  printf '%s' "${pretty:-${name:-$(uname -s)}}"
+}
+
+agent_os_release_value() {
+  local value=${1#[\"\']}
+  printf '%s' "${value%[\"\']}"
+}
+
+agent_has_command() {
+  if type -P -- "$1" >/dev/null; then printf 1; else printf 0; fi
+}
+
+agent_command_names() {
+  env -i "$BASH" --noprofile --norc -c 'builtin source "$1" && builtin compgen -c' \
+    web-shell-commands "$agent_runtime/login-environment.bash" 2>/dev/null |
+    LC_ALL=C sort -u | tr '\n' '\0'
+}
+
+agent_ensure_login_environment() {
+  local file=$agent_runtime/login-environment.bash
+  [[ -s $file ]] && return 0
+  local draft=$file.$$
+  agent_dump_environment "$draft" -l
+  [[ -s $draft ]] || agent_dump_environment "$draft" --noprofile --norc
+  [[ -s $draft ]] || return 1
+  printf '%s\n' 'export TERM=xterm-256color' 'export COLORTERM=truecolor' >>"$draft"
+  mv -f -- "$draft" "$file"
+}
+
+agent_dump_environment() {
+  local draft=$1 name
+  shift
+  local -a kept=()
+  for name in HOME USER LOGNAME SHELL PATH LANG LANGUAGE TZ MAIL XDG_RUNTIME_DIR SSH_AUTH_SOCK \
+    $(compgen -A variable LC_); do
+    [[ -n ${!name+set} ]] && kept+=("$name=${!name}")
+  done
+  timeout -k 1 "$(agent_seconds_within_deadline 10000)" env -i "${kept[@]}" "$BASH" "$@" -c \
+    "$(declare -f __ws_state_print_exports)"$'\n''__ws_state_print_exports >"$1"' \
+    web-shell-login "$draft" </dev/null >/dev/null 2>&1
+}
+
+agent_completion_library() {
+  local cache=$agent_runtime/completion-library
+  if [[ ! -f $cache ]]; then
+    (
+      source "$agent_runtime/login-environment.bash"
+      agent_find_completion_library
+    ) >"$cache.$$"
+    mv -f -- "$cache.$$" "$cache"
+  fi
+  printf '%s' "$(<"$cache")"
+}
+
+agent_find_completion_library() {
+  local candidate directory
+  local -a directories candidates=(
+    /usr/share/bash-completion/bash_completion
+    /usr/local/share/bash-completion/bash_completion
+    /etc/bash_completion
+  )
+  IFS=: read -r -a directories <<<"${XDG_DATA_DIRS:-}"
+  for directory in "${directories[@]}"; do
+    [[ -n $directory ]] && candidates+=("$directory/bash-completion/bash_completion")
+  done
+  candidates+=(
+    "$HOME/.nix-profile/share/bash-completion/bash_completion"
+    /run/current-system/sw/share/bash-completion/bash_completion
+  )
+  for candidate in "${candidates[@]}"; do
+    if [[ -f $candidate && -r $candidate ]]; then
+      printf '%s' "$candidate"
+      return 0
+    fi
+  done
+  agent_find_completion_library_in_files /etc/bashrc /etc/profile.d/bash_completion.sh
+}
+
+agent_find_completion_library_in_files() {
+  local file line path pattern='(/[^[:space:]"'\'';]*/bash_completion(\.sh)?)'
+  for file in "$@"; do
+    [[ -r $file ]] || continue
+    while IFS= read -r line || [[ -n $line ]]; do
+      [[ $line =~ $pattern ]] || continue
+      path=${BASH_REMATCH[1]}
+      agent_resolve_completion_library "$path" && return 0
+    done <"$file"
+  done
+  return 1
+}
+
+agent_resolve_completion_library() {
+  local wrapper_suffix=/etc/profile.d/bash_completion.sh
+  case $1 in
+    *"$wrapper_suffix")
+      agent_print_readable_file "${1%"$wrapper_suffix"}/share/bash-completion/bash_completion" ||
+        agent_find_completion_library_in_wrapper "$1"
+      ;;
+    *.sh) agent_find_completion_library_in_wrapper "$1" ;;
+    *) agent_print_readable_file "$1" ;;
+  esac
+}
+
+agent_find_completion_library_in_wrapper() {
+  local line pattern='(/[^[:space:]"'\'';]*/bash_completion)([[:space:]"'\'';]|$)'
+  [[ -r $1 ]] || return 1
+  while IFS= read -r line || [[ -n $line ]]; do
+    [[ $line =~ $pattern ]] && agent_print_readable_file "${BASH_REMATCH[1]}" && return 0
+  done <"$1"
+  return 1
+}
+
+agent_print_readable_file() {
+  [[ -f $1 && -r $1 ]] && printf '%s' "$1"
+}
+
+agent_select_session() {
+  local pattern='^[0-9a-f]{1,128}$'
+  if ! [[ $1 =~ $pattern ]]; then
+    printf 'invalid session id\n' >&2
+    return 1
+  fi
+  agent_session=$agent_runtime/sessions/$1
+}
+
+agent_select_existing_session() {
+  agent_select_session "$1" || return
+  if [[ ! -f $agent_session/exports.bash ]]; then
+    printf 'unknown session\n' >&2
+    return 1
+  fi
+}
+
+agent_open_session() {
+  agent_select_session "$1" || return
+  agent_ensure_login_environment || return
+  local home=~
+  rm -rf -- "$agent_session"
+  mkdir -m 700 -- "$agent_session" || return
+  cp -- "$agent_runtime/login-environment.bash" "$agent_session/exports.bash" || return
+  : >"$agent_session/functions.bash"
+  : >"$agent_session/aliases.bash"
+  printf 'builtin cd -- %q\n' "$home" >"$agent_session/cwd.bash"
+  printf '%s' "$home"
+}
+
+agent_close_session() {
+  agent_select_session "$1" && rm -rf -- "$agent_session"
+}
+
+agent_in_session() {
+  agent_select_existing_session "$1" || return
+  shift
+  "$BASH" --noprofile --norc "$agent_runtime/in-session.bash" "$agent_session" "$@"
+}
+
+agent_complete() {
+  agent_select_existing_session "$1" || return
+  shift
+  local library answer=$agent_runtime/answer.$$
+  library=$(agent_completion_library)
+  if timeout -k 1 "$(agent_seconds_within_deadline 3000)" "$BASH" --noprofile --norc "$agent_runtime/completer.bash" \
+    "$agent_session" "$library" "$@" </dev/null >"$answer" 2>/dev/null; then
+    cat -- "$answer"
+  else
+    printf '%s\0' '' 0 0 0
+  fi
+  rm -f -- "$answer"
+}
+
+agent_capture() {
+  local session=$1 cwd=$2 timeout_ms=$3 max_bytes=$4 output status timed_out=0
+  shift 4
+  if ! [[ $timeout_ms =~ ^[0-9]+$ && $max_bytes =~ ^[0-9]+$ && $# -gt 0 ]]; then
+    printf 'invalid capture\n' >&2
+    return 1
+  fi
+  if [[ -n $session ]]; then
+    agent_select_existing_session "$session" || return
+  else
+    agent_session=
+  fi
+  output=$agent_runtime/capture.$$
+  agent_run_captured "$(agent_seconds_within_deadline "$timeout_ms")" "$cwd" "$@" </dev/null 2>/dev/null |
+    head -c "$max_bytes" >"$output"
+  status=${PIPESTATUS[0]}
+  [[ $status == 124 || $status == 137 ]] && timed_out=1
+  printf '%d\0%d\0' "$status" "$timed_out"
+  cat -- "$output"
+  rm -f -- "$output"
+}
+
+agent_run_captured() {
+  local seconds=$1
+  shift
+  if [[ -n $agent_session ]]; then
+    timeout -k 1 "$seconds" "$BASH" --noprofile --norc "$agent_runtime/in-session.bash" \
+      "$agent_session" exec "$@"
+  else
+    timeout -k 1 "$seconds" "$BASH" --noprofile --norc -c \
+      'if [[ -n $1 ]]; then builtin cd -- "$1" || builtin exit 126; fi; builtin shift; builtin exec -- "$@"' \
+      web-shell-capture "$@"
+  fi
+}
+
+# Everything below runs inside the user's session, where the user's own functions, aliases and
+# variables are loaded: builtins are called through `builtin` and every name starts with `__ws_`.
+
+__ws_state_forget_inherited() {
+  local __ws_name IFS=$' \t\n'
+  for __ws_name in $(builtin compgen -e); do
+    case $__ws_name in
+      SHLVL | PWD | OLDPWD | _) ;;
+      *) builtin unset -v -- "$__ws_name" 2>/dev/null ;;
+    esac
+  done
+  for __ws_name in $(builtin compgen -A function); do
+    [[ $__ws_name == __ws_* ]] || builtin unset -f -- "$__ws_name"
+  done
+}
+
+__ws_state_load() {
+  builtin source "$1/exports.bash"
+  builtin source "$1/functions.bash"
+  builtin source "$1/aliases.bash"
+  builtin source "$1/cwd.bash" 2>/dev/null || builtin cd -- "${HOME:-/}"
+}
+
+__ws_state_save() {
+  builtin set +o errexit +o nounset +o xtrace +o verbose
+  local IFS=$' \t\n'
+  __ws_state_write "$1/cwd.bash" __ws_state_print_cwd
+  __ws_state_write "$1/exports.bash" __ws_state_print_exports
+  __ws_state_write "$1/functions.bash" __ws_state_print_functions
+  __ws_state_write "$1/aliases.bash" builtin alias -p
+}
+
+__ws_state_write() {
+  local __ws_file=$1
+  builtin shift
+  [[ -d ${__ws_file%/*} ]] || builtin return 0
+  "$@" >|"$__ws_file.$$" 2>/dev/null &&
+    "${__ws_state_mv:-mv}" -f -- "$__ws_file.$$" "$__ws_file" 2>/dev/null
+}
+
+__ws_state_print_cwd() {
+  builtin printf 'builtin cd -- %q\n' "$PWD"
+}
+
+__ws_state_print_exports() {
+  local __ws_name __ws_line IFS=$' \t\n'
+  local __ws_readonly_pattern='^declare -[[:alpha:]]+ ([[:alnum:]_]+)'
+  local __ws_skipped=' BASHOPTS SHELLOPTS BASHPID BASH_ARGC BASH_ARGV BASH_ARGV0 BASH_COMMAND
+    BASH_EXECUTION_STRING BASH_LINENO BASH_SOURCE BASH_SUBSHELL BASH_VERSINFO BASH_VERSION BASH
+    BASH_CMDS BASH_ALIASES BASH_REMATCH COMP_WORDBREAKS COLUMNS LINES DIRSTACK EPOCHREALTIME
+    EPOCHSECONDS EUID FUNCNAME GROUPS HISTCMD LINENO OLDPWD PIPESTATUS PPID PWD RANDOM SECONDS
+    SHLVL SRANDOM UID _ '
+  while IFS= builtin read -r __ws_line; do
+    [[ $__ws_line =~ $__ws_readonly_pattern ]] && __ws_skipped+="${BASH_REMATCH[1]} "
+  done < <(builtin readonly -p)
+  for __ws_name in $(builtin compgen -e); do
+    [[ $__ws_skipped == *[[:space:]]"$__ws_name"[[:space:]]* || $__ws_name == __ws_* ]] && continue
+    builtin printf 'export %s=%q\n' "$__ws_name" "${!__ws_name}"
+  done
+}
+
+__ws_state_print_functions() {
+  local __ws_name IFS=$' \t\n'
+  for __ws_name in $(builtin compgen -A function); do
+    [[ $__ws_name == __ws_* || $__ws_name == compopt ]] && continue
+    builtin declare -f -- "$__ws_name"
+  done
+}
+
+__ws_block_begin() {
+  __ws_block_state=$1
+  __ws_block_line=$2
+  if [[ ! -f $__ws_block_state/exports.bash ]]; then
+    builtin printf 'web-shell: this session is gone\n' >&2
+    builtin exit 1
+  fi
+  builtin hash mv 2>/dev/null
+  __ws_state_mv=${BASH_CMDS[mv]:-mv}
+  __ws_state_forget_inherited
+  __ws_state_load "$__ws_block_state"
+  builtin shopt -s expand_aliases
+  builtin trap __ws_block_end EXIT
+}
+
+__ws_block_end() {
+  local __ws_status=$?
+  __ws_state_save "$__ws_block_state"
+  builtin exit "$__ws_status"
+}
+
+__ws_session_main() {
+  local __ws_state=$1 __ws_mode=$2
+  builtin shift 2
+  __ws_state_forget_inherited
+  __ws_state_load "$__ws_state"
+  case $__ws_mode in
+    cwd) builtin printf '%s' "$PWD" ;;
+    list) __ws_session_list "$@" ;;
+    exec) __ws_session_exec "$@" ;;
+  esac
+}
+
+__ws_session_list() {
+  local __ws_path=$1 __ws_limit=$2 __ws_entry __ws_count=0
+  case $__ws_path in
+    '~') __ws_path=$HOME ;;
+    '~/'*) __ws_path=$HOME/${__ws_path#'~/'} ;;
+    '') __ws_path=. ;;
+  esac
+  builtin shopt -s dotglob nullglob
+  builtin shopt -u failglob nocaseglob
+  for __ws_entry in "$__ws_path"/*; do
+    ((__ws_count++ < __ws_limit)) || break
+    if [[ -d $__ws_entry ]]; then
+      builtin printf 'd\0%s\0' "${__ws_entry##*/}"
+    else
+      builtin printf 'f\0%s\0' "${__ws_entry##*/}"
+    fi
+  done
+}
+
+__ws_session_exec() {
+  if [[ -n $1 ]]; then
+    builtin cd -- "$1" || builtin exit 126
+  fi
+  builtin shift
+  builtin exec -- "$@"
+}
+
+__ws_complete_prepare() {
+  __ws_state_forget_inherited
+  __ws_state_load "$1"
+  builtin exec {__ws_complete_answer_fd}>&1 >/dev/null
+  __ws_complete_library=$2
+  COMP_LINE=$3$4
+  COMP_POINT=${#3}
+  COMP_CWORD=$5
+  __ws_complete_command=$6
+  __ws_complete_current=$7
+  __ws_complete_previous=$8
+  __ws_complete_word=$9
+  COMP_WORDS=("${@:10}")
+  COMP_TYPE=9
+  COMP_KEY=9
+  COMP_WORDBREAKS=$' \t\n"\'><=;|&(:'
+}
+
+__ws_complete_answer() {
+  __ws_complete_results=()
+  if ! __ws_complete_find_spec; then
+    builtin printf '%s\0' '' 0 0 1 >&"$__ws_complete_answer_fd"
+    builtin return
+  fi
+  __ws_complete_run_spec
+  if ((__ws_complete_status == 124)) && __ws_complete_find_spec; then
+    __ws_complete_results=()
+    __ws_complete_run_spec
+  fi
+  __ws_complete_print_answer
+}
+
+__ws_complete_find_spec() {
+  __ws_complete_read_spec "$__ws_complete_command" && builtin return 0
+  __ws_complete_load_spec "$__ws_complete_command"
+  __ws_complete_read_spec "$__ws_complete_command" && builtin return 0
+  local __ws_text
+  __ws_text=$(builtin complete -p -D 2>/dev/null) || builtin return 1
+  __ws_complete_parse_spec "$__ws_text"
+}
+
+__ws_complete_read_spec() {
+  local __ws_text
+  [[ -n $1 ]] || builtin return 1
+  __ws_text=$(builtin complete -p -- "$1" 2>/dev/null) ||
+    __ws_text=$(builtin complete -p -- "${1##*/}" 2>/dev/null) || builtin return 1
+  __ws_complete_parse_spec "$__ws_text"
+}
+
+__ws_complete_load_spec() {
+  if builtin declare -F _comp_load >/dev/null; then
+    _comp_load -D -- "$1"
+  elif builtin declare -F _completion_loader >/dev/null; then
+    _completion_loader "$1"
+  fi
+} </dev/null >/dev/null 2>&1
+
+__ws_complete_parse_spec() {
+  local __ws_rest=${1#complete } __ws_value
+  local __ws_with_value="^-([oAFCGWXPS]) ('([^']|'\\\\'')*'|[^ ]+) (.*)\$"
+  local __ws_without_value='^-([[:alpha:]]+) (.*)$'
+  __ws_complete_function=
+  __ws_complete_spec_command=
+  __ws_complete_compgen=()
+  __ws_complete_option_filenames=0
+  __ws_complete_option_nospace=0
+  __ws_complete_option_default=0
+  __ws_complete_option_bashdefault=0
+  __ws_complete_option_dirnames=0
+  while :; do
+    if [[ $__ws_rest =~ $__ws_with_value ]]; then
+      __ws_rest=${BASH_REMATCH[4]}
+      __ws_complete_unquote_into __ws_value "${BASH_REMATCH[2]}"
+      __ws_complete_take_option "${BASH_REMATCH[1]}" "$__ws_value"
+    elif [[ $__ws_rest =~ $__ws_without_value ]]; then
+      __ws_rest=${BASH_REMATCH[2]}
+      __ws_complete_compgen+=("-${BASH_REMATCH[1]}")
+    else
+      builtin return 0
+    fi
+  done
+}
+
+__ws_complete_unquote_into() {
+  local __ws_value=$2
+  if [[ $__ws_value == \'*\' ]]; then
+    __ws_value=${__ws_value:1:${#__ws_value}-2}
+    __ws_value=${__ws_value//"'\\''"/"'"}
+  fi
+  builtin printf -v "$1" '%s' "$__ws_value"
+}
+
+__ws_complete_take_option() {
+  case $1 in
+    o) __ws_complete_set_option -o "$2" ;;
+    F) __ws_complete_function=$2 ;;
+    C) __ws_complete_spec_command=$2 ;;
+    *) __ws_complete_compgen+=("-$1" "$2") ;;
+  esac
+}
+
+__ws_complete_record_options() {
+  while (($#)); do
+    case $1 in
+      -o | +o)
+        __ws_complete_set_option "$1" "${2:-}"
+        builtin shift
+        ;;
+    esac
+    builtin shift
+  done
+  builtin return 0
+}
+
+__ws_complete_set_option() {
+  local __ws_enabled=0
+  [[ $1 == -o ]] && __ws_enabled=1
+  case $2 in
+    filenames | nospace | default | bashdefault | dirnames)
+      builtin printf -v "__ws_complete_option_$2" '%s' "$__ws_enabled"
+      ;;
+  esac
+}
+
+__ws_complete_run_spec() {
+  __ws_complete_status=0
+  if ((${#__ws_complete_compgen[@]})); then
+    __ws_complete_collect < <(builtin compgen "${__ws_complete_compgen[@]}" -- "$__ws_complete_word" 2>/dev/null)
+  fi
+  if [[ -n $__ws_complete_function ]]; then
+    COMPREPLY=()
+    "$__ws_complete_function" "$__ws_complete_command" "$__ws_complete_current" \
+      "$__ws_complete_previous" </dev/null >/dev/null 2>&1
+    __ws_complete_status=$?
+    __ws_complete_results+=("${COMPREPLY[@]}")
+  fi
+  if [[ -n $__ws_complete_spec_command ]]; then
+    __ws_complete_collect < <(__ws_complete_run_command "$__ws_complete_command" \
+      "$__ws_complete_current" "$__ws_complete_previous" </dev/null 2>/dev/null)
+  fi
+}
+
+__ws_complete_run_command() {
+  builtin export COMP_LINE COMP_POINT COMP_TYPE COMP_KEY
+  builtin eval "$__ws_complete_spec_command"' "$@"'
+}
+
+__ws_complete_collect() {
+  local __ws_line
+  while IFS= builtin read -r __ws_line; do
+    __ws_complete_results+=("$__ws_line")
+  done
+}
+
+__ws_complete_print_answer() {
+  local __ws_fallback=0
+  if ((${#__ws_complete_results[@]} == 0)) &&
+    ((__ws_complete_option_default || __ws_complete_option_bashdefault || __ws_complete_option_dirnames)); then
+    __ws_fallback=1
+  fi
+  builtin printf '%s\0' "$__ws_complete_function" "$__ws_complete_option_filenames" \
+    "$__ws_complete_option_nospace" "$__ws_fallback" "${__ws_complete_results[@]}" \
+    >&"$__ws_complete_answer_fd"
+}
+
+agent_main "$@"; exit

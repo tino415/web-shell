@@ -6,7 +6,7 @@
   "scripts": {
     "dev:server": "tsx watch src/server/main.ts serve",
     "dev:web": "vite",
-    "build": "vite build && esbuild src/server/main.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/server/main.js",
+    "build": "vite build && esbuild src/server/main.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/server/main.js && cp src/server/agent/agent.bash dist/server/agent.bash",
     "start": "node dist/server/main.js serve",
     "typecheck": "tsc --noEmit && svelte-check --tsconfig ./tsconfig.json",
     "format": "prettier --write .",

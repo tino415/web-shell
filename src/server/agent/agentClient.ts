@@ -1,0 +1,243 @@
+import type { Readable, Writable } from "node:stream";
+import {
+  AgentProtocolError,
+  ReplyParser,
+  encodeRequest,
+  splitFields,
+  type AgentReply,
+} from "./wire";
+
+export interface AgentProcess {
+  readonly input: Writable;
+  readonly output: Readable;
+  readonly diagnostics: Readable | null;
+  readonly pid: number | undefined;
+  readonly exited: Promise<void>;
+  terminate(): void;
+}
+
+export type StartAgent = () => AgentProcess;
+
+export interface AgentHello {
+  runtimeDirectory: string;
+  bashPath: string;
+  bashVersion: string;
+}
+
+export interface AgentClientOptions {
+  defaultTimeoutMs?: number;
+  graceMs?: number;
+}
+
+export class AgentTimeoutError extends Error {}
+
+export class AgentFailure extends Error {}
+
+interface LiveAgent {
+  connection: AgentConnection;
+  hello: AgentHello;
+}
+
+export class AgentClient {
+  readonly #startAgent: StartAgent;
+  readonly #defaultTimeoutMs: number;
+  readonly #graceMs: number;
+  #live: LiveAgent | null = null;
+  #queue: Promise<unknown> = Promise.resolve();
+  #generation = 0;
+
+  constructor(startAgent: StartAgent, options: AgentClientOptions = {}) {
+    this.#startAgent = startAgent;
+    this.#defaultTimeoutMs = options.defaultTimeoutMs ?? 10_000;
+    this.#graceMs = options.graceMs ?? 2_000;
+  }
+
+  get generation(): number {
+    return this.#generation;
+  }
+
+  get hello(): AgentHello | null {
+    return this.#live?.hello ?? null;
+  }
+
+  get processId(): number | undefined {
+    return this.#live?.connection.process.pid;
+  }
+
+  start(): Promise<AgentHello> {
+    return this.#enqueue(async () => (await this.#liveAgent()).hello);
+  }
+
+  request(request: string, fields: readonly string[] = [], timeoutMs?: number): Promise<Buffer> {
+    return this.#enqueue(async () => {
+      const { connection } = await this.#liveAgent();
+      return this.#exchange(connection, request, fields, timeoutMs ?? this.#defaultTimeoutMs);
+    });
+  }
+
+  stop(): Promise<void> {
+    return this.#enqueue(async () => {
+      const live = this.#live;
+      this.#live = null;
+      await live?.connection.close();
+    });
+  }
+
+  #enqueue<T>(work: () => Promise<T>): Promise<T> {
+    const result = this.#queue.then(work);
+    this.#queue = result.catch(() => undefined);
+    return result;
+  }
+
+  async #liveAgent(): Promise<LiveAgent> {
+    if (this.#live?.connection.isAlive) return this.#live;
+    this.#live?.connection.kill();
+    this.#live = null;
+    const connection = new AgentConnection(this.#startAgent());
+    this.#generation += 1;
+    try {
+      const hello = parseHello(
+        await this.#exchange(connection, "hello", [], this.#defaultTimeoutMs),
+      );
+      this.#live = { connection, hello };
+      return this.#live;
+    } catch (error) {
+      connection.kill();
+      throw error;
+    }
+  }
+
+  async #exchange(
+    connection: AgentConnection,
+    request: string,
+    fields: readonly string[],
+    timeoutMs: number,
+  ): Promise<Buffer> {
+    let reply: AgentReply;
+    try {
+      reply = await connection.exchange(request, fields, timeoutMs, timeoutMs + this.#graceMs);
+    } catch (error) {
+      if (error instanceof AgentTimeoutError || error instanceof AgentProtocolError) {
+        this.#restartOnNextRequest(connection);
+      }
+      throw error;
+    }
+    if (reply.status === "ok") return reply.payload;
+    if (reply.status === "timeout") {
+      throw new AgentTimeoutError(`${request} took longer than ${timeoutMs} ms`);
+    }
+    throw new AgentFailure(`${request} failed: ${reply.payload.toString("utf8").trim()}`);
+  }
+
+  #restartOnNextRequest(connection: AgentConnection): void {
+    connection.kill();
+    if (this.#live?.connection === connection) this.#live = null;
+  }
+}
+
+function parseHello(payload: Buffer): AgentHello {
+  const [runtimeDirectory = "", bashPath = "", bashVersion = ""] = splitFields(payload);
+  return { runtimeDirectory, bashPath, bashVersion };
+}
+
+interface WaitingRequest {
+  id: number;
+  resolve(reply: AgentReply): void;
+  reject(error: Error): void;
+}
+
+class AgentConnection {
+  readonly process: AgentProcess;
+  readonly #parser = new ReplyParser();
+  #alive = true;
+  #nextId = 1;
+  #waiting: WaitingRequest | null = null;
+  #diagnostics = "";
+
+  constructor(process: AgentProcess) {
+    this.process = process;
+    process.output.on("data", (chunk: Buffer) => this.#receive(chunk));
+    process.diagnostics?.on("data", (chunk: Buffer) => {
+      this.#diagnostics = (this.#diagnostics + chunk.toString("utf8")).slice(-2000);
+    });
+    process.input.on("error", () => undefined);
+    void process.exited.then(() => {
+      this.#alive = false;
+      this.#waiting?.reject(new AgentFailure(`the agent exited${this.#lastDiagnostics()}`));
+    });
+  }
+
+  get isAlive(): boolean {
+    return this.#alive;
+  }
+
+  exchange(
+    request: string,
+    fields: readonly string[],
+    agentDeadlineMs: number,
+    clientDeadlineMs: number,
+  ): Promise<AgentReply> {
+    if (!this.#alive) return Promise.reject(new AgentFailure("the agent is not running"));
+    const id = this.#nextId++;
+    const line = encodeRequest(id, agentDeadlineMs, request, fields);
+    return new Promise<AgentReply>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.#waiting?.reject(
+          new AgentTimeoutError(
+            `${request}: the agent gave no reply within ${clientDeadlineMs} ms`,
+          ),
+        );
+      }, clientDeadlineMs);
+      const settle = () => {
+        clearTimeout(timer);
+        this.#waiting = null;
+      };
+      this.#waiting = {
+        id,
+        resolve: (reply) => (settle(), resolve(reply)),
+        reject: (error) => (settle(), reject(error)),
+      };
+      this.process.input.write(line);
+    });
+  }
+
+  async close(): Promise<void> {
+    if (!this.#alive) return;
+    this.process.input.end();
+    const exitedInTime = await Promise.race([
+      this.process.exited.then(() => true),
+      delay(3_000).then(() => false),
+    ]);
+    if (!exitedInTime) this.kill();
+    await this.process.exited;
+  }
+
+  kill(): void {
+    if (!this.#alive) return;
+    this.#alive = false;
+    this.process.terminate();
+  }
+
+  #receive(chunk: Buffer): void {
+    try {
+      for (const reply of this.#parser.push(chunk)) {
+        if (reply.id !== this.#waiting?.id) {
+          throw new AgentProtocolError(`reply ${reply.id} answers no waiting request`);
+        }
+        this.#waiting.resolve(reply);
+      }
+    } catch (error) {
+      this.#waiting?.reject(error as Error);
+      this.kill();
+    }
+  }
+
+  #lastDiagnostics(): string {
+    const text = this.#diagnostics.trim();
+    return text ? `: ${text}` : "";
+  }
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms).unref());
+}
