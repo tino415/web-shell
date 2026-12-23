@@ -1,0 +1,146 @@
+import type { MachineFacts, TargetStatus, TargetSummary } from "../../shared/machine";
+import type { BlockSignal, HistoryEntry, SessionId, TerminalSize } from "../../shared/protocol";
+import type {
+  BashCompletionAnswer,
+  BlockExit,
+  BlockProcess,
+  CapturedRun,
+  DirectoryEntry,
+  Target,
+} from "../target/target";
+import type { History } from "./history";
+
+export class FakeBlockProcess implements BlockProcess {
+  readonly written: string[] = [];
+  readonly sizes: TerminalSize[] = [];
+  readonly signals: BlockSignal[] = [];
+  private readonly outputListeners: ((data: string) => void)[] = [];
+  private readonly exitListeners: ((exit: BlockExit) => void)[] = [];
+
+  constructor(
+    readonly sessionId: SessionId,
+    readonly line: string,
+    readonly size: TerminalSize,
+  ) {}
+
+  onOutput(listener: (data: string) => void): void {
+    this.outputListeners.push(listener);
+  }
+
+  onExit(listener: (exit: BlockExit) => void): void {
+    this.exitListeners.push(listener);
+  }
+
+  write(data: string): void {
+    this.written.push(data);
+  }
+
+  resize(size: TerminalSize): void {
+    this.sizes.push(size);
+  }
+
+  signal(signal: BlockSignal): void {
+    this.signals.push(signal);
+  }
+
+  print(data: string): void {
+    for (const listener of this.outputListeners) listener(data);
+  }
+
+  exit(exit: BlockExit = { exitCode: 0, signal: null }): void {
+    for (const listener of this.exitListeners) listener(exit);
+  }
+}
+
+export class FakeTarget implements Target {
+  status: TargetStatus = "disconnected";
+  cwd = "/home/owner";
+  connectCalls = 0;
+  disconnectCalls = 0;
+  readonly openedSessions: SessionId[] = [];
+  readonly closedSessions: SessionId[] = [];
+  readonly blocks: FakeBlockProcess[] = [];
+
+  constructor(readonly id = "local") {}
+
+  summary(): TargetSummary {
+    return { id: this.id, kind: "local", label: this.id, status: this.status };
+  }
+
+  async connect(): Promise<MachineFacts> {
+    this.connectCalls++;
+    this.status = "connecting";
+    await Promise.resolve();
+    this.status = "connected";
+    return fakeFacts;
+  }
+
+  async disconnect(): Promise<void> {
+    this.disconnectCalls++;
+    this.status = "disconnected";
+  }
+
+  async openSession(sessionId: SessionId): Promise<{ cwd: string }> {
+    this.openedSessions.push(sessionId);
+    return { cwd: this.cwd };
+  }
+
+  async closeSession(sessionId: SessionId): Promise<void> {
+    this.closedSessions.push(sessionId);
+  }
+
+  async sessionCwd(): Promise<string> {
+    return this.cwd;
+  }
+
+  spawnBlock(sessionId: SessionId, line: string, size: TerminalSize): FakeBlockProcess {
+    const process = new FakeBlockProcess(sessionId, line, size);
+    this.blocks.push(process);
+    return process;
+  }
+
+  lastBlock(): FakeBlockProcess {
+    const block = this.blocks.at(-1);
+    if (!block) throw new Error("no block was spawned");
+    return block;
+  }
+
+  async bashComplete(): Promise<BashCompletionAnswer> {
+    throw new Error("not faked");
+  }
+
+  async listDirectory(): Promise<DirectoryEntry[]> {
+    throw new Error("not faked");
+  }
+
+  async capture(): Promise<CapturedRun> {
+    throw new Error("not faked");
+  }
+}
+
+export class MemoryHistory implements History {
+  readonly entries: HistoryEntry[] = [];
+
+  async append(entry: HistoryEntry): Promise<void> {
+    this.entries.push(entry);
+  }
+
+  async query(query: string, limit: number): Promise<HistoryEntry[]> {
+    return this.entries
+      .filter((entry) => entry.line.includes(query))
+      .reverse()
+      .slice(0, limit);
+  }
+}
+
+const fakeFacts: MachineFacts = {
+  hostname: "fake",
+  user: "owner",
+  home: "/home/owner",
+  osName: "Linux",
+  kernel: "6",
+  arch: "x86_64",
+  bashVersion: "5.2",
+  commandNames: [],
+  completionSources: { bashCompletion: false, carapace: false, fish: false },
+};

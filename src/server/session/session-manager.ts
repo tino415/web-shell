@@ -1,0 +1,307 @@
+import { randomUUID } from "node:crypto";
+import type { TargetSummary } from "../../shared/machine";
+import type {
+  BlockId,
+  BlockSignal,
+  BlockSummary,
+  HistoryEntry,
+  RequestId,
+  ServerMessage,
+  SessionId,
+  SessionSummary,
+  TerminalSize,
+} from "../../shared/protocol";
+import type { BlockExit, Target } from "../target/target";
+import { Block } from "./block";
+import type { History } from "./history";
+import { Refusal } from "./refusal";
+
+export type SessionEvent =
+  | { audience: "everyone"; message: ServerMessage }
+  | { audience: "attached"; sessionId: SessionId; message: ServerMessage };
+
+export type BlockOutputMessage = Extract<ServerMessage, { type: "blockOutput" }>;
+
+export interface SessionSnapshot {
+  session: SessionSummary;
+  blocks: BlockSummary[];
+  output: BlockOutputMessage[];
+}
+
+export interface SessionManagerOptions {
+  targets: Target[];
+  history: History;
+  now?: () => number;
+  newId?: () => string;
+  outputCapacity?: number;
+  flushIntervalMs?: number;
+  maxExitedBlocks?: number;
+}
+
+interface Session {
+  summary: SessionSummary;
+  target: Target;
+  blocks: Map<BlockId, Block>;
+}
+
+const oneMebibyte = 1024 * 1024;
+
+export class SessionManager {
+  private readonly targets: Map<string, Target>;
+  private readonly connecting = new Map<string, Promise<void>>();
+  private readonly sessions = new Map<SessionId, Session>();
+  private readonly blockSessions = new Map<BlockId, Session>();
+  private readonly listeners = new Set<(event: SessionEvent) => void>();
+  private readonly history: History;
+  private readonly now: () => number;
+  private readonly newId: () => string;
+  private readonly outputCapacity: number;
+  private readonly flushIntervalMs: number;
+  private readonly maxExitedBlocks: number;
+
+  constructor(options: SessionManagerOptions) {
+    this.targets = new Map(options.targets.map((target) => [target.summary().id, target]));
+    this.history = options.history;
+    this.now = options.now ?? Date.now;
+    this.newId = options.newId ?? randomUUID;
+    this.outputCapacity = options.outputCapacity ?? oneMebibyte;
+    this.flushIntervalMs = options.flushIntervalMs ?? 16;
+    this.maxExitedBlocks = options.maxExitedBlocks ?? 200;
+  }
+
+  onEvent(listener: (event: SessionEvent) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  targetSummaries(): TargetSummary[] {
+    return [...this.targets.values()].map((target) => target.summary());
+  }
+
+  sessionSummaries(): SessionSummary[] {
+    return [...this.sessions.values()].map((session) => ({ ...session.summary }));
+  }
+
+  async connectTarget(targetId: string): Promise<TargetSummary> {
+    const target = this.targetById(targetId);
+    if (target.summary().status === "connected") return target.summary();
+    let connecting = this.connecting.get(targetId);
+    if (!connecting) {
+      connecting = this.connectAndAnnounce(target).finally(() => this.connecting.delete(targetId));
+      this.connecting.set(targetId, connecting);
+    }
+    await connecting;
+    return target.summary();
+  }
+
+  async createSession(targetId: string): Promise<SessionSummary> {
+    const target = this.targetById(targetId);
+    await this.connectTarget(targetId);
+    const id = this.newId();
+    const { cwd } = await target.openSession(id);
+    const session: Session = {
+      summary: { id, targetId, cwd, createdAt: this.now() },
+      target,
+      blocks: new Map(),
+    };
+    this.sessions.set(id, session);
+    this.emit({
+      audience: "everyone",
+      message: { type: "sessionChanged", session: session.summary },
+    });
+    return { ...session.summary };
+  }
+
+  async closeSession(sessionId: SessionId): Promise<void> {
+    const session = this.sessionById(sessionId);
+    this.sessions.delete(sessionId);
+    for (const block of session.blocks.values()) {
+      block.signal("HUP");
+      this.blockSessions.delete(block.id);
+    }
+    this.emit({ audience: "everyone", message: { type: "sessionClosed", sessionId } });
+    await session.target.closeSession(sessionId);
+  }
+
+  snapshot(sessionId: SessionId): SessionSnapshot {
+    const session = this.sessionById(sessionId);
+    const blocks = [...session.blocks.values()];
+    return {
+      session: { ...session.summary },
+      blocks: blocks.map((block) => block.summary()),
+      output: blocks.flatMap((block) =>
+        block.bufferedOutput().map((chunk) => ({
+          type: "blockOutput" as const,
+          blockId: block.id,
+          offset: chunk.offset,
+          data: chunk.data,
+        })),
+      ),
+    };
+  }
+
+  targetOfSession(sessionId: SessionId): Target {
+    return this.sessionById(sessionId).target;
+  }
+
+  run(sessionId: SessionId, line: string, size: TerminalSize, requestId?: RequestId): BlockSummary {
+    const session = this.sessionById(sessionId);
+    const process = session.target.spawnBlock(sessionId, line, size);
+    const block: Block = new Block(
+      { id: this.newId(), sessionId, line, cwd: session.summary.cwd, startedAt: this.now(), size },
+      process,
+      { outputCapacity: this.outputCapacity, flushIntervalMs: this.flushIntervalMs, now: this.now },
+      {
+        output: (chunk) =>
+          this.emit({
+            audience: "attached",
+            sessionId,
+            message: { type: "blockOutput", blockId: block.id, ...chunk },
+          }),
+        exited: (exit) => void this.blockExited(session, block, exit),
+      },
+    );
+    session.blocks.set(block.id, block);
+    this.blockSessions.set(block.id, session);
+    const summary = block.summary();
+    this.emit({
+      audience: "attached",
+      sessionId,
+      message: { type: "blockStarted", requestId, block: summary },
+    });
+    return summary;
+  }
+
+  input(blockId: BlockId, data: string): void {
+    this.blockById(blockId).write(data);
+  }
+
+  resize(blockId: BlockId, size: TerminalSize): void {
+    this.blockById(blockId).resize(size);
+  }
+
+  signal(blockId: BlockId, signal: BlockSignal): void {
+    this.blockById(blockId).signal(signal);
+  }
+
+  removeBlock(blockId: BlockId): void {
+    const block = this.blockById(blockId);
+    if (block.isRunning) throw new Refusal("the block is still running");
+    this.forgetBlock(this.blockSessions.get(blockId)!, block);
+  }
+
+  async queryHistory(query: string, limit: number): Promise<HistoryEntry[]> {
+    return this.history.query(query, limit);
+  }
+
+  async shutdown(): Promise<void> {
+    await Promise.allSettled([...this.targets.values()].map((target) => target.disconnect()));
+  }
+
+  private async connectAndAnnounce(target: Target): Promise<void> {
+    const connected = target.connect();
+    this.announceTarget(target);
+    try {
+      await connected;
+    } finally {
+      this.announceTarget(target);
+    }
+  }
+
+  private announceTarget(target: Target): void {
+    this.emit({
+      audience: "everyone",
+      message: { type: "targetChanged", target: target.summary() },
+    });
+  }
+
+  private async blockExited(session: Session, block: Block, exit: BlockExit): Promise<void> {
+    const summary = block.summary();
+    const sessionIsOpen = this.sessions.get(session.summary.id) === session;
+    if (sessionIsOpen) {
+      this.emit({
+        audience: "attached",
+        sessionId: session.summary.id,
+        message: { type: "blockExited", block: summary },
+      });
+      this.forgetOldestExitedBlocks(session);
+    }
+    await Promise.all([
+      this.recordHistory(session, summary, exit),
+      sessionIsOpen ? this.refreshDirectory(session) : undefined,
+    ]);
+  }
+
+  private async recordHistory(session: Session, block: BlockSummary, exit: BlockExit) {
+    try {
+      await this.history.append({
+        line: block.line,
+        cwd: block.cwd,
+        targetId: session.summary.targetId,
+        ranAt: block.startedAt,
+        exitCode: exit.exitCode,
+      });
+    } catch (error) {
+      console.warn("web-shell: could not append to the history:", errorText(error));
+    }
+  }
+
+  private async refreshDirectory(session: Session): Promise<void> {
+    let cwd: string;
+    try {
+      cwd = await session.target.sessionCwd(session.summary.id);
+    } catch (error) {
+      console.warn("web-shell: could not read the session directory:", errorText(error));
+      return;
+    }
+    if (cwd === session.summary.cwd || !this.sessions.has(session.summary.id)) return;
+    session.summary.cwd = cwd;
+    this.emit({
+      audience: "everyone",
+      message: { type: "sessionChanged", session: { ...session.summary } },
+    });
+  }
+
+  private forgetOldestExitedBlocks(session: Session): void {
+    const exited = [...session.blocks.values()].filter((block) => !block.isRunning);
+    for (const block of exited.slice(0, Math.max(0, exited.length - this.maxExitedBlocks))) {
+      this.forgetBlock(session, block);
+    }
+  }
+
+  private forgetBlock(session: Session, block: Block): void {
+    session.blocks.delete(block.id);
+    this.blockSessions.delete(block.id);
+    this.emit({
+      audience: "attached",
+      sessionId: session.summary.id,
+      message: { type: "blockRemoved", blockId: block.id },
+    });
+  }
+
+  private emit(event: SessionEvent): void {
+    for (const listener of this.listeners) listener(event);
+  }
+
+  private targetById(targetId: string): Target {
+    const target = this.targets.get(targetId);
+    if (!target) throw new Refusal("no such target");
+    return target;
+  }
+
+  private sessionById(sessionId: SessionId): Session {
+    const session = this.sessions.get(sessionId);
+    if (!session) throw new Refusal("no such session");
+    return session;
+  }
+
+  private blockById(blockId: BlockId): Block {
+    const block = this.blockSessions.get(blockId)?.blocks.get(blockId);
+    if (!block) throw new Refusal("no such block");
+    return block;
+  }
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
