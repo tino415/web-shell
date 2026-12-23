@@ -1,0 +1,495 @@
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import type { CompletionRequest, CompletionResult } from "../../../shared/completion";
+import { fakeMachine } from "../../demo/fake-machine";
+import { ComposerState, type ComposerOptions } from "./composer-state.svelte";
+
+const timing = { debounceMs: 50, slowMs: 1000 };
+
+function composerWith(options: ComposerOptions = {}) {
+  const machine = fakeMachine();
+  const onRun = vi.fn<(line: string) => void>();
+  const complete = vi.fn((request: CompletionRequest) => machine.complete(request));
+  const searchHistory = vi.fn((query: string, limit: number) =>
+    machine.searchHistory(query, limit),
+  );
+  const composer = new ComposerState({ complete, searchHistory, onRun }, { timing, ...options });
+  return { composer, onRun, complete, searchHistory };
+}
+
+const settle = () => vi.advanceTimersByTimeAsync(100);
+const labels = (composer: ComposerState) => composer.offer?.candidates.map((each) => each.label);
+const candidateNamed = (composer: ComposerState, label: string) => {
+  const found = composer.offer?.candidates.find((each) => each.label === label);
+  if (found === undefined) throw new Error(`no candidate ${label} in ${labels(composer)}`);
+  return found;
+};
+
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => vi.useRealTimers());
+
+describe("the empty line", () => {
+  test("offers the commands and the recent distinct lines", async () => {
+    const { composer, searchHistory } = composerWith();
+    await settle();
+    expect(labels(composer)).toContain("git");
+    expect(composer.groups.map((group) => group.kind)).toEqual(["command"]);
+    expect(composer.recent).toEqual([
+      "git status",
+      "git checkout main",
+      "ls -la src",
+      "docker compose up -d",
+      "ssh build-01",
+      "git log --oneline --graph",
+    ]);
+    expect(searchHistory).toHaveBeenCalledWith("", 6);
+  });
+});
+
+describe("the nested menu", () => {
+  test("three taps build git checkout main", async () => {
+    const { composer } = composerWith();
+    await settle();
+    composer.choose(candidateNamed(composer, "git"));
+    expect(composer.line).toBe("git ");
+    await settle();
+    expect(composer.groups.map((group) => group.kind)).toEqual(["subcommand", "flag"]);
+    composer.choose(candidateNamed(composer, "checkout"));
+    await settle();
+    composer.choose(candidateNamed(composer, "main"));
+    expect(composer.line).toBe("git checkout main ");
+    expect(composer.cursor).toBe(18);
+    expect(composer.chips?.map((chip) => chip.role)).toEqual(["command", "subcommand", "value"]);
+  });
+
+  test("a tap asks for the next level at once, without the debounce", async () => {
+    const { composer, complete } = composerWith();
+    await settle();
+    composer.choose(candidateNamed(composer, "git"));
+    expect(complete).toHaveBeenLastCalledWith({ line: "git ", cursor: 4 });
+  });
+
+  test("typing in the filter narrows at once and lands in the line", async () => {
+    const { composer, complete } = composerWith({ line: "git " });
+    await settle();
+    composer.typeWord("ch");
+    expect(composer.line).toBe("git ch");
+    expect(labels(composer)).toEqual(["checkout", "cherry-pick"]);
+    expect(complete).not.toHaveBeenLastCalledWith({ line: "git ch", cursor: 6 });
+    await settle();
+    expect(complete).toHaveBeenLastCalledWith({ line: "git ch", cursor: 6 });
+  });
+
+  test("the filter shows the word being built", async () => {
+    const { composer } = composerWith({ line: "git ch" });
+    expect(composer.wordBeingBuilt).toBe("ch");
+    composer.typeWord("");
+    expect(composer.line).toBe("git ");
+  });
+
+  test("Enter in the filter takes the first candidate shown", async () => {
+    const { composer } = composerWith({ line: "git stat" });
+    await settle();
+    composer.acceptWordBeingBuilt();
+    expect(composer.line).toBe("git status ");
+  });
+
+  test("Enter in the filter with nothing offered ends the word", async () => {
+    const { composer } = composerWith({ line: "git commit -m hello" });
+    await settle();
+    composer.acceptWordBeingBuilt();
+    expect(composer.line).toBe("git commit -m hello ");
+  });
+
+  test("a new level folds the flags again", async () => {
+    const { composer } = composerWith({ line: "git " });
+    await settle();
+    composer.toggleGroup("flag");
+    expect(composer.groups.find((group) => group.kind === "flag")?.collapsed).toBe(false);
+    composer.choose(candidateNamed(composer, "checkout"));
+    await settle();
+    expect(composer.groups.find((group) => group.kind === "flag")?.collapsed).toBe(true);
+  });
+});
+
+describe("answers", () => {
+  function controlledComposer() {
+    const pending: { request: CompletionRequest; resolve(result: CompletionResult): void }[] = [];
+    const failNext = { value: false };
+    const complete = (request: CompletionRequest) =>
+      new Promise<CompletionResult>((resolve, reject) => {
+        if (failNext.value) reject(new Error("down"));
+        else pending.push({ request, resolve });
+      });
+    const composer = new ComposerState(
+      { complete, searchHistory: async () => [], onRun: () => {} },
+      { timing },
+    );
+    return { composer, pending, failNext };
+  }
+
+  const resultWith = (start: number, label: string): CompletionResult => ({
+    replaceStart: start,
+    replaceEnd: start,
+    candidates: [
+      { insertText: label, label, kind: "command", source: "commands", appendSpace: true },
+    ],
+    truncated: false,
+  });
+
+  test("a stale answer is dropped", async () => {
+    const { composer, pending } = controlledComposer();
+    composer.putLine("git ");
+    composer.putLine("ls ");
+    pending.at(-1)!.resolve(resultWith(3, "for-ls"));
+    pending.at(-2)!.resolve(resultWith(4, "for-git"));
+    await settle();
+    expect(labels(composer)).toEqual(["for-ls"]);
+  });
+
+  test("an answer for another line is not offered while the new one is on its way", async () => {
+    const { composer, pending } = controlledComposer();
+    pending[0]!.resolve(resultWith(0, "git"));
+    await settle();
+    composer.putLine("git ");
+    expect(composer.offer).toBeNull();
+    expect(composer.completions.status).toBe("waiting");
+  });
+
+  test("a failure is a quiet state and can be retried", async () => {
+    const { composer, pending, failNext } = controlledComposer();
+    failNext.value = true;
+    composer.putLine("git ");
+    await settle();
+    expect(composer.completions.status).toBe("failed");
+    expect(composer.offer).toBeNull();
+    failNext.value = false;
+    composer.retry();
+    pending.at(-1)!.resolve(resultWith(4, "status"));
+    await settle();
+    expect(labels(composer)).toEqual(["status"]);
+  });
+
+  test("a slow answer is marked slow", async () => {
+    const { composer } = controlledComposer();
+    composer.putLine("ssh ");
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(composer.completions.status).toBe("slow");
+  });
+});
+
+describe("modes", () => {
+  test("switching keeps the line and the insertion point", () => {
+    const { composer } = composerWith({ line: "git checkout main" });
+    composer.moveCursor(12);
+    composer.toggleMode();
+    expect(composer.mode).toBe("type");
+    expect([composer.line, composer.cursor]).toEqual(["git checkout main", 12]);
+    composer.toggleMode();
+    expect([composer.mode, composer.line, composer.cursor]).toEqual([
+      "tap",
+      "git checkout main",
+      12,
+    ]);
+  });
+
+  test("a line from history gets a gap after it in tap mode, not in type mode", () => {
+    const tap = composerWith().composer;
+    tap.putLine("git status");
+    expect(tap.line).toBe("git status ");
+    const type = composerWith({ mode: "type" }).composer;
+    type.putLine("git status");
+    expect(type.line).toBe("git status");
+  });
+
+  test("the type menu opens on typing and closes with Escape until the next edit", async () => {
+    const { composer } = composerWith({ mode: "type" });
+    composer.typed("git ch", 6);
+    await settle();
+    expect(composer.menuOpen).toBe(true);
+    composer.closeMenu();
+    expect(composer.menuOpen).toBe(false);
+    composer.typed("git che", 7);
+    await settle();
+    expect(composer.menuOpen).toBe(true);
+  });
+
+  test("the type menu stays shut when the only candidate is already typed", async () => {
+    const { composer } = composerWith({ mode: "type" });
+    composer.typed("git status", 10);
+    await settle();
+    expect(composer.menuOpen).toBe(false);
+  });
+});
+
+describe("Tab", () => {
+  test("completes the common prefix, then cycles, and Shift-Tab goes back", async () => {
+    const { composer } = composerWith({ mode: "type" });
+    composer.typed("git ch", 6);
+    await composer.tab();
+    expect(composer.line).toBe("git che");
+    await composer.tab();
+    expect(composer.line).toBe("git checkout");
+    expect(composer.tabIndex).toBe(0);
+    await composer.tab();
+    expect(composer.line).toBe("git cherry-pick");
+    await composer.tab();
+    expect(composer.line).toBe("git checkout");
+    await composer.tab(-1);
+    expect(composer.line).toBe("git cherry-pick");
+  });
+
+  test("a single candidate is completed with its space", async () => {
+    const { composer } = composerWith({ mode: "type" });
+    composer.typed("git stat", 8);
+    await composer.tab();
+    expect(composer.line).toBe("git status ");
+  });
+
+  test("the cycle keeps its list while it runs and ends with the next edit", async () => {
+    const { composer } = composerWith({ mode: "type" });
+    composer.typed("git che", 7);
+    await composer.tab();
+    expect(composer.menu.map((each) => each.label)).toEqual(["checkout", "cherry-pick"]);
+    composer.typed("git checkout ", 13);
+    expect(composer.tabCycle).toBeNull();
+    expect(composer.tabIndex).toBe(-1);
+  });
+
+  test("Escape ends the cycle and keeps the line", async () => {
+    const { composer } = composerWith({ mode: "type" });
+    composer.typed("git che", 7);
+    await composer.tab();
+    composer.closeMenu();
+    expect(composer.line).toBe("git checkout");
+    expect(composer.tabCycle).toBeNull();
+  });
+});
+
+describe("history walking", () => {
+  test("Up goes back through history and Down comes back to the draft", async () => {
+    const { composer } = composerWith({ mode: "type" });
+    composer.typed("echo draft", 10);
+    await composer.historyOlder();
+    expect(composer.line).toBe("git status");
+    await composer.historyOlder();
+    expect(composer.line).toBe("git checkout main");
+    await composer.historyNewer();
+    expect(composer.line).toBe("git status");
+    await composer.historyNewer();
+    expect(composer.line).toBe("echo draft");
+    await composer.historyNewer();
+    expect(composer.line).toBe("echo draft");
+  });
+
+  test("an edit starts a new walk from the edited line", async () => {
+    const { composer } = composerWith({ mode: "type" });
+    await composer.historyOlder();
+    composer.typed("git status -s", 13);
+    await composer.historyNewer();
+    expect(composer.line).toBe("git status -s");
+    await composer.historyOlder();
+    expect(composer.line).toBe("git status");
+  });
+
+  test("walking keeps the menu shut", async () => {
+    const { composer } = composerWith({ mode: "type" });
+    await composer.historyOlder();
+    await settle();
+    expect(composer.menuOpen).toBe(false);
+  });
+});
+
+describe("chips", () => {
+  test("a selected word lists the candidates for its place and a tap swaps it", async () => {
+    const { composer } = composerWith({ line: "git checkout main" });
+    composer.selectChip(4);
+    expect(composer.selectedChip?.token.text).toBe("checkout");
+    await settle();
+    const swap = composer.alternativeCandidates?.find((each) => each.label === "switch");
+    expect(swap).toBeDefined();
+    composer.swapSelectedChip(swap!.insertText, swap!.kind);
+    expect(composer.line).toBe("git switch main");
+    expect(composer.selectedChip).toBeNull();
+    expect(composer.chips?.[1]?.role).toBe("subcommand");
+  });
+
+  test("alternatives are grouped like the panel", async () => {
+    const { composer } = composerWith({ line: "git checkout main" });
+    composer.selectChip(4);
+    await settle();
+    expect(composer.alternativeGroups.map((group) => group.kind)).toEqual(["subcommand", "flag"]);
+  });
+
+  test("a chip can be edited and deleted", () => {
+    const { composer } = composerWith({ line: "git checkout main" });
+    composer.selectChip(13);
+    composer.editSelectedChip("develop");
+    expect(composer.line).toBe("git checkout develop");
+    composer.selectChip(4);
+    composer.deleteSelectedChip();
+    expect(composer.line).toBe("git develop");
+  });
+
+  test("an edit to nothing deletes the chip", () => {
+    const { composer } = composerWith({ line: "ls -la src" });
+    composer.selectChip(3);
+    composer.editSelectedChip("  ");
+    expect(composer.line).toBe("ls src");
+  });
+
+  test("tapping the selected chip again lets it go", () => {
+    const { composer } = composerWith({ line: "ls -la" });
+    composer.selectChip(3);
+    composer.selectChip(3);
+    expect(composer.selectedChip).toBeNull();
+  });
+
+  test("an operator chip offers the other operators", () => {
+    const { composer, complete } = composerWith({ line: "ls | wc" });
+    const callsBefore = complete.mock.calls.length;
+    composer.selectChip(3);
+    expect(composer.alternativeOperators).toEqual(["&&", "||", ";", "&"]);
+    expect(complete.mock.calls.length).toBe(callsBefore);
+    composer.swapSelectedChip("&&");
+    expect(composer.line).toBe("ls && wc");
+  });
+
+  test("the insertion point can move after a chip and back to the end", () => {
+    const { composer } = composerWith({ line: "git checkout main" });
+    composer.selectChip(4);
+    composer.insertAfterSelectedChip();
+    expect(composer.cursor).toBe(13);
+    expect(composer.caret).toBe(2);
+    composer.moveCursorToEnd();
+    expect(composer.line).toBe("git checkout main ");
+    expect(composer.cursor).toBe(18);
+  });
+
+  test("a line that is not structured has no chips", () => {
+    expect(composerWith({ line: "if true; then ls; fi" }).composer.chips).toBeNull();
+  });
+});
+
+describe("words and operators", () => {
+  test("a literal word goes in quoted as one argument", () => {
+    const { composer } = composerWith({ line: "git commit -m " });
+    composer.openLiteral();
+    expect(composer.literalOpen).toBe(true);
+    composer.addLiteralWord("fix the build, it's red");
+    expect(composer.line).toBe("git commit -m 'fix the build, it'\\''s red' ");
+    expect(composer.literalOpen).toBe(false);
+  });
+
+  test("the literal field starts from the word being built, unquoted", () => {
+    expect(composerWith({ line: "grep 'TODO" }).composer.literalInitial).toBe("TODO");
+  });
+
+  test("after an operator the candidates are commands again", async () => {
+    const { composer } = composerWith({ line: "ls -la" });
+    composer.addOperator("|");
+    expect(composer.line).toBe("ls -la | ");
+    await settle();
+    expect(composer.groups.map((group) => group.kind)).toEqual(["command"]);
+  });
+
+  test("remove last word leaves a gap for the next one in tap mode", () => {
+    const { composer } = composerWith({ line: "git checkout main" });
+    composer.removeLastWord();
+    expect(composer.line).toBe("git checkout ");
+  });
+
+  test("clear empties the line", () => {
+    const { composer } = composerWith({ line: "git checkout main" });
+    composer.clear();
+    expect([composer.line, composer.cursor]).toEqual(["", 0]);
+  });
+});
+
+describe("run", () => {
+  test("runs the line and clears it", () => {
+    const { composer, onRun } = composerWith({ line: "git status" });
+    expect(composer.run()).toBe("ran");
+    expect(onRun).toHaveBeenCalledWith("git status");
+    expect(composer.line).toBe("");
+  });
+
+  test("an empty line is refused", () => {
+    const { composer, onRun } = composerWith({ line: "   " });
+    expect(composer.canRun).toBe(false);
+    expect(composer.run()).toBe("refused");
+    expect(onRun).not.toHaveBeenCalled();
+  });
+
+  test("a disabled composer does not run", () => {
+    const { composer, onRun } = composerWith({ line: "ls" });
+    composer.disabled = true;
+    expect(composer.run()).toBe("refused");
+    expect(composer.runAtOnce("ls")).toBe("refused");
+    expect(onRun).not.toHaveBeenCalled();
+  });
+
+  test("an unfinished line is held back once, and the second tap runs it", () => {
+    const { composer, onRun } = composerWith({ line: "ls |" });
+    expect(composer.looksUnfinished).toBe(true);
+    expect(composer.run()).toBe("held");
+    expect(composer.runHeld).toBe(true);
+    expect(onRun).not.toHaveBeenCalled();
+    expect(composer.run()).toBe("ran");
+    expect(onRun).toHaveBeenCalledWith("ls |");
+  });
+
+  test("an edit after the hold asks again", () => {
+    const { composer, onRun } = composerWith({ line: "echo 'a" });
+    composer.run();
+    composer.typeWord("'ab");
+    expect(composer.runHeld).toBe(false);
+    expect(composer.run()).toBe("held");
+    expect(onRun).not.toHaveBeenCalled();
+  });
+
+  test("the line that ran goes to the top of the recent lines at once", async () => {
+    const { composer } = composerWith({ line: "uptime" });
+    await settle();
+    composer.run();
+    expect(composer.recent[0]).toBe("uptime");
+  });
+
+  test("a recent line runs at once without touching the composer", () => {
+    const { composer, onRun } = composerWith({ line: "" });
+    expect(composer.runAtOnce("git status")).toBe("ran");
+    expect(onRun).toHaveBeenCalledWith("git status");
+    expect(composer.line).toBe("");
+  });
+});
+
+describe("the bound line", () => {
+  test("a line set from outside puts the insertion point at its end", () => {
+    const { composer, complete } = composerWith();
+    composer.adoptLine("ls -la");
+    expect([composer.line, composer.cursor]).toEqual(["ls -la", 6]);
+    expect(complete).toHaveBeenLastCalledWith({ line: "ls -la", cursor: 6 });
+  });
+
+  test("the same line from outside changes nothing", () => {
+    const { composer } = composerWith({ line: "ls -la" });
+    composer.moveCursor(2);
+    composer.adoptLine("ls -la");
+    expect(composer.cursor).toBe(2);
+  });
+});
+
+describe("the history palette", () => {
+  test("searches and puts the picked line in the composer", async () => {
+    const { composer, searchHistory } = composerWith();
+    composer.openHistory();
+    await settle();
+    expect(composer.history.lines).toHaveLength(10);
+    composer.history.search("docker");
+    expect(composer.history.lines).toEqual(["docker compose up -d", "docker ps"]);
+    await settle();
+    expect(searchHistory).toHaveBeenLastCalledWith("docker", 50);
+    composer.pickFromHistory("docker ps");
+    expect(composer.history.isOpen).toBe(false);
+    expect(composer.line).toBe("docker ps ");
+  });
+});

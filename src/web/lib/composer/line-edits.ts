@@ -1,0 +1,78 @@
+import {
+  completionContext,
+  parseLine,
+  quoteWord,
+  removeToken,
+  replaceToken,
+  type LineEdit,
+  type Span,
+} from "../../../shared/shell";
+
+export const emptyEdit: LineEdit = { line: "", cursor: 0 };
+
+export function wordAtCursor(edit: LineEdit): Span & { raw: string } {
+  const { word } = completionContext(edit.line, edit.cursor);
+  return { start: word.start, end: edit.cursor, raw: edit.line.slice(word.start, edit.cursor) };
+}
+
+export function replaceWordAtCursor(edit: LineEdit, raw: string): LineEdit {
+  const word = wordAtCursor(edit);
+  return splice(edit.line, word.start, word.end, raw);
+}
+
+export function insertLiteralWord(edit: LineEdit, text: string): LineEdit {
+  const word = wordAtCursor(edit);
+  const head = edit.line.slice(0, word.start) + quoteWord(text) + " ";
+  const rest = edit.line.slice(word.end).replace(/^[ \t]+/, "");
+  return { line: head + rest, cursor: head.length };
+}
+
+export function insertOperator(edit: LineEdit, operator: string): LineEdit {
+  const before = edit.line.slice(0, edit.cursor).trimEnd();
+  const after = edit.line.slice(edit.cursor).trimStart();
+  const head = (before === "" ? "" : before + " ") + operator + " ";
+  return { line: head + after, cursor: head.length };
+}
+
+export function removeTokenBeforeCursor(edit: LineEdit): LineEdit {
+  const token = parseLine(edit.line).tokens.findLast((candidate) => candidate.start < edit.cursor);
+  if (token === undefined) return edit;
+  return replaceTokenKeepingCursor(edit, token, "");
+}
+
+export function replaceTokenKeepingCursor(edit: LineEdit, token: Span, raw: string): LineEdit {
+  const result = raw === "" ? removeToken(edit.line, token) : replaceToken(edit.line, token, raw);
+  return { line: result.line, cursor: cursorAfterTokenEdit(edit, token, result) };
+}
+
+export function withGapAtCursor(edit: LineEdit): LineEdit {
+  const before = edit.line.slice(0, edit.cursor);
+  if (before === "" || /\s$/.test(before)) return edit;
+  if (/^[ \t]/.test(edit.line.slice(edit.cursor))) return { ...edit, cursor: edit.cursor + 1 };
+  return splice(edit.line, edit.cursor, edit.cursor, " ");
+}
+
+export function lineAtEnd(line: string): LineEdit {
+  return { line, cursor: line.length };
+}
+
+export function clampCursor(edit: LineEdit): LineEdit {
+  return { line: edit.line, cursor: Math.min(Math.max(edit.cursor, 0), edit.line.length) };
+}
+
+function cursorAfterTokenEdit(previous: LineEdit, token: Span, result: LineEdit): number {
+  const wasAtEnd = previous.cursor >= previous.line.length;
+  if (wasAtEnd) return result.line.length;
+  if (previous.cursor <= token.start) return previous.cursor;
+  if (previous.cursor > token.end) {
+    return previous.cursor + result.line.length - previous.line.length;
+  }
+  return result.cursor;
+}
+
+function splice(line: string, start: number, end: number, inserted: string): LineEdit {
+  return {
+    line: line.slice(0, start) + inserted + line.slice(end),
+    cursor: start + inserted.length,
+  };
+}
