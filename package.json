@@ -13,6 +13,7 @@
     "format:check": "prettier --check .",
     "test": "vitest run",
     "e2e": "playwright test",
+    "presentation": "pnpm build && playwright test -c presentation/playwright.config.ts",
     "check": "pnpm format:check && pnpm typecheck && pnpm test && pnpm build && pnpm e2e"
   },
   "pnpm": {
