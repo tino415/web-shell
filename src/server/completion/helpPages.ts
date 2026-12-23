@@ -12,22 +12,39 @@ export interface CommandFile {
   realPath: string;
   cwd: string;
   home: string;
+  fingerprint: string;
 }
 
 export interface HelpPagesOptions {
   helpTimeLimitMs?: number;
   resolutionLifetimeMs?: number;
+  pageLifetimeMs?: number;
+  retryPauseMs?: number;
+  now?: () => number;
+}
+
+interface KeptPage {
+  page: Promise<HelpPage | null>;
+  fingerprint: string;
+  readAt: number;
 }
 
 export class HelpPages implements HelpSource {
   readonly #helpTimeLimitMs: number;
   readonly #resolutionLifetimeMs: number;
-  readonly #pages = new Map<string, Promise<HelpPage | null>>();
+  readonly #pageLifetimeMs: number;
+  readonly #retryPauseMs: number;
+  readonly #now: () => number;
+  readonly #pages = new Map<string, KeptPage>();
+  readonly #failedAt = new Map<string, number>();
   readonly #resolved = new Map<string, { at: number; file: Promise<CommandFile | null> }>();
 
   constructor(options: HelpPagesOptions = {}) {
     this.#helpTimeLimitMs = options.helpTimeLimitMs ?? 2_000;
     this.#resolutionLifetimeMs = options.resolutionLifetimeMs ?? 30_000;
+    this.#pageLifetimeMs = options.pageLifetimeMs ?? 86_400_000;
+    this.#retryPauseMs = options.retryPauseMs ?? 60_000;
+    this.#now = options.now ?? Date.now;
   }
 
   async pageFor(request: LayerRequest, program: string): Promise<HelpPage | null> {
@@ -35,15 +52,35 @@ export class HelpPages implements HelpSource {
     if (file === null) return null;
     const { target } = request;
     const key = JSON.stringify([target.summary().id, file.path]);
-    const known = this.#pages.get(key);
-    if (known !== undefined) return known;
+    const kept = this.#keptPage(key, file);
+    if (kept !== undefined) return kept.page;
+    if (this.#failedRecently(key)) return null;
     if (!mayRunHelpOf(file, target.summary().facts?.home)) return null;
     const page = readHelpPage(target, file.path, this.#helpTimeLimitMs);
-    this.#pages.set(key, page);
+    this.#pages.set(key, { page, fingerprint: file.fingerprint, readAt: this.#now() });
     return page.catch(() => {
-      if (this.#pages.get(key) === page) this.#pages.delete(key);
+      if (this.#pages.get(key)?.page === page) this.#pages.delete(key);
+      this.#failedAt.set(key, this.#now());
       return null;
     });
+  }
+
+  #keptPage(key: string, file: CommandFile): KeptPage | undefined {
+    const kept = this.#pages.get(key);
+    if (kept === undefined) return undefined;
+    const stillCurrent =
+      kept.fingerprint === file.fingerprint && this.#now() - kept.readAt < this.#pageLifetimeMs;
+    if (stillCurrent) return kept;
+    this.#pages.delete(key);
+    return undefined;
+  }
+
+  #failedRecently(key: string): boolean {
+    const failedAt = this.#failedAt.get(key);
+    if (failedAt === undefined) return false;
+    if (this.#now() - failedAt < this.#retryPauseMs) return true;
+    this.#failedAt.delete(key);
+    return false;
   }
 
   #commandFile(request: LayerRequest, program: string): Promise<CommandFile | null> {
@@ -54,14 +91,14 @@ export class HelpPages implements HelpSource {
     const known = this.#resolved.get(key);
     if (known !== undefined) return known.file;
     const file = resolveCommandFile(request, program);
-    this.#resolved.set(key, { at: Date.now(), file });
+    this.#resolved.set(key, { at: this.#now(), file });
     file.catch(() => this.#resolved.delete(key));
     return file;
   }
 
   #forgetOldResolutions(): void {
     for (const [key, { at }] of this.#resolved) {
-      if (Date.now() - at > this.#resolutionLifetimeMs) this.#resolved.delete(key);
+      if (this.#now() - at > this.#resolutionLifetimeMs) this.#resolved.delete(key);
     }
   }
 }
@@ -85,8 +122,10 @@ export async function resolveCommandFile(
     isSessionAlias(request, program),
   ]);
   if (run === null || run.timedOut || run.exitCode !== 0 || alias) return null;
-  const [path = "", realPath = "", cwd = "", home = ""] = run.stdout.split("\n");
-  return path.startsWith("/") && realPath.startsWith("/") ? { path, realPath, cwd, home } : null;
+  const [path = "", realPath = "", cwd = "", home = "", fingerprint = ""] = run.stdout.split("\n");
+  return path.startsWith("/") && realPath.startsWith("/")
+    ? { path, realPath, cwd, home, fingerprint }
+    : null;
 }
 
 export function mayRunHelpOf(file: CommandFile, machineHome: string | undefined): boolean {
@@ -106,7 +145,8 @@ const resolutionTimeLimitMs = 1_000;
 const resolveScript = [
   'kind=$(type -t -- "$1") && [[ $kind == file ]] || exit 3',
   'path=$(type -P -- "$1") && real=$(readlink -f -- "$path") || exit 3',
-  'printf "%s\\n" "$path" "$real" "$PWD" "$HOME"',
+  "fingerprint=$(stat -L -c '%Y %s' -- \"$real\" 2>/dev/null || stat -L -f '%m %z' -- \"$real\" 2>/dev/null)",
+  'printf "%s\\n" "$path" "$real" "$PWD" "$HOME" "$fingerprint"',
 ].join("\n");
 
 const directoriesPackageManagersOwn = [
@@ -142,7 +182,8 @@ async function readHelpPage(
     timeoutMs: timeLimitMs,
     maxBytes: 256_000,
   });
-  return run.timedOut ? null : parseHelp(run.stdout);
+  if (run.timedOut) throw new Error(`${path} --help did not finish in time.`);
+  return parseHelp(run.stdout);
 }
 
 // A capture runs a program, never a shell builtin, so the session's aliases are

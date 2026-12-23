@@ -32,7 +32,8 @@ function helpRuns(target: FakeCompletionTarget): CaptureOptions[] {
   return target.captures.filter(({ argv }) => argv[5] === "web-shell-help");
 }
 
-const systemTool = "/usr/bin/tool\n/usr/bin/tool\n/home/owner/project\n/home/owner\n";
+const systemTool =
+  "/usr/bin/tool\n/usr/bin/tool\n/home/owner/project\n/home/owner\n1700000000 4096\n";
 
 describe("HelpPages", () => {
   test("runs --help of a command in a system directory once, from /, without the session", async () => {
@@ -79,21 +80,94 @@ describe("HelpPages", () => {
     expect(helpRuns(aliased)).toEqual([]);
   });
 
-  test("a failed run is asked again, a finished one is kept", async () => {
+  test("a failed run is asked again after a pause, not on the next keystroke", async () => {
+    const clock = new FakeClock();
     const target = machine(systemTool);
+    let failing = true;
     target.captureAnswer = async (options) => {
       if (options.argv[5] === "web-shell-resolve") {
         return { exitCode: 0, stdout: systemTool, timedOut: false };
       }
-      throw new Error("agent gone");
+      if (failing) throw new Error("agent gone");
+      return { exitCode: 0, stdout: helpText, timedOut: false };
     };
-    const pages = new HelpPages();
+    const pages = new HelpPages({ now: clock.now });
     expect(await pages.pageFor(requestOn(target), "tool")).toBeNull();
-    const working = machine(systemTool);
-    target.captureAnswer = working.captureAnswer;
+    failing = false;
+    expect(await pages.pageFor(requestOn(target), "tool")).toBeNull();
+    expect(helpRuns(target)).toHaveLength(1);
+
+    clock.advance(61_000);
+
     expect(await pages.pageFor(requestOn(target), "tool")).not.toBeNull();
+    expect(helpRuns(target)).toHaveLength(2);
+  });
+
+  test("a run that timed out is not kept as no help", async () => {
+    const clock = new FakeClock();
+    const target = machine(systemTool);
+    let timesOut = true;
+    target.captureAnswer = async (options) => {
+      if (options.argv[5] === "web-shell-resolve") {
+        return { exitCode: 0, stdout: systemTool, timedOut: false };
+      }
+      return { exitCode: 0, stdout: timesOut ? "" : helpText, timedOut: timesOut };
+    };
+    const pages = new HelpPages({ now: clock.now });
+    expect(await pages.pageFor(requestOn(target), "tool")).toBeNull();
+    timesOut = false;
+    expect(await pages.pageFor(requestOn(target), "tool")).toBeNull();
+
+    clock.advance(61_000);
+
+    expect(await pages.pageFor(requestOn(target), "tool")).not.toBeNull();
+    expect(helpRuns(target)).toHaveLength(2);
+  });
+
+  test("a finished page is kept while the program's file stays the same, for a day", async () => {
+    const clock = new FakeClock();
+    const target = machine(systemTool);
+    const pages = new HelpPages({ now: clock.now });
+    await pages.pageFor(requestOn(target), "tool");
+    clock.advance(23 * 3_600_000);
+    await pages.pageFor(requestOn(target), "tool");
+    expect(helpRuns(target)).toHaveLength(1);
+
+    clock.advance(2 * 3_600_000);
+    await pages.pageFor(requestOn(target), "tool");
+
+    expect(helpRuns(target)).toHaveLength(2);
+  });
+
+  test("a page is read again once the program's file changed", async () => {
+    const clock = new FakeClock();
+    let resolved = systemTool;
+    const target = machine(systemTool);
+    target.captureAnswer = async (options) => {
+      if (options.argv[5] === "web-shell-resolve") {
+        return { exitCode: 0, stdout: resolved, timedOut: false };
+      }
+      return { exitCode: 0, stdout: helpText, timedOut: false };
+    };
+    const pages = new HelpPages({ now: clock.now });
+    await pages.pageFor(requestOn(target), "tool");
+    resolved = systemTool.replace("1700000000 4096", "1700000500 5120");
+    clock.advance(31_000);
+
+    await pages.pageFor(requestOn(target), "tool");
+
+    expect(helpRuns(target)).toHaveLength(2);
   });
 });
+
+class FakeClock {
+  #at = 1_000_000;
+  readonly now = (): number => this.#at;
+
+  advance(ms: number): void {
+    this.#at += ms;
+  }
+}
 
 describe("mayRunHelpOf", () => {
   const file = (path: string, realPath = path, cwd = "/home/owner/project"): CommandFile => ({
@@ -101,6 +175,7 @@ describe("mayRunHelpOf", () => {
     realPath,
     cwd,
     home: "/home/owner",
+    fingerprint: "",
   });
 
   test.each([
