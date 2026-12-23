@@ -10,24 +10,21 @@ import type { Target } from "../target/target";
 import { argumentCandidates } from "./arguments";
 import { commandCandidates } from "./commands";
 import type { Completer } from "./completer";
-import {
-  describedBy,
-  noDescriptions,
-  withDescriptions,
-  type DescriptionSource,
-} from "./descriptions";
+import { describedBy, withHelp } from "./descriptions";
 import { fileCandidates } from "./files";
 import { fishCompletions, fishDescriptions } from "./fish";
+import { HelpPages, type HelpSource } from "./helpPages";
 import { Deadline, type LayerRequest } from "./layer";
 import { rankByUse, type UsageRanking } from "./ranking";
 import { variableCandidates } from "./variables";
 
 export interface CompleterOptions {
   ranking?: UsageRanking;
-  descriptions?: DescriptionSource;
+  help?: HelpSource;
   timeLimitMs?: number;
   programTimeLimitMs?: number;
   fishTimeLimitMs?: number;
+  helpTimeLimitMs?: number;
   cacheLifetimeMs?: number;
 }
 
@@ -39,10 +36,11 @@ const mostCandidates = 500;
 
 export function createCompleter(options: CompleterOptions = {}): Completer {
   return new CompletionEngine({
-    descriptions: noDescriptions,
+    help: new HelpPages(),
     timeLimitMs: 4_000,
     programTimeLimitMs: 2_000,
     fishTimeLimitMs: 1_000,
+    helpTimeLimitMs: 3_000,
     cacheLifetimeMs: 2_000,
     ...options,
   });
@@ -92,8 +90,9 @@ class CompletionEngine implements Completer {
     const range = replaceRange(context, request.line);
     if (!hasLayer(context)) return emptyCompletion(range.replaceEnd);
     const deadline = new Deadline(this.#settings.timeLimitMs);
-    const layerRequest = { target, sessionId, context, deadline };
-    const key = await recentAnswerKey(layerRequest);
+    const cwd = await deadline.race(target.sessionCwd(sessionId), null);
+    const layerRequest = { target, sessionId, cwd, context, deadline };
+    const key = recentAnswerKey(layerRequest);
     const remembered = this.#recent.get(key);
     if (remembered) return finished(range, remembered);
     const candidates = await deadline.race(this.#candidates(layerRequest), null);
@@ -103,12 +102,7 @@ class CompletionEngine implements Completer {
   }
 
   async #candidates(request: LayerRequest): Promise<Candidate[]> {
-    const { target, sessionId, context, deadline } = request;
-    return withDescriptions(
-      this.#settings.descriptions,
-      { target, sessionId, commandWords: context.commandWords, deadline },
-      unique(await this.#layer(request)),
-    );
+    return unique(await this.#layer(request));
   }
 
   #layer(request: LayerRequest): Promise<Candidate[]> {
@@ -134,8 +128,14 @@ class CompletionEngine implements Completer {
     const timesFollowed = this.#timesFollowed(request);
     const fish = fishCompletions(request, fishTimeLimitMs);
     const found = await argumentCandidates(request, programTimeLimitMs, fish);
-    const described = describedBy(found, fishDescriptions(await fish));
-    return rankByUse(described, await timesFollowed);
+    const fromFish = describedBy(unique(found), fishDescriptions(await fish));
+    const { help, helpTimeLimitMs } = this.#settings;
+    const fromHelp = await withHelp(
+      request,
+      { source: help, timeLimitMs: helpTimeLimitMs },
+      fromFish,
+    );
+    return rankByUse(fromHelp, await timesFollowed);
   }
 
   #timesFollowed(request: LayerRequest): Promise<ReadonlyMap<string, number>> {
@@ -174,9 +174,8 @@ function unique(candidates: Candidate[]): Candidate[] {
   return candidates.filter(({ insertText }) => !seen.has(insertText) && seen.add(insertText));
 }
 
-async function recentAnswerKey(request: LayerRequest): Promise<string | null> {
-  const { target, sessionId, context, deadline } = request;
-  const cwd = await deadline.race(target.sessionCwd(sessionId), null);
+function recentAnswerKey(request: LayerRequest): string | null {
+  const { target, sessionId, cwd, context } = request;
   if (cwd === null) return null;
   const { position, commandLine } = context;
   return JSON.stringify([target.summary().id, sessionId, cwd, position, commandLine]);

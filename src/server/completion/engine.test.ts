@@ -4,12 +4,19 @@ import { applyCandidate } from "../../shared/shell";
 import type { CaptureOptions, CapturedRun } from "../target/target";
 import { createCompleter } from "./engine";
 import { FakeCompletionTarget, entries, noBashAnswer } from "./fakeTarget";
+import type { HelpSource } from "./helpPages";
+import type { HelpPage } from "./helpText";
 import type { UsageRanking } from "./ranking";
 
 const session = "session";
 
+const noHelp: HelpSource = { pageFor: async () => null };
+
 function completeAt(target: FakeCompletionTarget, line: string, options = {}) {
-  return createCompleter(options).complete(target, session, { line, cursor: line.length });
+  return createCompleter({ help: noHelp, ...options }).complete(target, session, {
+    line,
+    cursor: line.length,
+  });
 }
 
 function inserted(result: CompletionResult): string[] {
@@ -365,7 +372,7 @@ describe("variables", () => {
 
   test("${NA becomes ${NAME}, over a closing brace already there", async () => {
     const target = variablesTarget();
-    const completer = createCompleter();
+    const completer = createCompleter({ help: noHelp });
     const open = await completer.complete(target, session, { line: 'echo "${PA', cursor: 10 });
     expect(open).toMatchObject({ replaceStart: 6, replaceEnd: 10 });
     expect(open.candidates[0]).toMatchObject({ insertText: "${PATH}", appendSpace: false });
@@ -438,7 +445,7 @@ describe("around the layers", () => {
     let release = () => {};
     target.bashAnswer = () =>
       new Promise((resolve) => (release = () => resolve({ ...noBashAnswer, words: ["x"] })));
-    const completer = createCompleter({ cacheLifetimeMs: 0 });
+    const completer = createCompleter({ help: noHelp, cacheLifetimeMs: 0 });
     const request = { line: "tool ", cursor: 5 };
     const first = completer.complete(target, session, request);
     const second = completer.complete(target, session, request);
@@ -451,7 +458,7 @@ describe("around the layers", () => {
   test("a repeated request is answered from the cache until the directory changes", async () => {
     const target = new FakeCompletionTarget();
     target.bashAnswer = async () => ({ ...noBashAnswer, words: [target.cwd] });
-    const completer = createCompleter();
+    const completer = createCompleter({ help: noHelp });
     const ask = () => completer.complete(target, session, { line: "tool ", cursor: 5 });
     expect(inserted(await ask())).toEqual(["/home/owner"]);
     expect(inserted(await ask())).toEqual(["/home/owner"]);
@@ -460,22 +467,139 @@ describe("around the layers", () => {
     expect(inserted(await ask())).toEqual(["/tmp"]);
     expect(target.bashLines).toHaveLength(2);
   });
+});
 
-  test("a description source describes flags, subcommands and commands", async () => {
+describe("help", () => {
+  const page: HelpPage = {
+    flags: [
+      { name: "-a", value: "none", description: "Show all" },
+      { name: "--all", value: "none", description: "Show all" },
+      { name: "--size", value: "attached", description: "Block size" },
+      { name: "-?", value: "none" },
+    ],
+    subcommands: new Map([
+      ["serve", "Start serving"],
+      ["status", "Show the status"],
+    ]),
+  };
+  const helpOf = (answer: HelpPage | null, asked: string[] = []): HelpSource => ({
+    pageFor: async (_request, program) => {
+      asked.push(program);
+      return answer;
+    },
+  });
+  const described = (result: CompletionResult) =>
+    result.candidates.map(({ label, description }) => [label, description]);
+
+  test("describes the flags and the subcommands nothing else described", async () => {
     const target = new FakeCompletionTarget();
-    target.bashAnswer = async () => ({ ...noBashAnswer, words: ["--all", "value"] });
-    const asked: unknown[] = [];
-    const descriptions = {
-      describe: async (_target: unknown, _session: unknown, question: unknown) => {
-        asked.push(question);
-        return new Map([["--all", "Show all"]]);
-      },
-    };
-    const result = await completeAt(target, "tool a ", { descriptions });
-    expect(asked).toEqual([{ commandWords: ["tool", "a"], labels: ["--all"] }]);
-    expect(result.candidates.map(({ description }) => description)).toEqual([
-      "Show all",
-      undefined,
+    target.bashAnswer = async () => ({
+      ...noBashAnswer,
+      completionFunction: "_tool",
+      words: ["--all", "--size=", "--other", "serve", "x"],
+    });
+    const asked: string[] = [];
+    const result = await completeAt(target, "tool ", { help: helpOf(page, asked) });
+    expect(asked).toEqual(["tool"]);
+    expect(described(result)).toEqual([
+      ["--all", "Show all"],
+      ["--size=", "Block size"],
+      ["--other", undefined],
+      ["serve", "Start serving"],
+      ["x", undefined],
     ]);
+  });
+
+  test("is not asked when every candidate is described or none needs it", async () => {
+    const target = new FakeCompletionTarget();
+    target.directories[""] = entries("a.txt");
+    target.bashAnswer = async () => ({
+      ...noBashAnswer,
+      completionFunction: "_tool",
+      words: ["v"],
+    });
+    const asked: string[] = [];
+    await completeAt(target, "tool x ", { help: helpOf(page, asked) });
+    expect(asked).toEqual([]);
+  });
+
+  test("gives the flags when nothing else offers any", async () => {
+    const target = new FakeCompletionTarget();
+    target.directories[""] = entries("a.txt");
+    target.bashAnswer = async () => ({
+      ...noBashAnswer,
+      completionFunction: "_minimal",
+      fallBackToFiles: true,
+    });
+    const help = helpOf(page);
+    expect(await completeAt(target, "tool --", { help })).toMatchObject({
+      candidates: [
+        {
+          insertText: "--all",
+          label: "--all",
+          description: "Show all",
+          kind: "flag",
+          source: "help",
+          appendSpace: true,
+        },
+        {
+          insertText: "--size=",
+          label: "--size=",
+          description: "Block size",
+          kind: "flag",
+          source: "help",
+          appendSpace: false,
+        },
+      ],
+    });
+    expect(inserted(await completeAt(target, "tool -", { help }))).toEqual([
+      "-a",
+      "--all",
+      "--size=",
+      "'-?'",
+    ]);
+    expect(inserted(await completeAt(target, "tool ", { help }))).toEqual(["a.txt"]);
+  });
+
+  test("the program's help says nothing after one of its subcommands", async () => {
+    const target = new FakeCompletionTarget();
+    target.bashAnswer = async () => ({
+      ...noBashAnswer,
+      completionFunction: "_tool",
+      words: ["--all"],
+    });
+    const result = await completeAt(target, "tool status --", { help: helpOf(page) });
+    expect(described(result)).toEqual([["--all", undefined]]);
+    const deeper = await completeAt(target, "tool -v x --", { help: helpOf(page) });
+    expect(described(deeper)).toEqual([["--all", "Show all"]]);
+  });
+
+  test("subcommands are described only right after the program", async () => {
+    const target = new FakeCompletionTarget();
+    target.bashAnswer = async () => ({
+      ...noBashAnswer,
+      completionFunction: "_tool",
+      words: ["serve"],
+    });
+    const result = await completeAt(target, "tool -v ", { help: helpOf(page) });
+    expect(described(result)).toEqual([["serve", undefined]]);
+  });
+
+  test("a hanging help leaves the other layers' answer within the time limit", async () => {
+    const target = new FakeCompletionTarget();
+    target.bashAnswer = async () => ({
+      ...noBashAnswer,
+      completionFunction: "_tool",
+      words: ["-x"],
+    });
+    const help: HelpSource = { pageFor: () => new Promise(() => {}) };
+    const started = Date.now();
+    expect(inserted(await completeAt(target, "tool -", { help, helpTimeLimitMs: 200 }))).toEqual([
+      "-x",
+    ]);
+    expect(inserted(await completeAt(target, "tool -", { help, timeLimitMs: 300 }))).toEqual([
+      "-x",
+    ]);
+    expect(Date.now() - started).toBeLessThan(1_500);
   });
 });

@@ -44,7 +44,7 @@ describe("fishCandidates", () => {
     { value: "other", description: "Matched by fish, not by the prefix" },
   ];
 
-  test("flags, and words fish describes, that start with the word typed", () => {
+  test("words fish describes that start with the word typed", () => {
     expect(fishCandidates(completions, "", 1)).toEqual([
       {
         insertText: "-v",
@@ -54,7 +54,6 @@ describe("fishCandidates", () => {
         source: "fish",
         appendSpace: true,
       },
-      { insertText: "--file=", label: "--file=", kind: "flag", source: "fish", appendSpace: false },
       {
         insertText: "serve",
         label: "serve",

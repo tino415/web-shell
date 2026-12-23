@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Candidate, CompletionResult } from "../../shared/completion";
@@ -15,6 +15,7 @@ let target: AgentTarget;
 let filesSession: string;
 let repositorySession: string;
 let files: string;
+let bin: string;
 
 const fakeCobraProgram = `#!/bin/bash
 [[ $1 == __complete ]] || exit 0
@@ -60,7 +61,7 @@ beforeAll(async () => {
   for (const [command, script] of Object.entries(userCompletions)) {
     writeFileSync(join(completionHome, "completions", command), `${script}\n`);
   }
-  const bin = directories.make();
+  bin = directories.make();
   writeFileSync(join(bin, "fakecobra"), fakeCobraProgram);
   chmodSync(join(bin, "fakecobra"), 0o755);
 
@@ -203,6 +204,47 @@ describe("fish", () => {
     const result = await complete("stat -");
     expect(byInsertText(result)["-L"]).toMatchObject({ kind: "flag", source: "fish" });
     expect(byInsertText(result)["-L"]?.description).toMatch(/\S/);
+  });
+});
+
+describe("--help", () => {
+  it("gives the flags of a system command nothing else completes, with their text", async () => {
+    const result = await complete("shuf -");
+    expect(byInsertText(result)["--head-count="]).toMatchObject({
+      kind: "flag",
+      source: "help",
+      appendSpace: false,
+      description: expect.stringMatching(/\S/),
+    });
+    expect(byInsertText(result)["-e"]).toMatchObject({ kind: "flag", source: "help" });
+  });
+
+  it("describes the flags bash-completion found and nothing else described", async () => {
+    const result = await complete("tac --");
+    expect(byInsertText(result)["--separator="]).toMatchObject({
+      source: "bash-completion",
+      description: expect.stringMatching(/\S/),
+    });
+  });
+
+  it("never runs a script of the session's directory or of a directory outside the system", async () => {
+    const marker = join(files, "ran");
+    const script = `#!/bin/sh\necho "$0" >> ${marker}\necho "  -x, --extra   extra"\n`;
+    for (const path of [join(files, "projtool"), join(bin, "bintool")]) {
+      writeFileSync(path, script);
+      chmodSync(path, 0o755);
+    }
+    for (const line of ["./projtool -", "bintool -", "./projtool ", "bintool "]) {
+      expect(inserted(await complete(line))).not.toContain("--extra");
+    }
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  it("never runs an alias of the session", async () => {
+    const session = await freshSession(target);
+    await runBlock(target, session, `cd ${files}; alias fold='fold -w 20'`);
+    const result = await complete("fold -", session);
+    expect(result.candidates.filter(({ source }) => source === "help")).toEqual([]);
   });
 });
 

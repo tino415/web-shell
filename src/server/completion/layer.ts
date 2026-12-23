@@ -5,6 +5,7 @@ import type { Target } from "../target/target";
 export interface LayerRequest {
   target: Target;
   sessionId: SessionId;
+  cwd: string | null;
   context: CompletionContext;
   deadline: Deadline;
 }

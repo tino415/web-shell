@@ -32,19 +32,19 @@ export function fishCandidates(
   typed: string,
   wordIndex: number,
 ): Candidate[] {
-  return completions
-    .filter(
-      ({ value, description }) =>
-        value.startsWith(typed) && (value.startsWith("-") || description !== undefined),
-    )
-    .map(({ value, description }) => ({
-      insertText: quoteWord(value),
-      label: value,
-      ...(description === undefined ? {} : { description }),
-      kind: bashWordKind(value, wordIndex),
-      source: "fish",
-      appendSpace: !/[=/]$/.test(value),
-    }));
+  return completions.flatMap(({ value, description }): Candidate[] => {
+    if (description === undefined || !value.startsWith(typed)) return [];
+    return [
+      {
+        insertText: quoteWord(value),
+        label: value,
+        description,
+        kind: bashWordKind(value, wordIndex),
+        source: "fish",
+        appendSpace: !/[=/]$/.test(value),
+      },
+    ];
+  });
 }
 
 export function fishDescriptions(completions: readonly FishCompletion[]): Map<string, string> {
