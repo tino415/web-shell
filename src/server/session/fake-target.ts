@@ -60,6 +60,7 @@ export class FakeTarget implements Target {
   readonly openedSessions: SessionId[] = [];
   readonly closedSessions: SessionId[] = [];
   readonly blocks: FakeBlockProcess[] = [];
+  private readonly statusListeners = new Set<(summary: TargetSummary) => void>();
 
   constructor(readonly id = "local") {}
 
@@ -67,17 +68,27 @@ export class FakeTarget implements Target {
     return { id: this.id, kind: "local", label: this.id, status: this.status };
   }
 
+  onStatusChange(listener: (summary: TargetSummary) => void): () => void {
+    this.statusListeners.add(listener);
+    return () => this.statusListeners.delete(listener);
+  }
+
   async connect(): Promise<MachineFacts> {
     this.connectCalls++;
-    this.status = "connecting";
+    this.changeStatus("connecting");
     await Promise.resolve();
-    this.status = "connected";
+    this.changeStatus("connected");
     return fakeFacts;
   }
 
   async disconnect(): Promise<void> {
     this.disconnectCalls++;
-    this.status = "disconnected";
+    this.changeStatus("disconnected");
+  }
+
+  changeStatus(status: TargetStatus): void {
+    this.status = status;
+    for (const listener of this.statusListeners) listener(this.summary());
   }
 
   async openSession(sessionId: SessionId): Promise<{ cwd: string }> {

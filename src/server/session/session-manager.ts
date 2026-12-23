@@ -83,6 +83,11 @@ export class SessionManager {
     this.flushIntervalMs = options.flushIntervalMs ?? 16;
     this.maxExitedBlocks = options.maxExitedBlocks ?? 200;
     this.closeGraceMs = options.closeGraceMs ?? 2000;
+    for (const target of options.targets) {
+      target.onStatusChange((summary) =>
+        this.emit({ audience: "everyone", message: { type: "targetChanged", target: summary } }),
+      );
+    }
   }
 
   onEvent(listener: (event: SessionEvent) => void): () => void {
@@ -103,7 +108,10 @@ export class SessionManager {
     if (target.summary().status === "connected") return target.summary();
     let connecting = this.connecting.get(targetId);
     if (!connecting) {
-      connecting = this.connectAndAnnounce(target).finally(() => this.connecting.delete(targetId));
+      connecting = target
+        .connect()
+        .then(() => undefined)
+        .finally(() => this.connecting.delete(targetId));
       this.connecting.set(targetId, connecting);
     }
     await connecting;
@@ -213,23 +221,6 @@ export class SessionManager {
 
   async shutdown(): Promise<void> {
     await Promise.allSettled([...this.targets.values()].map((target) => target.disconnect()));
-  }
-
-  private async connectAndAnnounce(target: Target): Promise<void> {
-    const connected = target.connect();
-    this.announceTarget(target);
-    try {
-      await connected;
-    } finally {
-      this.announceTarget(target);
-    }
-  }
-
-  private announceTarget(target: Target): void {
-    this.emit({
-      audience: "everyone",
-      message: { type: "targetChanged", target: target.summary() },
-    });
   }
 
   private async blockExited(session: Session, block: Block, exit: BlockExit): Promise<void> {

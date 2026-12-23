@@ -60,6 +60,22 @@ describe("sessions", () => {
     expect(manager.sessionSummaries()).toEqual([session]);
   });
 
+  test("a target that loses its connection by itself is announced at once", async () => {
+    const manager = createManager();
+    await manager.createSession("local");
+    events = [];
+
+    target.changeStatus("disconnected");
+
+    expect(events).toEqual([
+      {
+        audience: "everyone",
+        message: { type: "targetChanged", target: { ...target.summary(), status: "disconnected" } },
+      },
+    ]);
+    expect(manager.targetSummaries()[0]?.status).toBe("disconnected");
+  });
+
   test("a connected target is not connected again", async () => {
     const manager = createManager();
     await manager.createSession("local");

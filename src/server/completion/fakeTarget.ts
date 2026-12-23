@@ -47,6 +47,10 @@ export class FakeCompletionTarget implements Target {
     };
   }
 
+  onStatusChange(): () => void {
+    return () => undefined;
+  }
+
   async connect(): Promise<MachineFacts> {
     return facts;
   }

@@ -1,7 +1,12 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { MachineFacts, TargetKind, TargetStatus, TargetSummary } from "../../shared/machine";
 import type { BlockSignal, SessionId, TerminalSize } from "../../shared/protocol";
-import { AgentClient, type AgentClientOptions, type AgentProcess } from "../agent/agentClient";
+import {
+  AgentClient,
+  type AgentChange,
+  type AgentClientOptions,
+  type AgentProcess,
+} from "../agent/agentClient";
 import { agentShellArguments } from "../agent/agentScript";
 import { UnencodableRequestError, splitFields, takeFields } from "../agent/wire";
 import { completionWords } from "./completionWords";
@@ -62,6 +67,7 @@ export class AgentTarget implements Target {
   #failure: string | undefined;
   #facts: MachineFacts | undefined;
   #connecting: Promise<MachineFacts> | null = null;
+  readonly #statusListeners = new Set<(summary: TargetSummary) => void>();
 
   constructor(
     identity: TargetIdentity,
@@ -71,6 +77,7 @@ export class AgentTarget implements Target {
     this.#identity = identity;
     this.#transport = transport;
     this.#client = new AgentClient(() => transport.startAgent(), options);
+    this.#client.onChange((change) => this.#agentChanged(change));
   }
 
   get agent(): AgentClient {
@@ -80,14 +87,19 @@ export class AgentTarget implements Target {
   summary(): TargetSummary {
     return {
       ...this.#identity,
-      status: this.#currentStatus(),
+      status: this.#status,
       ...(this.#failure === undefined ? {} : { failure: this.#failure }),
       ...(this.#facts === undefined ? {} : { facts: this.#facts }),
     };
   }
 
+  onStatusChange(listener: (summary: TargetSummary) => void): () => void {
+    this.#statusListeners.add(listener);
+    return () => this.#statusListeners.delete(listener);
+  }
+
   connect(): Promise<MachineFacts> {
-    if (this.#currentStatus() === "connected" && this.#facts) return Promise.resolve(this.#facts);
+    if (this.#status === "connected" && this.#facts) return Promise.resolve(this.#facts);
     this.#connecting ??= this.#exploreMachine().finally(() => (this.#connecting = null));
     return this.#connecting;
   }
@@ -97,7 +109,7 @@ export class AgentTarget implements Target {
     this.#blocks.clear();
     await this.#client.stop();
     await this.#transport.close?.();
-    this.#status = "disconnected";
+    this.#changeStatus("disconnected");
   }
 
   async openSession(sessionId: SessionId): Promise<{ cwd: string }> {
@@ -204,23 +216,38 @@ export class AgentTarget implements Target {
     };
   }
 
-  #currentStatus(): TargetStatus {
-    const agentWentAway = this.#status === "connected" && this.#client.hello === null;
-    return agentWentAway ? "disconnected" : this.#status;
-  }
-
   async #exploreMachine(): Promise<MachineFacts> {
-    this.#status = "connecting";
-    this.#failure = undefined;
+    this.#changeStatus("connecting");
     try {
       this.#facts = parseFacts(await this.#client.request("facts", [], factsTimeoutMs));
-      this.#status = "connected";
+      this.#changeStatus("connected");
       return this.#facts;
     } catch (error) {
-      this.#status = "failed";
-      this.#failure = error instanceof Error ? error.message : String(error);
+      this.#changeStatus("failed", error instanceof Error ? error.message : String(error));
       throw error;
     }
+  }
+
+  #agentChanged(change: AgentChange): void {
+    switch (change.kind) {
+      case "starting":
+        return this.#changeStatus("connecting");
+      case "ready":
+        if (this.#facts && !this.#connecting) this.#changeStatus("connected");
+        return;
+      case "ended":
+        return this.#changeStatus("disconnected");
+      case "failedToStart":
+        return this.#changeStatus("failed", change.reason);
+    }
+  }
+
+  #changeStatus(status: TargetStatus, failure?: string): void {
+    if (status === this.#status && failure === this.#failure) return;
+    this.#status = status;
+    this.#failure = failure;
+    const summary = this.summary();
+    for (const listener of this.#statusListeners) listener(summary);
   }
 
   #isSessionLive(sessionId: SessionId): boolean {

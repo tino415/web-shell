@@ -1,8 +1,8 @@
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { AgentTimeoutError } from "../agent/agentClient";
-import type { AgentTarget } from "./agentTarget";
-import { createLocalTarget } from "./local";
+import { AgentTarget } from "./agentTarget";
+import { createLocalTarget, spawnLocalBlock, startLocalAgent } from "./local";
 import { TemporaryDirectories, freshSession, isRunning, runBlock, waitUntil } from "./testing";
 
 const targets: AgentTarget[] = [];
@@ -31,8 +31,20 @@ async function restartAfterTimeout(target: AgentTarget): Promise<void> {
 
 async function crash(target: AgentTarget): Promise<void> {
   const agent = target.agent.processId as number;
-  process.kill(agent, "SIGTERM");
-  await waitUntil(() => !isRunning(agent));
+  // bash can miss a trapped signal that lands just as its read starts, so the signal is repeated.
+  await waitUntil(() => {
+    if (!isRunning(agent)) return true;
+    terminateIfStillThere(agent);
+    return false;
+  });
+}
+
+function terminateIfStillThere(pid: number): void {
+  try {
+    process.kill(pid, "SIGTERM");
+  } catch {
+    return;
+  }
 }
 
 describe("a block after the agent restarted", () => {
@@ -53,6 +65,50 @@ describe("a block after the agent restarted", () => {
     expect(await runBlock(target, session, "echo ran")).toEqual({
       output: "ran\r\n",
       exit: { exitCode: 0, signal: null },
+    });
+  });
+});
+
+describe("the status of a target whose agent died", () => {
+  it("turns disconnected at once, then connecting and connected with the next block", async () => {
+    const target = await connectedTarget();
+    const session = await freshSession(target);
+    const statuses: string[] = [];
+    target.onStatusChange((summary) => statuses.push(summary.status));
+
+    await crash(target);
+    await waitUntil(() => statuses.length > 0);
+    expect(statuses).toEqual(["disconnected"]);
+
+    await runBlock(target, session, "true");
+    expect(statuses).toEqual(["disconnected", "connecting", "connected"]);
+    expect(target.summary().status).toBe("connected");
+  });
+
+  it("is failed with the reason when the agent cannot be started again", async () => {
+    let startable = true;
+    const target = new AgentTarget(
+      { id: "flaky", kind: "local", label: "flaky" },
+      {
+        startAgent: () => {
+          if (!startable) throw new Error("flaky cannot be reached.");
+          return startLocalAgent(process.env);
+        },
+        spawnUnderTerminal: (argv, size) => spawnLocalBlock(argv, size, process.env),
+      },
+    );
+    targets.push(target);
+    await target.connect();
+    const session = await freshSession(target);
+    await crash(target);
+    startable = false;
+
+    const ran = await runBlock(target, session, "true");
+
+    expect(ran.output).toBe("web-shell: flaky cannot be reached.\r\n");
+    expect(target.summary()).toMatchObject({
+      status: "failed",
+      failure: "flaky cannot be reached.",
     });
   });
 });

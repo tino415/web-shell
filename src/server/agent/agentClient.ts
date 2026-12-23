@@ -27,6 +27,12 @@ export interface AgentHello {
   sessionsDirectory: string;
 }
 
+export type AgentChange =
+  | { kind: "starting" }
+  | { kind: "ready" }
+  | { kind: "ended" }
+  | { kind: "failedToStart"; reason: string };
+
 export interface AgentClientOptions {
   defaultTimeoutMs?: number;
   graceMs?: number;
@@ -53,6 +59,7 @@ export class AgentClient {
   #queue: Promise<unknown> = Promise.resolve();
   #generation = 0;
   readonly #clientId = randomBytes(16).toString("hex");
+  readonly #changeListeners = new Set<(change: AgentChange) => void>();
 
   constructor(startAgent: StartAgent, options: AgentClientOptions = {}) {
     this.#startAgent = startAgent;
@@ -71,6 +78,11 @@ export class AgentClient {
 
   get processId(): number | undefined {
     return this.#live?.connection.process.pid;
+  }
+
+  onChange(listener: (change: AgentChange) => void): () => void {
+    this.#changeListeners.add(listener);
+    return () => this.#changeListeners.delete(listener);
   }
 
   start(): Promise<AgentHello> {
@@ -102,6 +114,21 @@ export class AgentClient {
     if (this.#live?.connection.isAlive) return this.#live;
     this.#live?.connection.kill();
     this.#live = null;
+    this.#tell({ kind: "starting" });
+    let live: LiveAgent;
+    try {
+      live = await this.#startAndGreet();
+    } catch (error) {
+      this.#tell({ kind: "failedToStart", reason: errorText(error) });
+      throw error;
+    }
+    this.#live = live;
+    this.#tellWhenEnded(live.connection);
+    this.#tell({ kind: "ready" });
+    return live;
+  }
+
+  async #startAndGreet(): Promise<LiveAgent> {
     const connection = new AgentConnection(await this.#startAgent());
     this.#generation += 1;
     try {
@@ -113,12 +140,22 @@ export class AgentClient {
           this.#defaultTimeoutMs,
         ),
       );
-      this.#live = { connection, hello };
-      return this.#live;
+      return { connection, hello };
     } catch (error) {
       connection.kill();
       throw error;
     }
+  }
+
+  #tellWhenEnded(connection: AgentConnection): void {
+    void connection.process.exited.then(() => {
+      const replacedSince = this.#live !== null && this.#live.connection !== connection;
+      if (!replacedSince) this.#tell({ kind: "ended" });
+    });
+  }
+
+  #tell(change: AgentChange): void {
+    for (const listener of this.#changeListeners) listener(change);
   }
 
   async #exchange(
@@ -260,4 +297,8 @@ class AgentConnection {
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms).unref());
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }

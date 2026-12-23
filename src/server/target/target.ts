@@ -43,6 +43,7 @@ export interface BlockProcess {
 
 export interface Target {
   summary(): TargetSummary;
+  onStatusChange(listener: (summary: TargetSummary) => void): () => void;
   connect(): Promise<MachineFacts>;
   disconnect(): Promise<void>;
 
