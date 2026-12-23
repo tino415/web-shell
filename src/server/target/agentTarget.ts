@@ -1,6 +1,6 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import type { MachineFacts, TargetKind, TargetStatus, TargetSummary } from "../../shared/machine";
-import type { SessionId, TerminalSize } from "../../shared/protocol";
+import type { BlockSignal, SessionId, TerminalSize } from "../../shared/protocol";
 import { AgentClient, type AgentClientOptions, type AgentProcess } from "../agent/agentClient";
 import { agentShellArguments } from "../agent/agentScript";
 import { UnencodableRequestError, splitFields, takeFields } from "../agent/wire";
@@ -17,7 +17,12 @@ import type {
 
 export interface TargetTransport {
   startAgent(): AgentProcess;
-  spawnUnderTerminal(argv: string[], size: TerminalSize): BlockProcess;
+  spawnUnderTerminal(
+    argv: string[],
+    size: TerminalSize,
+    signalThroughAgent: (signal: BlockSignal) => Promise<void>,
+  ): BlockProcess;
+  close?(): Promise<void>;
 }
 
 export interface TargetIdentity {
@@ -91,6 +96,7 @@ export class AgentTarget implements Target {
     for (const block of this.#blocks) block.signal("HUP");
     this.#blocks.clear();
     await this.#client.stop();
+    await this.#transport.close?.();
     this.#status = "disconnected";
   }
 
@@ -222,6 +228,7 @@ export class AgentTarget implements Target {
   #startLauncher(sessionId: SessionId, line: string, size: TerminalSize): BlockProcess {
     const hello = this.#client.hello;
     if (!hello) throw new Error(`${this.#identity.label} is not connected`);
+    const blockKey = randomBytes(16).toString("hex");
     return this.#transport.spawnUnderTerminal(
       [
         hello.bashPath,
@@ -229,9 +236,15 @@ export class AgentTarget implements Target {
         `${hello.runtimeDirectory}/launcher.bash`,
         `${hello.sessionsDirectory}/${sessionKey(sessionId)}`,
         line,
+        `${hello.sessionsDirectory}/blocks/${blockKey}`,
       ],
       size,
+      (signal) => this.#signalThroughAgent(blockKey, signal),
     );
+  }
+
+  async #signalThroughAgent(blockKey: string, signal: BlockSignal): Promise<void> {
+    await this.#client.request("signal-block", [blockKey, signal]);
   }
 
   async #liveSession(sessionId: SessionId): Promise<string> {

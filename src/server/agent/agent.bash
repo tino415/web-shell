@@ -157,6 +157,7 @@ agent_worker_main() {
     open-session) agent_open_session "$1" ;;
     resume-session) agent_resume_session "$1" ;;
     close-session) agent_close_session "$1" ;;
+    signal-block) agent_signal_block "$1" "$2" ;;
     session-cwd) agent_in_session "$1" cwd ;;
     list-directory) agent_in_session "$1" list "$2" 5000 ;;
     complete) agent_complete "$@" ;;
@@ -177,6 +178,7 @@ agent_hello() {
       mkdir -m 700 -- "$sessions" || return
     fi
   fi
+  mkdir -p -m 700 -- "$sessions/blocks" || return
   printf '%s\0' "$agent_runtime" "$BASH" "$BASH_VERSION" "$(cd -P -- "$sessions" && pwd)"
 }
 
@@ -376,6 +378,32 @@ agent_close_session() {
   agent_select_session "$1" && rm -rf -- "$agent_session"
 }
 
+agent_signal_block() {
+  local block=$1 signal=$2 launcher group
+  if ! [[ $block =~ ^[0-9a-f]{1,64}$ && $signal =~ ^(INT|TERM|HUP|KILL)$ ]]; then
+    printf 'invalid block signal\n' >&2
+    return 1
+  fi
+  if ! launcher=$(<"$agent_runtime/sessions/blocks/$block") 2>/dev/null || ! [[ $launcher =~ ^[0-9]+$ ]]; then
+    printf 'the block is not running\n' >&2
+    return 1
+  fi
+  group=$(agent_terminal_foreground_group "$launcher")
+  kill -s "$signal" -- "-${group:-$launcher}" 2>/dev/null ||
+    kill -s "$signal" -- "-$launcher" 2>/dev/null ||
+    kill -s "$signal" -- "$launcher"
+}
+
+agent_terminal_foreground_group() {
+  local stat fields
+  if stat=$(<"/proc/$1/stat") 2>/dev/null; then
+    read -r -a fields <<<"${stat##*) }"
+    ((fields[5] > 0)) && printf '%s' "${fields[5]}"
+  else
+    ps -o tpgid= -p "$1" 2>/dev/null | tr -d ' '
+  fi
+}
+
 agent_in_session() {
   agent_select_existing_session "$1" || return
   shift
@@ -455,11 +483,12 @@ __ws_state_load() {
 }
 
 __ws_state_remember_commands() {
-  builtin hash mv mkdir rmdir sleep env 2>/dev/null
+  builtin hash mv mkdir rmdir rm sleep env 2>/dev/null
   __ws_state_bash=$BASH
   __ws_state_mv=${BASH_CMDS[mv]:-mv}
   __ws_state_mkdir=${BASH_CMDS[mkdir]:-mkdir}
   __ws_state_rmdir=${BASH_CMDS[rmdir]:-rmdir}
+  __ws_state_rm=${BASH_CMDS[rm]:-rm}
   __ws_state_sleep=${BASH_CMDS[sleep]:-sleep}
   __ws_state_env=${BASH_CMDS[env]:-env}
 }
@@ -637,9 +666,13 @@ __ws_state_function_names() {
 __ws_block_begin() {
   __ws_block_state=$1
   __ws_block_line=$2
+  __ws_block_launcher_file=${3-}
   if [[ ! -f $__ws_block_state/exports.bash ]]; then
     builtin printf 'web-shell: this session is gone\n' >&2
     builtin exit 1
+  fi
+  if [[ -n $__ws_block_launcher_file ]]; then
+    builtin printf '%s\n' "$$" >"$__ws_block_launcher_file"
   fi
   __ws_state_remember_commands
   __ws_state_forget_inherited
@@ -653,6 +686,9 @@ __ws_block_end() {
   if [[ -z ${__ws_block_saved-} ]]; then
     __ws_block_saved=1
     __ws_state_save_changes "$__ws_block_state"
+    if [[ -n $__ws_block_launcher_file ]]; then
+      "$__ws_state_rm" -f -- "$__ws_block_launcher_file"
+    fi
   fi
   builtin exit "$__ws_block_status"
 }

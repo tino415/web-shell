@@ -3,9 +3,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import type { TerminalSize } from "../../shared/protocol";
+import type { BlockSignal, TerminalSize } from "../../shared/protocol";
 import type { AgentTarget } from "./agentTarget";
-import type { BlockExit, BlockProcess } from "./target";
+import type { BlockExit, BlockProcess, Target } from "./target";
 
 export interface FinishedBlock {
   output: string;
@@ -75,4 +75,42 @@ export class TemporaryDirectories {
       rmSync(directory, { recursive: true, force: true });
     }
   }
+}
+
+export interface SignalledProgram {
+  caught: string;
+  stillRunning: boolean;
+  exit: BlockExit;
+}
+
+export async function signalAProgram(
+  target: Target,
+  sessionId: string,
+  signal: BlockSignal,
+  directory: string,
+): Promise<SignalledProgram> {
+  const caught = `${directory}/caught-${signal}`;
+  const pid = `${directory}/pid-${signal}`;
+  const program = [
+    `echo $$ > ${pid}`,
+    `for s in INT TERM HUP; do trap "echo $s >> ${caught}; exit 0" "$s"; done`,
+    "echo ready",
+    "while :; do sleep 0.05; done",
+  ].join("; ");
+  const block = target.spawnBlock(sessionId, `trap : INT TERM HUP; bash -c '${program}'`, {
+    cols: 80,
+    rows: 24,
+  });
+  const output = outputSoFar(block);
+  const done = finished(block);
+  await waitUntil(() => output().includes("ready"), 10_000);
+  block.signal(signal);
+  const { exit } = await done;
+  const read = (argv: string[]) => target.capture({ argv, timeoutMs: 5_000, maxBytes: 1_000 });
+  const programPid = (await read(["cat", pid])).stdout.trim();
+  return {
+    caught: (await read(["cat", caught])).stdout,
+    stillRunning: (await read(["kill", "-0", programPid])).exitCode === 0,
+    exit,
+  };
 }
