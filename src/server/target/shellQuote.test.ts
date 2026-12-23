@@ -1,6 +1,12 @@
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { commandForEveryLoginShell, quoteShellWord, shellCommand } from "./shellQuote";
+import {
+  commandForEveryLoginShell,
+  commandThroughShForEveryLoginShell,
+  quoteShellWord,
+  shellCommand,
+} from "./shellQuote";
 
 const awkwardWords = [
   "",
@@ -30,6 +36,20 @@ const awkwardWords = [
   "%s",
 ];
 
+const blockWords = [
+  ...awkwardWords,
+  "grep 'a\\\\b' file",
+  "awk '!seen[$0]++' file",
+  "first\nsecond",
+  "trailing newline\n",
+  "\n\n",
+  "%d %s %%",
+  "\\101\\n",
+  "-",
+  "--",
+  "ascii\u0001control\u007f",
+];
+
 function wordsAfterParsing(shell: string, command: string): string[] {
   const output = execFileSync(shell, ["-c", `printf '%s\\0' ${command}`], { encoding: "utf8" });
   return output.split("\0").slice(0, -1);
@@ -38,7 +58,7 @@ function wordsAfterParsing(shell: string, command: string): string[] {
 describe("shellCommand", () => {
   for (const shell of ["sh", "bash"]) {
     it(`gives ${shell} back every word as it was`, () => {
-      expect(wordsAfterParsing(shell, shellCommand(awkwardWords))).toEqual(awkwardWords);
+      expect(wordsAfterParsing(shell, shellCommand(blockWords))).toEqual(blockWords);
     });
   }
 
@@ -90,6 +110,44 @@ describe("commandForEveryLoginShell", () => {
       );
     },
   );
+});
+
+describe("commandThroughShForEveryLoginShell", () => {
+  const shells = ["sh", "dash", "bash", "fish", "csh", "tcsh", "zsh"].filter(isInstalled);
+
+  for (const shell of shells) {
+    it(`runs every word as it was when ${shell} is the login shell`, () => {
+      const command = commandThroughShForEveryLoginShell(["printf", "%s@@", ...blockWords]);
+      const output = execFileSync(shell, ["-c", command], { encoding: "utf8" });
+      expect(output.split("@@").slice(0, -1)).toEqual(blockWords);
+    });
+  }
+
+  it("is tried at least under sh and fish", () => {
+    expect(shells).toEqual(expect.arrayContaining(["sh", "fish"]));
+  });
+
+  const otherShellsConfig = "/test-ssh/config-other-shells";
+  const itOnTestMachine = existsSync(otherShellsConfig) ? it : it.skip;
+
+  itOnTestMachine.each(["remote-fish", "remote-csh"])(
+    "runs every word as it was when sshd hands it to the login shell of %s",
+    (alias) => {
+      const command = commandThroughShForEveryLoginShell(["printf", "%s@@", ...blockWords]);
+      const output = execFileSync(
+        "ssh",
+        ["-F", otherShellsConfig, "-o", "BatchMode=yes", alias, command],
+        { encoding: "utf8" },
+      );
+      expect(output.split("@@").slice(0, -1)).toEqual(blockWords);
+    },
+  );
+
+  it("leaves a plain line readable", () => {
+    expect(commandThroughShForEveryLoginShell(["/usr/bin/bash", "echo hi"])).toMatch(
+      / '\/usr\/bin\/bash' 'echo hi'$/,
+    );
+  });
 });
 
 function isInstalled(shell: string): boolean {

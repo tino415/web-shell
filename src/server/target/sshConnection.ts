@@ -4,7 +4,7 @@ import type { AgentProcess } from "../agent/agentClient";
 import { readAgentScript } from "../agent/agentScript";
 import { agentProcessFrom } from "../agent/childProcessAgent";
 import type { ControlSockets } from "./controlSockets";
-import { shellCommand } from "./shellQuote";
+import { commandThroughShForEveryLoginShell, shellCommand } from "./shellQuote";
 import { agentBootstrapCommand } from "./sshBootstrap";
 import { describeSshFailure, type SshFailureContext } from "./sshFailure";
 import type { BlockExit, BlockProcess } from "./target";
@@ -64,7 +64,7 @@ export class SshConnection {
     signalThroughAgent: (signal: BlockSignal) => Promise<void>,
   ): BlockProcess {
     const terminal = openTerminal(
-      ["ssh", ...this.#arguments(["-tt", "-q"], `exec ${shellCommand(argv)}`)],
+      ["ssh", ...this.#arguments(["-tt", "-q"], commandThroughShForEveryLoginShell(argv))],
       size,
       this.#env,
     );

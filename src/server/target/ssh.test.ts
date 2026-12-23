@@ -85,6 +85,41 @@ describeWithOtherShells(
         await target.disconnect();
       }
     });
+
+    it.each(["remote-fish", "remote-csh"])(
+      "%s hands a line with quotes, backslashes, history marks, newlines and non-ASCII text to bash as it was",
+      async (alias) => {
+        const target = sshTarget(alias, otherShellsConfig);
+        const line = [
+          `printf '<%s>\\n' 'it'\\''s' "double \\"quoted\\"" 'a\\\\b' "$((6 * 7))" '$HOME' ünïcödé ✓`,
+          "printf 'one\\ntwo\\none\\n' | awk '!seen[$0]++'",
+          "echo 'a\\b' | grep 'a\\\\b'",
+          "echo done!",
+        ].join("\n");
+        try {
+          const session = await freshSession(target);
+          expect(await runBlock(target, session, line)).toEqual({
+            output: [
+              "<it's>",
+              '<double "quoted">',
+              "<a\\\\b>",
+              "<42>",
+              "<$HOME>",
+              "<ünïcödé>",
+              "<✓>",
+              "one",
+              "two",
+              "a\\b",
+              "done!",
+              "",
+            ].join("\r\n"),
+            exit: { exitCode: 0, signal: null },
+          });
+        } finally {
+          await target.disconnect();
+        }
+      },
+    );
   },
 );
 
