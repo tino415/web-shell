@@ -18,6 +18,7 @@ export const noBashAnswer: BashCompletionAnswer = {
 
 export class FakeCompletionTarget implements Target {
   commandNames: string[] = [];
+  hasFish = false;
   cwd = "/home/owner";
   directories: Record<string, DirectoryEntry[]> = {};
   bashAnswer: (line: string) => Promise<BashCompletionAnswer> = async () => noBashAnswer;
@@ -38,7 +39,11 @@ export class FakeCompletionTarget implements Target {
       kind: "local",
       label: this.id,
       status: "connected",
-      facts: { ...facts, commandNames: this.commandNames },
+      facts: {
+        ...facts,
+        commandNames: this.commandNames,
+        completionSources: { ...facts.completionSources, fish: this.hasFish },
+      },
     };
   }
 

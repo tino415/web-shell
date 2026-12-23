@@ -185,6 +185,27 @@ describe("bash-completion", () => {
   });
 });
 
+describe("fish", () => {
+  it("describes tar's flags", async () => {
+    const result = await complete("tar -");
+    expect(byInsertText(result)["-c"]).toMatchObject({
+      source: "bash-completion",
+      description: expect.stringMatching(/\S/),
+    });
+  });
+
+  it("describes git's subcommands", async () => {
+    const result = await complete("git sta", repositorySession);
+    expect(byInsertText(result)["status"]?.description).toMatch(/status/i);
+  });
+
+  it("gives the flags of a command bash-completion has no specification for", async () => {
+    const result = await complete("stat -");
+    expect(byInsertText(result)["-L"]).toMatchObject({ kind: "flag", source: "fish" });
+    expect(byInsertText(result)["-L"]?.description).toMatch(/\S/);
+  });
+});
+
 describe("files", () => {
   it("lists files and directories with their kinds and quoting", async () => {
     const result = await complete("ls ");

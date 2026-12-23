@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { CompletionResult } from "../../shared/completion";
 import { applyCandidate } from "../../shared/shell";
-import type { CapturedRun } from "../target/target";
+import type { CaptureOptions, CapturedRun } from "../target/target";
 import { createCompleter } from "./engine";
 import { FakeCompletionTarget, entries, noBashAnswer } from "./fakeTarget";
 import type { UsageRanking } from "./ranking";
@@ -192,6 +192,97 @@ describe("arguments ranked by use", () => {
     target.bashAnswer = async () => ({ ...noBashAnswer, words: ["b", "a"] });
     const ranking = { ...unranked, timesFollowed: () => Promise.reject(new Error("unreadable")) };
     expect(inserted(await completeAt(target, "tool ", { ranking }))).toEqual(["b", "a"]);
+  });
+});
+
+describe("fish", () => {
+  const fishAnswering =
+    (stdout: string) =>
+    async (options: CaptureOptions): Promise<CapturedRun> =>
+      options.argv[0] === "fish"
+        ? { exitCode: 0, stdout, timedOut: false }
+        : { exitCode: 127, stdout: "", timedOut: false };
+
+  test("a machine without fish is never asked", async () => {
+    const target = new FakeCompletionTarget();
+    target.bashAnswer = async () => ({
+      ...noBashAnswer,
+      completionFunction: "_tar",
+      words: ["-c"],
+    });
+    expect(inserted(await completeAt(target, "tar -"))).toEqual(["-c"]);
+    expect(target.captures).toEqual([]);
+  });
+
+  test("fish is asked with the quoted words, in the session", async () => {
+    const target = new FakeCompletionTarget();
+    target.hasFish = true;
+    await completeAt(target, "FOO=1 tar 'my file' $(x) -");
+    const [asked] = target.captures;
+    expect(asked?.argv.slice(0, 3)).toEqual(["fish", "--no-config", "-c"]);
+    expect(asked?.argv.slice(4)).toEqual(["'tar' 'my file' '$(x)' '-'"]);
+    expect(asked?.sessionId).toBe(session);
+  });
+
+  test("fish describes the candidates the other layers found, and adds none", async () => {
+    const target = new FakeCompletionTarget();
+    target.hasFish = true;
+    target.bashAnswer = async () => ({
+      ...noBashAnswer,
+      completionFunction: "_tar",
+      words: ["-c", "-x", "--file="],
+    });
+    target.captureAnswer = fishAnswering("-c\tCreate an archive\n--file\tArchive file\n-z\tgzip\n");
+    const result = await completeAt(target, "tar -");
+    expect(result.candidates.map(({ label, description }) => [label, description])).toEqual([
+      ["-c", "Create an archive"],
+      ["-x", undefined],
+      ["--file=", "Archive file"],
+    ]);
+    expect(result.candidates.map(({ source }) => source)).toEqual(Array(3).fill("bash-completion"));
+  });
+
+  test("fish gives the candidates when bash-completion has no specification", async () => {
+    const target = new FakeCompletionTarget();
+    target.hasFish = true;
+    target.directories[""] = entries("a.txt");
+    target.bashAnswer = async () => ({
+      ...noBashAnswer,
+      completionFunction: "_minimal",
+      fallBackToFiles: true,
+    });
+    target.captureAnswer = fishAnswering("-v\tVerbose\nserve\tStart serving\nfile.txt\n");
+    const result = await completeAt(target, "tool ");
+    expect(result.candidates.map(({ label, kind, source }) => [label, kind, source])).toEqual([
+      ["-v", "flag", "fish"],
+      ["serve", "subcommand", "fish"],
+      ["a.txt", "file", "files"],
+    ]);
+  });
+
+  test("a fish that fails or hangs leaves the other layers' answer, within its time limit", async () => {
+    const target = new FakeCompletionTarget();
+    target.hasFish = true;
+    target.bashAnswer = async () => ({
+      ...noBashAnswer,
+      completionFunction: "_tool",
+      words: ["x"],
+    });
+    target.captureAnswer = async () => ({ exitCode: 1, stdout: "x\tbroken\n", timedOut: false });
+    expect((await completeAt(target, "tool ")).candidates).toEqual([
+      {
+        insertText: "x",
+        label: "x",
+        kind: "subcommand",
+        source: "bash-completion",
+        appendSpace: true,
+      },
+    ]);
+    target.captureAnswer = () => new Promise(() => {});
+    const started = Date.now();
+    const result = await completeAt(target, "tool ", { fishTimeLimitMs: 200 });
+    expect(inserted(result)).toEqual(["x"]);
+    expect(Date.now() - started).toBeLessThan(1_000);
   });
 });
 

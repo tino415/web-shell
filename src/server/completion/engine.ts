@@ -10,8 +10,14 @@ import type { Target } from "../target/target";
 import { argumentCandidates } from "./arguments";
 import { commandCandidates } from "./commands";
 import type { Completer } from "./completer";
-import { noDescriptions, withDescriptions, type DescriptionSource } from "./descriptions";
+import {
+  describedBy,
+  noDescriptions,
+  withDescriptions,
+  type DescriptionSource,
+} from "./descriptions";
 import { fileCandidates } from "./files";
+import { fishCompletions, fishDescriptions } from "./fish";
 import { Deadline, type LayerRequest } from "./layer";
 import { rankByUse, type UsageRanking } from "./ranking";
 import { variableCandidates } from "./variables";
@@ -21,6 +27,7 @@ export interface CompleterOptions {
   descriptions?: DescriptionSource;
   timeLimitMs?: number;
   programTimeLimitMs?: number;
+  fishTimeLimitMs?: number;
   cacheLifetimeMs?: number;
 }
 
@@ -35,6 +42,7 @@ export function createCompleter(options: CompleterOptions = {}): Completer {
     descriptions: noDescriptions,
     timeLimitMs: 4_000,
     programTimeLimitMs: 2_000,
+    fishTimeLimitMs: 1_000,
     cacheLifetimeMs: 2_000,
     ...options,
   });
@@ -122,9 +130,12 @@ class CompletionEngine implements Completer {
   }
 
   async #argumentCandidates(request: LayerRequest): Promise<Candidate[]> {
+    const { programTimeLimitMs, fishTimeLimitMs } = this.#settings;
     const timesFollowed = this.#timesFollowed(request);
-    const found = await argumentCandidates(request, this.#settings.programTimeLimitMs);
-    return rankByUse(found, await timesFollowed);
+    const fish = fishCompletions(request, fishTimeLimitMs);
+    const found = await argumentCandidates(request, programTimeLimitMs, fish);
+    const described = describedBy(found, fishDescriptions(await fish));
+    return rankByUse(described, await timesFollowed);
   }
 
   #timesFollowed(request: LayerRequest): Promise<ReadonlyMap<string, number>> {

@@ -43,6 +43,19 @@ export async function withDescriptions(
   });
 }
 
+export function describedBy(
+  candidates: Candidate[],
+  descriptions: ReadonlyMap<string, string>,
+): Candidate[] {
+  if (descriptions.size === 0) return candidates;
+  return candidates.map((candidate) => {
+    if (!isWorthDescribing(candidate)) return candidate;
+    const description =
+      descriptions.get(candidate.label) ?? descriptions.get(candidate.label.replace(/=$/, ""));
+    return description === undefined ? candidate : { ...candidate, description };
+  });
+}
+
 function isWorthDescribing(candidate: Candidate): boolean {
   return (
     candidate.description === undefined &&
