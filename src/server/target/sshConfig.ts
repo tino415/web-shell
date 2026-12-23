@@ -70,7 +70,13 @@ function splitKeyword(line: string): [string, string] {
 }
 
 function configValues(rest: string): string[] {
-  return [...rest.matchAll(/"([^"]*)"|(\S+)/g)].map((match) => match[1] ?? match[2] ?? "");
+  const values: string[] = [];
+  for (const [, quoted, plain = ""] of rest.matchAll(/"([^"]*)"|(\S+)/g)) {
+    if (quoted !== undefined) values.push(quoted);
+    else if (plain.startsWith("#")) break;
+    else values.push(plain);
+  }
+  return values;
 }
 
 function isPlainAlias(pattern: string): boolean {

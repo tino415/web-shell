@@ -78,4 +78,26 @@ describe("sshConfigHosts", () => {
 
     expect(sshConfigHosts({ file: join(home, ".ssh/config"), home })).toEqual(["fine"]);
   });
+
+  it("ends a line at a word that starts with #, as ssh does", () => {
+    const home = accountWithSshFiles({
+      config: [
+        "Host web # the web server",
+        "Host db #old",
+        "Host tag#1",
+        'Host "# quoted"',
+        "Include extra # with a comment",
+        "",
+      ].join("\n"),
+      extra: "Host extra\n",
+    });
+
+    expect(sshConfigHosts({ file: join(home, ".ssh/config"), home })).toEqual([
+      "web",
+      "db",
+      "tag#1",
+      "# quoted",
+      "extra",
+    ]);
+  });
 });
