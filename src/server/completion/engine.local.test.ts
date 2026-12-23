@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Candidate, CompletionResult } from "../../shared/completion";
@@ -204,6 +204,49 @@ describe("fish", () => {
     const result = await complete("stat -");
     expect(byInsertText(result)["-L"]).toMatchObject({ kind: "flag", source: "fish" });
     expect(byInsertText(result)["-L"]?.description).toMatch(/\S/);
+  });
+
+  it("leaves an empty home empty", async () => {
+    const home = directories.make();
+    const session = await freshSession(target);
+    await runBlock(
+      target,
+      session,
+      `cd ${files}; export HOME=${home}; unset XDG_CONFIG_HOME XDG_DATA_HOME`,
+    );
+
+    expect(byInsertText(await complete("stat -", session))["-L"]).toMatchObject({ source: "fish" });
+    expect(readdirSync(home)).toEqual([]);
+  });
+
+  it("leaves nothing behind in the home or the temporary folder, and reads the user's own completions", async () => {
+    const home = directories.make();
+    const temporary = directories.make();
+    mkdirSync(join(home, ".config/fish/completions"), { recursive: true });
+    writeFileSync(
+      join(home, ".config/fish/completions/stat.fish"),
+      "complete -c stat -l from-the-user -d 'Written by the user'\n",
+    );
+    const session = await freshSession(target);
+    await runBlock(
+      target,
+      session,
+      `cd ${files}; export HOME=${home} TMPDIR=${temporary}; unset XDG_CONFIG_HOME XDG_DATA_HOME`,
+    );
+
+    const result = await complete("stat --from", session);
+
+    expect(byInsertText(result)["--from-the-user"]).toMatchObject({
+      source: "fish",
+      description: "Written by the user",
+    });
+    expect(readdirSync(home, { recursive: true }).sort()).toEqual([
+      ".config",
+      join(".config", "fish"),
+      join(".config", "fish", "completions"),
+      join(".config", "fish", "completions", "stat.fish"),
+    ]);
+    expect(readdirSync(temporary)).toEqual([]);
   });
 });
 

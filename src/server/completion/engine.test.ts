@@ -206,7 +206,7 @@ describe("fish", () => {
   const fishAnswering =
     (stdout: string) =>
     async (options: CaptureOptions): Promise<CapturedRun> =>
-      options.argv[0] === "fish"
+      options.argv[3] === "web-shell-fish"
         ? { exitCode: 0, stdout, timedOut: false }
         : { exitCode: 127, stdout: "", timedOut: false };
 
@@ -226,8 +226,9 @@ describe("fish", () => {
     target.hasFish = true;
     await completeAt(target, "FOO=1 tar 'my file' $(x) -");
     const [asked] = target.captures;
-    expect(asked?.argv.slice(0, 3)).toEqual(["fish", "--no-config", "-c"]);
-    expect(asked?.argv.slice(4)).toEqual(["'tar' 'my file' '$(x)' '-'"]);
+    expect(asked?.argv.slice(0, 2)).toEqual(["sh", "-c"]);
+    expect(asked?.argv[3]).toBe("web-shell-fish");
+    expect(asked?.argv.slice(5)).toEqual(["'tar' 'my file' '$(x)' '-'"]);
     expect(asked?.sessionId).toBe(session);
   });
 

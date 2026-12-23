@@ -18,7 +18,7 @@ export function fishCompletions(
   const line = fishLine(context.commandWords, context.word.unquoted);
   const run = target
     .capture({
-      argv: ["fish", "--no-config", "-c", completeScript, line],
+      argv: ["sh", "-c", fishInScratch, "web-shell-fish", completeScript, line],
       sessionId,
       timeoutMs: fishDeadline.remainingMs(),
       maxBytes: 1_000_000,
@@ -76,10 +76,22 @@ export function parseFishCompletions(output: string): FishCompletion[] {
     });
 }
 
+// fish creates its folders under the XDG folders it starts with, so it starts in a scratch folder
+// that goes with it, and is told where the user's own fish folders are to read their completions.
+const fishInScratch = [
+  "user_config=${XDG_CONFIG_HOME:-$HOME/.config}/fish",
+  "user_data=${XDG_DATA_HOME:-$HOME/.local/share}/fish",
+  "scratch=$(mktemp -d) || exit 1",
+  `trap 'rm -rf "$scratch"' EXIT`,
+  "trap 'exit 1' HUP INT TERM",
+  "XDG_CONFIG_HOME=$scratch/config XDG_DATA_HOME=$scratch/data XDG_CACHE_HOME=$scratch/cache " +
+    'fish --no-config -c "$1" "$2" "$user_config" "$user_data"',
+].join("\n");
+
 // Without its configuration fish loads no completions at all, and the user's
-// config.fish may be slow or print; the paths are set to fish's own defaults.
+// config.fish may be slow or print; the paths are fish's own defaults, with the user's folders.
 const completeScript = [
-  "set fish_function_path $__fish_config_dir/functions $__fish_sysconf_dir/functions $__fish_data_dir/functions",
-  "set fish_complete_path $__fish_config_dir/completions $__fish_sysconf_dir/completions $__fish_data_dir/vendor_completions.d $__fish_data_dir/completions $__fish_user_data_dir/generated_completions",
+  "set fish_function_path $argv[2]/functions $__fish_sysconf_dir/functions $__fish_data_dir/functions",
+  "set fish_complete_path $argv[2]/completions $__fish_sysconf_dir/completions $__fish_data_dir/vendor_completions.d $__fish_data_dir/completions $argv[3]/generated_completions",
   "complete --do-complete=$argv[1]",
 ].join("\n");
