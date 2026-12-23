@@ -89,6 +89,39 @@ describe("ShellState", () => {
     expect(memory.sessionId).toBe("s1");
   });
 
+  it("is starting on a machine until its session opens, and keeps why it could not", async () => {
+    const socket = await connect([newer]);
+    attachAnswer(socket, newer);
+
+    const started = shell.startSession("far");
+    expect(shell.startingOn.has("far")).toBe(true);
+    const create = socket.lastSent();
+    socket.receive({
+      type: "failed",
+      requestId: requestIdOf(create),
+      message: "far cannot be reached.",
+    });
+
+    expect(await started).toBe(false);
+    expect(shell.startingOn.has("far")).toBe(false);
+    expect(shell.startFailures.get("far")).toBe("far cannot be reached.");
+    expect(shell.notice).toBeUndefined();
+
+    const again = shell.startSession("far");
+    expect(shell.startFailures.has("far")).toBe(false);
+    const onFar: SessionSummary = { id: "s-far", targetId: "far", cwd: "/home/u", createdAt: 9 };
+    socket.receive({
+      type: "sessionCreated",
+      requestId: requestIdOf(socket.lastSent()),
+      session: onFar,
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    attachAnswer(socket, onFar);
+
+    expect(await again).toBe(true);
+    expect(shell.session).toEqual(onFar);
+  });
+
   it("opens the session this browser had open before", async () => {
     memory.sessionId = "s-old";
     const socket = await connect([older, newer]);

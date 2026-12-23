@@ -1,6 +1,7 @@
 <script lang="ts">
   import { shortPath } from "../paths/short-path";
   import { connectionLabel } from "./connection-label";
+  import { machineStatus } from "./machine-status";
   import type { ShellState } from "./shell-state.svelte";
 
   interface Props {
@@ -15,6 +16,7 @@
   const cwd = $derived(shell.session?.cwd);
   const home = $derived(shell.target?.facts?.home);
   const connection = $derived(connectionLabel(shell.status));
+  const machineState = $derived(shell.target ? machineStatus(shell.target) : undefined);
 </script>
 
 <header class="header">
@@ -29,7 +31,12 @@
     <span aria-hidden="true">☰</span>
   </button>
   <div class="where">
-    <h1 class="machine">{machine}</h1>
+    <h1 class="machine">
+      {machine}
+      {#if machineState && machineState.state !== "connected"}
+        <span class="machine-state" data-state={machineState.state}>· {machineState.words}</span>
+      {/if}
+    </h1>
     {#if cwd}
       <p class="cwd" title={cwd} aria-label="Directory {cwd}">
         <span class="narrow">{shortPath(cwd, home, 28)}</span>
@@ -84,6 +91,16 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  .machine-state {
+    color: var(--color-warn);
+    font-weight: 400;
+    font-size: 0.8125rem;
+  }
+
+  .machine-state[data-state="failed"] {
+    color: var(--color-fail);
   }
 
   .cwd {

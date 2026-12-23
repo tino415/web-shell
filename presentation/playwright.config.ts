@@ -42,6 +42,7 @@ export default defineConfig({
     cwd: join(import.meta.dirname, ".."),
     url: `${origin}/api/health`,
     reuseExistingServer: false,
+    gracefulShutdown: { signal: "SIGTERM", timeout: 10_000 },
     env: {
       HOME: demoHome,
       USER: "demo",

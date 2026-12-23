@@ -1,0 +1,191 @@
+import { existsSync } from "node:fs";
+import type { Locator, Page } from "@playwright/test";
+import { block, composer, expect, output, runLine, screenshot, status, test } from "./support";
+
+test.describe("a remote machine over ssh", () => {
+  test.skip(({ isMobile }) => !isMobile, "the remote walks are the phone's");
+  test.skip(
+    !existsSync("/test-ssh/config"),
+    "the test machine of the compose stack is not here: /test-ssh/config is absent",
+  );
+
+  test("git status is built by taps from the remote machine's completions", async ({ shell }) => {
+    await newSessionOn(shell, "remote");
+    await expect(machineInHeader(shell)).toHaveText("remote");
+    await prepare(
+      shell,
+      'cd "$(mktemp -d)" && git init -q -b main && git -c user.name=walk -c user.email=walk@localhost commit -q --allow-empty -m one',
+    );
+
+    await filterField(shell).fill("git");
+    await candidate(shell, "git").click();
+    await expect(group(shell, "Subcommands")).toBeVisible();
+    await moreOf(shell, "subcommands").click();
+    await candidate(shell, "status").click();
+    await composer(shell).getByRole("button", { name: "Run" }).click();
+    const gitStatus = block(shell, "git status");
+    await expect(status(gitStatus).getByLabel("exit 0")).toBeVisible();
+    await expect(output(gitStatus)).toContainText("On branch main");
+    await screenshot(shell, "remote-git-status");
+
+    await removeSessionFolder(shell);
+    await closeSessionsOn(shell, "remote");
+  });
+
+  test("cd on the remote machine moves its header", async ({ shell }) => {
+    await newSessionOn(shell, "remote");
+    const cd = await runLine(shell, "cd /usr/share");
+    await expect(status(cd).getByLabel("exit 0")).toBeVisible();
+    await expect(shell.getByRole("banner").getByLabel("Directory /usr/share")).toBeVisible();
+    await expect(machineInHeader(shell)).toHaveText("remote");
+    await closeSessionsOn(shell, "remote");
+  });
+
+  test("a local and a remote session run side by side and tell their machines apart", async ({
+    shell,
+  }) => {
+    const localName = (await machineInHeader(shell).textContent())?.trim() ?? "";
+    await newSessionOn(shell, "remote");
+    const far = await runLine(shell, "sleep 2; echo far $USER");
+
+    await newSessionOn(shell, localName);
+    const near = await runLine(shell, "echo near");
+    await expect(output(near)).toHaveText("near");
+    await expect(machineInHeader(shell)).toHaveText(localName);
+
+    await openMenu(shell);
+    const menu = shell.getByRole("dialog", { name: "Menu" });
+    await expect(menu.getByRole("button", { name: "Open session on remote in ~" })).toBeVisible();
+    await expect(
+      menu.getByRole("button", { name: `Open session on ${localName} in ~` }).last(),
+    ).toBeVisible();
+    await screenshot(shell, "remote-two-machines-menu");
+    await menu.getByRole("button", { name: "Open session on remote in ~" }).click();
+
+    await expect(machineInHeader(shell)).toHaveText("remote");
+    await expect(output(far)).toHaveText("far demo");
+    await expect(shell.getByRole("article", { name: "echo near" })).toHaveCount(0);
+    await closeSessionsOn(shell, "remote");
+  });
+
+  test("a machine that cannot be reached says why in the menu and can be tried again", async ({
+    shell,
+  }) => {
+    await openMenu(shell);
+    const unreachable = machineRow(shell, "unreachable");
+    await unreachable.getByRole("button", { name: "New session on unreachable" }).click();
+    await expect(unreachable.getByRole("status")).toHaveText("Could not connect", {
+      timeout: 20_000,
+    });
+    await expect(unreachable.getByText("unreachable cannot be reached.")).toBeVisible();
+    await screenshot(shell, "remote-unreachable");
+
+    await unreachable.getByRole("button", { name: "Try again on unreachable" }).click();
+    await expect(unreachable.getByText("unreachable cannot be reached.")).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect(shell.getByRole("dialog", { name: "Menu" })).toBeVisible();
+    await closeMenu(shell);
+  });
+
+  test("a dropped connection shows at once and the next command reconnects", async ({ shell }) => {
+    const localName = (await machineInHeader(shell).textContent())?.trim() ?? "";
+    await newSessionOn(shell, "remote");
+    const kept = await runLine(shell, "cd /usr/share && export KEPT=yes");
+    await expect(status(kept).getByLabel("exit 0")).toBeVisible();
+    const waiting = await runLine(shell, "echo waiting; sleep 60");
+    await expect(output(waiting)).toContainText("waiting");
+
+    await newSessionOn(shell, localName);
+    const sshHome = `${process.env.WEB_SHELL_E2E_HOME}/ss[h]/`;
+    const kill = await runLine(shell, `pkill -KILL -f -- '-N -f -o ControlPath=${sshHome}'`);
+    await expect(status(kill).getByLabel("exit 0")).toBeVisible();
+
+    await openMenu(shell);
+    await expect(machineRow(shell, "remote").getByRole("status")).toHaveText("Not connected");
+    await screenshot(shell, "remote-dropped-menu");
+    await shell
+      .getByRole("dialog", { name: "Menu" })
+      .getByRole("button", { name: "Open session on remote in /usr/share" })
+      .click();
+    await expect(machineInHeader(shell)).toHaveText("remote · Not connected");
+    await expect(output(waiting)).toContainText("The connection to remote was lost.");
+    await expect(status(waiting)).not.toContainText("Running");
+
+    const again = await runLine(shell, 'pwd; echo "$KEPT"');
+    await expect(output(again)).toContainText("/usr/share");
+    await expect(output(again)).toContainText("yes");
+    await expect(machineInHeader(shell)).toHaveText("remote");
+    await closeSessionsOn(shell, "remote");
+  });
+});
+
+async function newSessionOn(page: Page, machine: string): Promise<void> {
+  await openMenu(page);
+  await machineRow(page, machine)
+    .getByRole("button", { name: `New session on ${machine}` })
+    .click();
+  await expect(page.getByRole("dialog", { name: "Menu" })).toBeHidden({ timeout: 20_000 });
+  await expect(machineInHeader(page)).toHaveText(machine);
+  await expect(page.getByRole("article")).toHaveCount(0);
+}
+
+async function closeSessionsOn(page: Page, machine: string): Promise<void> {
+  await openMenu(page);
+  const menu = page.getByRole("dialog", { name: "Menu" });
+  const closers = menu.getByRole("button", { name: new RegExp(`^Close session on ${machine} `) });
+  while ((await closers.count()) > 0) {
+    const before = await closers.count();
+    await closers.first().click();
+    await expect(closers).toHaveCount(before - 1);
+  }
+  if (await menu.isVisible()) await closeMenu(page);
+}
+
+async function openMenu(page: Page): Promise<void> {
+  await page.getByRole("button", { name: "Menu" }).click();
+  await expect(page.getByRole("dialog", { name: "Menu" })).toBeVisible();
+}
+
+async function closeMenu(page: Page): Promise<void> {
+  await page.getByRole("button", { name: "Close the menu" }).click();
+}
+
+function machineRow(page: Page, machine: string): Locator {
+  return page.getByRole("dialog", { name: "Menu" }).getByRole("listitem", { name: machine });
+}
+
+function machineInHeader(page: Page): Locator {
+  return page.getByRole("banner").getByRole("heading", { level: 1 });
+}
+
+async function prepare(page: Page, line: string): Promise<void> {
+  const ran = await runLine(page, line);
+  await expect(status(ran).getByLabel("exit 0")).toBeVisible();
+  await composer(page).getByRole("button", { name: "Keyboard", pressed: true }).click();
+}
+
+async function removeSessionFolder(page: Page): Promise<void> {
+  const removed = await runLine(page, 'rm -rf -- "$PWD" && cd');
+  await expect(status(removed).getByLabel("exit 0")).toBeVisible();
+}
+
+function suggestions(page: Page): Locator {
+  return composer(page).getByRole("region", { name: "Suggestions" });
+}
+
+function filterField(page: Page): Locator {
+  return suggestions(page).getByRole("textbox", { name: "Filter or type a word" });
+}
+
+function group(page: Page, title: string): Locator {
+  return suggestions(page).getByRole("heading", { name: new RegExp(`^${title}`) });
+}
+
+function moreOf(page: Page, title: string): Locator {
+  return suggestions(page).getByRole("button", { name: new RegExp(`^\\d+ more ${title}$`) });
+}
+
+function candidate(page: Page, label: string): Locator {
+  return suggestions(page).getByRole("listitem").getByRole("button", { name: label, exact: true });
+}

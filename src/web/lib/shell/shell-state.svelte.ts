@@ -34,6 +34,8 @@ export class ShellState {
   sessionId = $state<SessionId | undefined>(undefined);
   notice = $state<string | undefined>(undefined);
   terminalSize = $state.raw<TerminalSize>(defaultTerminalSize);
+  startingOn = $state.raw<ReadonlySet<string>>(new Set());
+  startFailures = $state.raw<ReadonlyMap<string, string>>(new Map());
   readonly blocks: BlockStore;
   private readonly connection: Connection;
   private readonly memory: SessionMemory;
@@ -114,14 +116,27 @@ export class ShellState {
   }
 
   async newSession(targetId: string): Promise<void> {
-    await this.attempt("Could not start a session", async () => {
+    if (await this.startSession(targetId)) return;
+    this.tell(sentence("Could not start a session", this.startFailures.get(targetId)));
+  }
+
+  async startSession(targetId: string): Promise<boolean> {
+    this.startingOn = new Set([...this.startingOn, targetId]);
+    this.startFailures = withoutKey(this.startFailures, targetId);
+    try {
       const { session } = await this.connection.request(
         { type: "createSession", targetId },
         createSessionTimeoutMs,
       );
       this.upsertSession(session);
       await this.openSession(session.id);
-    });
+      return true;
+    } catch (error) {
+      this.startFailures = new Map([...this.startFailures, [targetId, errorText(error)]]);
+      return false;
+    } finally {
+      this.startingOn = new Set([...this.startingOn].filter((id) => id !== targetId));
+    }
   }
 
   async closeSession(sessionId: SessionId): Promise<void> {
@@ -245,7 +260,7 @@ export class ShellState {
     try {
       await work();
     } catch (error) {
-      this.tell(`${what}: ${error instanceof Error ? error.message : String(error)}.`);
+      this.tell(sentence(what, errorText(error)));
     }
   }
 
@@ -258,6 +273,18 @@ function upsert<T extends { id: string }>(items: T[], item: T): T[] {
   return items.some((known) => known.id === item.id)
     ? items.map((known) => (known.id === item.id ? item : known))
     : [...items, item];
+}
+
+function withoutKey<V>(map: ReadonlyMap<string, V>, key: string): ReadonlyMap<string, V> {
+  return new Map([...map].filter(([known]) => known !== key));
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function sentence(what: string, reason = "unknown reason"): string {
+  return `${what}: ${reason.replace(/\.$/, "")}.`;
 }
 
 function sameSize(a: TerminalSize, b: TerminalSize): boolean {

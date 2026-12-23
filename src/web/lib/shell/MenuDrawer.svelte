@@ -1,5 +1,6 @@
 <script lang="ts">
   import { shortPath } from "../paths/short-path";
+  import { machineStatus } from "./machine-status";
   import type { ShellState } from "./shell-state.svelte";
 
   interface Props {
@@ -30,6 +31,17 @@
       })),
   );
 
+  const machines = $derived(
+    shell.targets.map((target) => ({
+      target,
+      status: machineStatus(
+        target,
+        shell.startingOn.has(target.id),
+        shell.startFailures.get(target.id),
+      ),
+    })),
+  );
+
   function directoryOf(cwd: string, targetId: string): string {
     const home = shell.targets.find((target) => target.id === targetId)?.facts?.home;
     return shortPath(cwd, home, 40);
@@ -41,8 +53,7 @@
   }
 
   async function newSession(targetId: string) {
-    onClose();
-    await shell.newSession(targetId);
+    if (await shell.startSession(targetId)) onClose();
   }
 
   function closeOnBackdrop(event: MouseEvent) {
@@ -90,16 +101,31 @@
       {/each}
     </ul>
 
-    <h2>New session</h2>
-    <ul class="targets">
-      {#each shell.targets as target (target.id)}
-        <li>
-          <button type="button" class="new" onclick={() => newSession(target.id)}>
-            New session on {target.label}
-          </button>
-          {#if target.status === "failed"}
-            <p class="muted">{target.failure ?? "The machine could not be reached."}</p>
+    <h2>Machines</h2>
+    <ul class="machines">
+      {#each machines as { target, status } (target.id)}
+        <li class="machine" data-state={status.state} aria-label={target.label}>
+          <p class="machine-head">
+            <span class="label">{target.label}</span>
+            <span class="state" role="status">
+              <span class="dot" aria-hidden="true"></span>{status.words}
+            </span>
+          </p>
+          {#if status.failure}
+            <p class="failure">{status.failure}</p>
           {/if}
+          <button
+            type="button"
+            class="new"
+            disabled={status.state === "connecting"}
+            onclick={() => newSession(target.id)}
+          >
+            {#if status.failure}
+              Try again on {target.label}
+            {:else}
+              New session on {target.label}
+            {/if}
+          </button>
         </li>
       {/each}
     </ul>
@@ -228,6 +254,62 @@
 
   .new {
     color: var(--color-accent);
+  }
+
+  .new:disabled {
+    color: var(--color-muted);
+    cursor: default;
+  }
+
+  .machine {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding-block-end: var(--space-2);
+  }
+
+  .machine-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-2);
+    margin: 0;
+    padding-inline: var(--space-3) var(--space-1);
+  }
+
+  .state {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    color: var(--color-muted);
+    font-size: 0.8125rem;
+  }
+
+  .dot {
+    inline-size: 0.5rem;
+    block-size: 0.5rem;
+    border-radius: 50%;
+    background: var(--color-muted);
+  }
+
+  [data-state="connected"] .dot {
+    background: var(--color-ok);
+  }
+
+  [data-state="connecting"] .dot {
+    background: var(--color-warn);
+  }
+
+  [data-state="failed"] .dot {
+    background: var(--color-fail);
+  }
+
+  .failure {
+    margin: 0;
+    padding-inline: var(--space-3);
+    color: var(--color-fail);
+    font-size: 0.8125rem;
+    overflow-wrap: anywhere;
   }
 
   .account {
