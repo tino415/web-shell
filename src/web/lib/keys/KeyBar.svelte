@@ -21,11 +21,11 @@
     { key: "ArrowUp", label: "↑", name: "Up" },
     { key: "ArrowDown", label: "↓", name: "Down" },
     { key: "ArrowRight", label: "→", name: "Right" },
+    { key: "Enter", label: "⏎", name: "Enter" },
     { key: "Home", label: "Home", name: "Home" },
     { key: "End", label: "End", name: "End" },
     { key: "PageUp", label: "PgUp", name: "Page up" },
     { key: "PageDown", label: "PgDn", name: "Page down" },
-    { key: "Enter", label: "⏎", name: "Enter" },
   ];
 
   function press(key: BarKey) {
@@ -77,6 +77,11 @@
     >
       ^C
     </button>
+    <button type="button" class="done" aria-label="Back to the command line" onclick={onDone}>
+      <span aria-hidden="true">⌨</span> Command line
+    </button>
+  </div>
+  <div class="row">
     <button
       type="button"
       aria-label="Ctrl-D"
@@ -85,11 +90,6 @@
     >
       ^D
     </button>
-    <button type="button" class="done" aria-label="Back to the command line" onclick={onDone}>
-      <span aria-hidden="true">⌨</span> Command line
-    </button>
-  </div>
-  <div class="row">
     {#each secondRow as { key, label, name } (key)}
       <button
         type="button"
@@ -117,8 +117,12 @@
 
   .row {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(2.25rem, 1fr));
+    grid-auto-columns: minmax(var(--size-tap), 1fr);
+    grid-auto-flow: column;
     gap: var(--space-1);
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
   }
 
   button {

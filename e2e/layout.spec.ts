@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { composer, expect, output, runLine, screenshot, test } from "./support";
+import { composer, expect, output, runLine, screenshot, status, test } from "./support";
 
 test.describe("the page fits the screen it is on", () => {
   test.skip(({ isMobile }) => !isMobile, "the phone's sizes");
@@ -72,6 +72,27 @@ test.describe("the page fits the screen it is on", () => {
     await expect(row).toBeInViewport({ ratio: 1 });
     expect(await partsCutShort(row)).toEqual([]);
     await screenshot(shell, "layout-candidate-description");
+  });
+
+  test("every key of the key bar is a whole tap wide on a 360 pixel screen", async ({ shell }) => {
+    await shell.setViewportSize({ width: 360, height: 640 });
+    const cat = await runLine(shell, "cat");
+    await output(cat).click();
+    const keys = shell.getByRole("toolbar", { name: "Keys" });
+    await expect(keys).toBeVisible();
+    await screenshot(shell, "layout-key-bar");
+
+    for (const key of await keys.getByRole("button").all()) {
+      const name = await key.getAttribute("aria-label");
+      await key.scrollIntoViewIfNeeded();
+      await expect(key, `${name} is on screen`).toBeInViewport({ ratio: 1 });
+      const box = (await key.boundingBox())!;
+      expect(box.width, `${name} is a tap wide`).toBeGreaterThanOrEqual(44);
+      expect(box.height, `${name} is a tap high`).toBeGreaterThanOrEqual(44);
+    }
+    expect(await shell.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+    await keys.getByRole("button", { name: "Ctrl-D" }).click();
+    await expect(status(cat).getByLabel("exit 0")).toBeVisible();
   });
 });
 
