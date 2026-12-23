@@ -9,19 +9,20 @@
     composer.savedLines.filter((line) => line.includes(palette.query)),
   );
   const savedTitleId = $props.id();
+  let dialog: HTMLDivElement;
   let search: HTMLInputElement;
 
   $effect(() => {
     if (composer.mode === "type") search.focus();
+    else dialog.focus();
   });
 
   function closeOnEscape(event: KeyboardEvent) {
-    if (event.key === "Escape") {
-      event.stopPropagation();
-      palette.close();
-    }
+    if (event.key === "Escape") palette.close();
   }
 </script>
+
+<svelte:window onkeydown={closeOnEscape} />
 
 {#snippet lineRow(line: string)}
   <button type="button" class="line" onclick={() => composer.pickFromHistory(line)}>
@@ -39,12 +40,12 @@
 
 <div class="backdrop" aria-hidden="true" onclick={() => palette.close()}></div>
 <div
+  bind:this={dialog}
   class="palette"
   role="dialog"
   aria-modal="true"
   aria-label="History"
   tabindex="-1"
-  onkeydown={closeOnEscape}
 >
   <header class="head">
     <h2>History</h2>

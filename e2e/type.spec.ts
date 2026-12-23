@@ -38,6 +38,21 @@ test.describe("type mode against the machine's own completions", () => {
     const ran = shell.getByRole("article", { name: "echo $HOME", exact: true });
     await expect(output(ran)).toHaveText(/^\s*\/\S*\s*$/);
   });
+
+  test("Escape closes the history while typing and while tapping", async ({ shell }) => {
+    const palette = shell.getByRole("dialog", { name: "History" });
+    await commandLine(shell).press("Control+r");
+    await expect(palette).toBeVisible();
+    await shell.keyboard.press("Escape");
+    await expect(palette).toBeHidden();
+    await expect(commandLine(shell)).toBeFocused();
+
+    await composer(shell).getByRole("button", { name: "Keyboard", pressed: true }).click();
+    await composer(shell).getByRole("button", { name: "History" }).click();
+    await expect(palette).toBeVisible();
+    await shell.keyboard.press("Escape");
+    await expect(palette).toBeHidden();
+  });
 });
 
 function commandLine(page: Page) {

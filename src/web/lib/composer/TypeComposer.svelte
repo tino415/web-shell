@@ -21,7 +21,7 @@
   });
 
   $effect(() => {
-    field.focus();
+    if (!composer.history.isOpen) field.focus();
   });
 
   $effect(() => {
