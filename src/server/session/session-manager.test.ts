@@ -112,7 +112,8 @@ describe("blocks", () => {
     const session = await manager.createSession("local");
     events = [];
 
-    const block = manager.run(session.id, "cd /tmp && ls", size, "request-1");
+    const requester = { client: {}, requestId: "request-1" };
+    const block = manager.run(session.id, "cd /tmp && ls", size, requester);
     const process = target.lastBlock();
     process.print("a");
     process.print("b");
@@ -123,8 +124,14 @@ describe("blocks", () => {
     await vi.advanceTimersByTimeAsync(0);
 
     expect(process.line).toBe("cd /tmp && ls");
+    expect(events[0]).toEqual({
+      audience: "attached",
+      sessionId: session.id,
+      message: { type: "blockStarted", block },
+      requester,
+    });
     expect(events.map((event) => event.message)).toEqual([
-      { type: "blockStarted", requestId: "request-1", block },
+      { type: "blockStarted", block },
       { type: "blockOutput", blockId: block.id, offset: 0, data: "ab" },
       { type: "blockOutput", blockId: block.id, offset: 2, data: "c" },
       {

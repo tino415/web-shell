@@ -155,6 +155,21 @@ describe("sessions and blocks over the socket", () => {
     }
   });
 
+  test("only the client that ran the block gets its request id with the start", async () => {
+    const runner = await connect();
+    const watcher = await connect();
+    const session = await createSession(runner);
+    watcher.send({ type: "attachSession", requestId: "r1", sessionId: session.id });
+    await watcher.waitFor("sessionAttached");
+
+    runner.send({ type: "run", requestId: "r1", sessionId: session.id, line: "date", size });
+    const started = await runner.waitFor("blockStarted");
+    const seen = await watcher.waitFor("blockStarted");
+
+    expect(started.requestId).toBe("r1");
+    expect(seen).toEqual({ type: "blockStarted", block: started.block });
+  });
+
   test("a client that is not attached gets no block events", async () => {
     const runner = await connect();
     const bystander = await connect();

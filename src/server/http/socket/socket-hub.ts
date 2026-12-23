@@ -121,7 +121,10 @@ export class SocketHub {
       case "run":
         sessions.targetOfSession(message.sessionId);
         client.attached.add(message.sessionId);
-        sessions.run(message.sessionId, message.line, message.size, message.requestId);
+        sessions.run(message.sessionId, message.line, message.size, {
+          client,
+          requestId: message.requestId,
+        });
         return;
       case "input":
         return sessions.input(message.blockId, message.data);
@@ -184,7 +187,10 @@ export class SocketHub {
   private deliver(event: SessionEvent): void {
     const text = JSON.stringify(event.message);
     for (const client of this.clients) {
-      if (event.audience === "everyone" || client.attached.has(event.sessionId)) {
+      if (event.audience === "attached" && !client.attached.has(event.sessionId)) continue;
+      if ("requester" in event && event.requester.client === client) {
+        this.send(client, { ...event.message, requestId: event.requester.requestId });
+      } else {
         this.sendText(client, text);
       }
     }

@@ -18,9 +18,21 @@ import { Refusal } from "./refusal";
 
 export type SessionEvent =
   | { audience: "everyone"; message: ServerMessage }
-  | { audience: "attached"; sessionId: SessionId; message: ServerMessage };
+  | { audience: "attached"; sessionId: SessionId; message: ServerMessage }
+  | {
+      audience: "attached";
+      sessionId: SessionId;
+      message: BlockStartedMessage;
+      requester: Requester;
+    };
+
+export interface Requester {
+  client: object;
+  requestId: RequestId;
+}
 
 export type BlockOutputMessage = Extract<ServerMessage, { type: "blockOutput" }>;
+type BlockStartedMessage = Extract<ServerMessage, { type: "blockStarted" }>;
 
 export interface SessionSnapshot {
   session: SessionSummary;
@@ -144,7 +156,7 @@ export class SessionManager {
     return this.sessionById(sessionId).target;
   }
 
-  run(sessionId: SessionId, line: string, size: TerminalSize, requestId?: RequestId): BlockSummary {
+  run(sessionId: SessionId, line: string, size: TerminalSize, requester?: Requester): BlockSummary {
     const session = this.sessionById(sessionId);
     const process = session.target.spawnBlock(sessionId, line, size);
     const block: Block = new Block(
@@ -164,11 +176,12 @@ export class SessionManager {
     session.blocks.set(block.id, block);
     this.blockSessions.set(block.id, session);
     const summary = block.summary();
-    this.emit({
-      audience: "attached",
-      sessionId,
-      message: { type: "blockStarted", requestId, block: summary },
-    });
+    const message = { type: "blockStarted" as const, block: summary };
+    this.emit(
+      requester
+        ? { audience: "attached", sessionId, message, requester }
+        : { audience: "attached", sessionId, message },
+    );
     return summary;
   }
 
