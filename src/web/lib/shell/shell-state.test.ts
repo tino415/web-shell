@@ -122,6 +122,26 @@ describe("ShellState", () => {
     expect(shell.session).toEqual(onFar);
   });
 
+  it("forgets why a start failed once the machine connects, not while it stays connected", async () => {
+    const socket = await connect([newer]);
+    attachAnswer(socket, newer);
+    const failStartOn = async (targetId: string, message: string) => {
+      const started = shell.startSession(targetId);
+      socket.receive({ type: "failed", requestId: requestIdOf(socket.lastSent()), message });
+      await started;
+    };
+
+    await failStartOn("far", "far cannot be reached.");
+    socket.receive({ type: "targetChanged", target: { ...remote, status: "connecting" } });
+    expect(shell.startFailures.get("far")).toBe("far cannot be reached.");
+    socket.receive({ type: "targetChanged", target: { ...remote, status: "connected" } });
+    expect(shell.startFailures.has("far")).toBe(false);
+
+    await failStartOn("local", "no such folder");
+    socket.receive({ type: "targetChanged", target: { ...local, label: "box" } });
+    expect(shell.startFailures.get("local")).toBe("no such folder");
+  });
+
   describe("a session that is slow to start", () => {
     const onFar: SessionSummary = { id: "s-far", targetId: "far", cwd: "/home/u", createdAt: 9 };
 

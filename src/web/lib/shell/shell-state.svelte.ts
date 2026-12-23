@@ -202,8 +202,7 @@ export class ShellState {
         if (this.connection.attachedSessionId === undefined) void this.chooseSession();
         return;
       case "targetChanged":
-        this.targets = upsert(this.targets, message.target);
-        return;
+        return this.targetChanged(message.target);
       case "sessionCreated":
       case "sessionChanged":
         this.upsertSession(message.session);
@@ -234,6 +233,14 @@ export class ShellState {
         this.blocks.removed(message.blockId);
         return;
     }
+  }
+
+  private targetChanged(target: TargetSummary): void {
+    const statusBefore = this.targets.find((known) => known.id === target.id)?.status;
+    if (target.status === "connected" && statusBefore !== "connected") {
+      this.startFailures = withoutKey(this.startFailures, target.id);
+    }
+    this.targets = upsert(this.targets, target);
   }
 
   private async chooseSession(): Promise<void> {
