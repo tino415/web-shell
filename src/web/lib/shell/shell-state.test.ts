@@ -229,4 +229,17 @@ describe("ShellState", () => {
     expect(loggedOut).toBe(true);
     expect(shell.status.kind).toBe("stopped");
   });
+
+  it("says the server is out of reach from a failed attempt until a socket opens", async () => {
+    connection.start();
+    expect(shell.serverUnreachable).toBe(false);
+    sockets.latest().closeFromServer();
+    await vi.waitFor(() => expect(shell.status.kind).toBe("waiting"));
+    expect(shell.serverUnreachable).toBe(true);
+    connection.reconnectNow();
+    expect(shell.status.kind).toBe("connecting");
+    expect(shell.serverUnreachable).toBe(true);
+    sockets.latest().open();
+    expect(shell.serverUnreachable).toBe(false);
+  });
 });

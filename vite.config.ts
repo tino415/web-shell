@@ -11,14 +11,15 @@ export default defineConfig({
   plugins: [
     svelte(),
     VitePWA({
-      injectRegister: "script",
-      registerType: "autoUpdate",
+      injectRegister: false,
+      registerType: "prompt",
       includeAssets: ["icon.svg"],
       manifest: {
         name: "web-shell",
         short_name: "web-shell",
         description: "A shell for the phone",
         display: "standalone",
+        id: "/",
         start_url: "/",
         scope: "/",
         background_color: "#101216",
@@ -41,8 +42,6 @@ export default defineConfig({
         navigateFallbackDenylist: [/^\/api\//, /^\/ws$/, /^\/demo\//],
         runtimeCaching: [],
         cleanupOutdatedCaches: true,
-        skipWaiting: true,
-        clientsClaim: true,
       },
     }),
   ],

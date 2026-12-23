@@ -28,6 +28,7 @@ const defaultTerminalSize: TerminalSize = { cols: 80, rows: 24 };
 
 export class ShellState {
   status = $state.raw<ConnectionStatus>({ kind: "stopped" });
+  serverUnreachable = $state(false);
   targets = $state.raw<TargetSummary[]>([]);
   sessions = $state.raw<SessionSummary[]>([]);
   sessionId = $state<SessionId | undefined>(undefined);
@@ -41,7 +42,7 @@ export class ShellState {
     this.connection = options.connection;
     this.memory = options.memory;
     this.blocks = new BlockStore(options.renderer);
-    this.connection.onStatus((status) => (this.status = status));
+    this.connection.onStatus((status) => this.statusChanged(status));
     this.connection.onMessage((message) => this.receive(message));
     this.status = this.connection.currentStatus;
   }
@@ -154,6 +155,12 @@ export class ShellState {
 
   dismissNotice(): void {
     this.notice = undefined;
+  }
+
+  private statusChanged(status: ConnectionStatus): void {
+    this.status = status;
+    if (status.kind === "waiting") this.serverUnreachable = true;
+    else if (status.kind !== "connecting") this.serverUnreachable = false;
   }
 
   private receive(message: ServerMessage): void {

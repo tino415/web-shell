@@ -6,17 +6,15 @@
   interface Props {
     shell: ShellState;
     menuOpen: boolean;
-    now: number;
     onMenu(): void;
-    onReconnect(): void;
   }
 
-  let { shell, menuOpen, now, onMenu, onReconnect }: Props = $props();
+  let { shell, menuOpen, onMenu }: Props = $props();
 
   const machine = $derived(shell.target?.label ?? "web-shell");
   const cwd = $derived(shell.session?.cwd);
   const home = $derived(shell.target?.facts?.home);
-  const connection = $derived(connectionLabel(shell.status, now));
+  const connection = $derived(connectionLabel(shell.status));
 </script>
 
 <header class="header">
@@ -42,9 +40,6 @@
   <div class="connection" data-state={shell.status.kind} role="status">
     <span class="dot" aria-hidden="true"></span>
     <span class="label">{connection}</span>
-    {#if shell.status.kind === "waiting"}
-      <button type="button" class="retry" onclick={onReconnect}>Retry</button>
-    {/if}
   </div>
 </header>
 
@@ -148,16 +143,5 @@
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
-  }
-
-  .retry {
-    min-block-size: var(--size-tap);
-    padding: 0 var(--space-2);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius);
-    background: var(--color-raised);
-    color: var(--color-text);
-    font: inherit;
-    cursor: pointer;
   }
 </style>

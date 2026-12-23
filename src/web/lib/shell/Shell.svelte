@@ -2,6 +2,7 @@
   import type { Terminal } from "@xterm/xterm";
   import { onMount } from "svelte";
   import type { BlockId } from "../../../shared/protocol";
+  import type { AppUpdate } from "../app/app-update.svelte";
   import { fetchAuthState, logOut } from "../auth/auth-api";
   import BlockList from "../blocks/BlockList.svelte";
   import Composer from "../composer/Composer.svelte";
@@ -11,13 +12,21 @@
   import KeyBar from "../keys/KeyBar.svelte";
   import { offscreenRenderer } from "../output/output-renderer";
   import { readTerminalLook, type TerminalLook } from "../terminal/terminal-look";
+  import { unreachableSentence } from "./connection-label";
+  import DockRow from "./DockRow.svelte";
   import Header from "./Header.svelte";
   import MenuDrawer from "./MenuDrawer.svelte";
   import { browserSessionMemory } from "./session-memory";
   import { ShellState } from "./shell-state.svelte";
   import { followVisualViewport } from "./visual-viewport";
 
-  let { buildId, onLoggedOut }: { buildId: string; onLoggedOut(): void } = $props();
+  interface Props {
+    buildId: string;
+    update: AppUpdate;
+    onLoggedOut(): void;
+  }
+
+  let { buildId, update, onLoggedOut }: Props = $props();
 
   const connection = new Connection({
     url: websocketUrl(location),
@@ -114,13 +123,7 @@
 </script>
 
 <div class="shell" bind:this={root} style:--dock-height="{dockHeight}px">
-  <Header
-    {shell}
-    {menuOpen}
-    {now}
-    onMenu={() => (menuOpen = true)}
-    onReconnect={() => connection.reconnectNow()}
-  />
+  <Header {shell} {menuOpen} onMenu={() => (menuOpen = true)} />
   <main class="main">
     {#if look}
       <BlockList {shell} {focus} {look} {terminals} onPutBack={putBack} onCopy={copy} />
@@ -132,6 +135,20 @@
         <span>{shell.notice}</span>
         <button type="button" aria-label="Dismiss" onclick={() => shell.dismissNotice()}>✕</button>
       </div>
+    {/if}
+    {#if update.ready}
+      <DockRow
+        text="A new version is ready."
+        action="Reload"
+        onAction={() => void update.reload()}
+      />
+    {/if}
+    {#if shell.serverUnreachable}
+      <DockRow
+        text={unreachableSentence(shell.status, now)}
+        action="Retry"
+        onAction={() => connection.reconnectNow()}
+      />
     {/if}
     {#if focus.focused !== undefined}
       <KeyBar

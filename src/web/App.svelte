@@ -1,11 +1,12 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import type { AppUpdate } from "./lib/app/app-update.svelte";
   import { fetchAuthState } from "./lib/auth/auth-api";
   import EnrollPage from "./lib/auth/EnrollPage.svelte";
   import LoginPage from "./lib/auth/LoginPage.svelte";
   import Shell from "./lib/shell/Shell.svelte";
 
-  let { buildId }: { buildId: string } = $props();
+  let { buildId, update }: { buildId: string; update: AppUpdate } = $props();
 
   type Screen =
     | { kind: "checking" }
@@ -46,5 +47,5 @@
 {:else if screen.kind === "login"}
   <LoginPage hasPasskeys={screen.hasPasskeys} onLoggedIn={enterShell} />
 {:else if screen.kind === "shell"}
-  <Shell {buildId} onLoggedOut={() => void checkLogin()} />
+  <Shell {buildId} {update} onLoggedOut={() => void checkLogin()} />
 {/if}
