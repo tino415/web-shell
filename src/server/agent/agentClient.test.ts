@@ -3,7 +3,12 @@ import { appendFileSync, existsSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { startLocalAgent } from "../target/local";
-import { AgentClient, AgentTimeoutError, type AgentProcess } from "./agentClient";
+import {
+  AgentClient,
+  AgentTimeoutError,
+  type AgentClientOptions,
+  type AgentProcess,
+} from "./agentClient";
 import { agentShellArguments, feedAgentScript } from "./agentScript";
 import { agentProcessFrom } from "./childProcessAgent";
 import { UnencodableRequestError, splitFields } from "./wire";
@@ -114,19 +119,27 @@ describe("the agent started from its file", () => {
 });
 
 describe("kept sessions", () => {
-  it("outlive an agent whose input ended without a goodbye, as over a lost connection", async () => {
+  async function resumeAfterInputCutOff(options: AgentClientOptions): Promise<string> {
     const started: AgentProcess[] = [];
-    const client = clientFor(() => {
+    const client = new AgentClient(() => {
       const agent = startLocalAgent(process.env);
       started.push(agent);
       return agent;
-    });
+    }, options);
+    clients.push(client);
     await client.request("open-session", ["ab12"], 20_000);
-    const lost = started[0] as AgentProcess;
-    lost.input.end();
-    await lost.exited;
+    const cutOff = started[0] as AgentProcess;
+    cutOff.input.end();
+    await cutOff.exited;
+    return (await client.request("resume-session", ["ab12"], 20_000)).toString();
+  }
 
-    expect((await client.request("resume-session", ["ab12"], 20_000)).toString()).toBe("kept");
+  it("outlive an agent whose input was cut off, when the client asked to keep them", async () => {
+    expect(await resumeAfterInputCutOff({ keepSessionsWhenCutOff: true })).toBe("kept");
+  });
+
+  it("go with an agent whose input ended, by default", async () => {
+    expect(await resumeAfterInputCutOff({})).toBe("reset");
   });
 
   it("are removed once the client stops the agent", async () => {

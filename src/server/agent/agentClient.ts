@@ -15,9 +15,10 @@ export interface AgentProcess {
   readonly pid: number | undefined;
   readonly exited: Promise<void>;
   terminate(): void;
+  describeExit?(): string;
 }
 
-export type StartAgent = () => AgentProcess;
+export type StartAgent = () => AgentProcess | Promise<AgentProcess>;
 
 export interface AgentHello {
   runtimeDirectory: string;
@@ -29,6 +30,7 @@ export interface AgentHello {
 export interface AgentClientOptions {
   defaultTimeoutMs?: number;
   graceMs?: number;
+  keepSessionsWhenCutOff?: boolean;
 }
 
 const goodbyeTimeoutMs = 2_000;
@@ -46,6 +48,7 @@ export class AgentClient {
   readonly #startAgent: StartAgent;
   readonly #defaultTimeoutMs: number;
   readonly #graceMs: number;
+  readonly #keepSessionsWhenCutOff: boolean;
   #live: LiveAgent | null = null;
   #queue: Promise<unknown> = Promise.resolve();
   #generation = 0;
@@ -55,6 +58,7 @@ export class AgentClient {
     this.#startAgent = startAgent;
     this.#defaultTimeoutMs = options.defaultTimeoutMs ?? 10_000;
     this.#graceMs = options.graceMs ?? 2_000;
+    this.#keepSessionsWhenCutOff = options.keepSessionsWhenCutOff ?? false;
   }
 
   get generation(): number {
@@ -98,11 +102,16 @@ export class AgentClient {
     if (this.#live?.connection.isAlive) return this.#live;
     this.#live?.connection.kill();
     this.#live = null;
-    const connection = new AgentConnection(this.#startAgent());
+    const connection = new AgentConnection(await this.#startAgent());
     this.#generation += 1;
     try {
       const hello = parseHello(
-        await this.#exchange(connection, "hello", [this.#clientId], this.#defaultTimeoutMs),
+        await this.#exchange(
+          connection,
+          "hello",
+          [this.#clientId, this.#keepSessionsWhenCutOff ? "keep-when-cut-off" : ""],
+          this.#defaultTimeoutMs,
+        ),
       );
       this.#live = { connection, hello };
       return this.#live;
@@ -169,7 +178,7 @@ class AgentConnection {
     process.input.on("error", () => undefined);
     void process.exited.then(() => {
       this.#alive = false;
-      this.#waiting?.reject(new AgentFailure(`the agent exited${this.#lastDiagnostics()}`));
+      this.#waiting?.reject(new AgentFailure(this.#exitDescription()));
     });
   }
 
@@ -237,6 +246,10 @@ class AgentConnection {
       this.#waiting?.reject(error as Error);
       this.kill();
     }
+  }
+
+  #exitDescription(): string {
+    return this.process.describeExit?.() ?? `the agent exited${this.#lastDiagnostics()}`;
   }
 
   #lastDiagnostics(): string {

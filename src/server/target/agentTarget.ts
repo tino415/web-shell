@@ -16,7 +16,7 @@ import type {
 } from "./target";
 
 export interface TargetTransport {
-  startAgent(): AgentProcess;
+  startAgent(): AgentProcess | Promise<AgentProcess>;
   spawnUnderTerminal(
     argv: string[],
     size: TerminalSize,
@@ -80,14 +80,14 @@ export class AgentTarget implements Target {
   summary(): TargetSummary {
     return {
       ...this.#identity,
-      status: this.#status,
+      status: this.#currentStatus(),
       ...(this.#failure === undefined ? {} : { failure: this.#failure }),
       ...(this.#facts === undefined ? {} : { facts: this.#facts }),
     };
   }
 
   connect(): Promise<MachineFacts> {
-    if (this.#status === "connected" && this.#facts) return Promise.resolve(this.#facts);
+    if (this.#currentStatus() === "connected" && this.#facts) return Promise.resolve(this.#facts);
     this.#connecting ??= this.#exploreMachine().finally(() => (this.#connecting = null));
     return this.#connecting;
   }
@@ -202,6 +202,11 @@ export class AgentTarget implements Target {
       stdout: rest.toString("utf8"),
       timedOut: fields[1] === "1",
     };
+  }
+
+  #currentStatus(): TargetStatus {
+    const agentWentAway = this.#status === "connected" && this.#client.hello === null;
+    return agentWentAway ? "disconnected" : this.#status;
   }
 
   async #exploreMachine(): Promise<MachineFacts> {

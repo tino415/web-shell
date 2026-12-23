@@ -16,7 +16,9 @@ agent_main() {
   trap 'exit 143' TERM
   agent_write_scripts
   agent_serve
-  if [[ -n ${agent_goodbye:-} ]]; then agent_remove_kept_sessions; fi
+  if [[ -n ${agent_goodbye:-} || ! -e $agent_runtime/keep-sessions-when-cut-off ]]; then
+    agent_remove_kept_sessions
+  fi
 }
 
 agent_take_streams() {
@@ -31,8 +33,9 @@ agent_make_runtime_directory() {
 }
 
 # Sessions kept for a client live beside the runtime directory, so that an agent killed after a
-# timeout, or cut off with its connection, leaves them to the next agent of the same client. Only
-# the client's goodbye removes them.
+# timeout leaves them to the next agent of the same client. An agent whose input ends removes them,
+# unless its client asked to keep them when the input is cut off, as a lost connection does; then
+# only the client's goodbye removes them.
 agent_remove_kept_sessions() {
   [[ -L $agent_runtime/sessions ]] && rm -rf -- "$(readlink -- "$agent_runtime/sessions")"
 }
@@ -151,7 +154,7 @@ agent_worker_main() {
   local request=$3
   shift 3
   case $request in
-    hello) agent_hello "${1:-}" ;;
+    hello) agent_hello "${1:-}" "${2:-}" ;;
     echo-fields) printf '%s\0' "$@" ;;
     facts) agent_facts ;;
     open-session) agent_open_session "$1" ;;
@@ -171,6 +174,9 @@ agent_worker_main() {
 
 agent_hello() {
   local client=$1 sessions=$agent_runtime/sessions
+  if [[ $2 == keep-when-cut-off ]]; then
+    : >"$agent_runtime/keep-sessions-when-cut-off" || return
+  fi
   if [[ ! -e $sessions ]]; then
     if [[ -n $client ]]; then
       agent_link_kept_sessions "$client" || return
