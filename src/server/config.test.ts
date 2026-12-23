@@ -30,6 +30,11 @@ test("an https origin sets the relying party to its host and asks for secure coo
   });
 });
 
+test("the machine name is read from the environment and left unset by default", () => {
+  expect(loadConfig({}).machineName).toBeUndefined();
+  expect(loadConfig({ WEB_SHELL_MACHINE_NAME: "laptop" }).machineName).toBe("laptop");
+});
+
 test("a malformed listen address or origin is refused", () => {
   expect(() => loadConfig({ WEB_SHELL_LISTEN: "7482" })).toThrow("WEB_SHELL_LISTEN");
   expect(() => loadConfig({ WEB_SHELL_ORIGIN: "localhost:7482" })).toThrow("WEB_SHELL_ORIGIN");

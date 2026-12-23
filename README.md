@@ -54,7 +54,8 @@ dev-run node dist/server/main.js enroll   # prints a one-time code for /enroll
 Settings, all environment variables: `WEB_SHELL_HOME` (default
 `~/.local/share/web-shell`), `WEB_SHELL_LISTEN` (default `127.0.0.1:7482`),
 `WEB_SHELL_ORIGIN` (the address the browser uses; the passkey is bound to its
-host).
+host), `WEB_SHELL_MACHINE_NAME` (the name the page shows for the local machine;
+default its host name).
 
 ## Gate
 

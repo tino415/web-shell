@@ -15,7 +15,7 @@ export interface ServerParts {
 export function composeServerParts(config: Config = loadConfig()): ServerParts {
   const history = new HistoryFile(historyPath(config.home));
   return {
-    targets: [createLocalTarget()],
+    targets: [createLocalTarget({ label: config.machineName })],
     completer: createCompleter({ ranking: historyRanking(history) }),
     history,
   };
