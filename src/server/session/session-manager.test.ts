@@ -98,6 +98,17 @@ describe("sessions", () => {
     expect(manager.sessionSummaries()).toEqual([]);
   });
 
+  test("the history of a session holds the lines run on its target", async () => {
+    const manager = createManager({ targets: [target, new FakeTarget("other")] });
+    const session = await manager.createSession("local");
+    await history.append({ line: "ls", cwd: "/", targetId: "local", ranAt: 1, exitCode: 0 });
+    await history.append({ line: "ls -l", cwd: "/", targetId: "other", ranAt: 2, exitCode: 0 });
+
+    const found = await manager.queryHistory(session.id, "ls", 10);
+
+    expect(found.map((entry) => entry.line)).toEqual(["ls"]);
+  });
+
   test("shutdown disconnects every target", async () => {
     const manager = createManager();
     await manager.shutdown();

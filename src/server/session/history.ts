@@ -1,4 +1,5 @@
-import { appendFile, readFile } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
+import { appendFile, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { HistoryEntry } from "../../shared/protocol";
 
@@ -8,15 +9,27 @@ export function historyPath(home: string): string {
 
 export interface History {
   append(entry: HistoryEntry): Promise<void>;
-  query(query: string, limit: number): Promise<HistoryEntry[]>;
+  query(query: string, limit: number, targetId?: string): Promise<HistoryEntry[]>;
   newest(limit: number): Promise<HistoryEntry[]>;
   onAppend(listener: () => void): () => void;
 }
 
+export interface HistoryFileOptions {
+  keptEntries?: number;
+}
+
 export class HistoryFile implements History {
   private readonly appendListeners = new Set<() => void>();
+  private readonly keptEntries: number;
+  private entriesInFile: number | undefined;
+  private writes: Promise<unknown> = Promise.resolve();
 
-  constructor(private readonly path: string) {}
+  constructor(
+    private readonly path: string,
+    options: HistoryFileOptions = {},
+  ) {
+    this.keptEntries = options.keptEntries ?? 5_000;
+  }
 
   onAppend(listener: () => void): () => void {
     this.appendListeners.add(listener);
@@ -24,7 +37,12 @@ export class HistoryFile implements History {
   }
 
   async append(entry: HistoryEntry): Promise<void> {
-    await appendFile(this.path, JSON.stringify(entry) + "\n", { mode: 0o600 });
+    await this.inTurn(async () => {
+      this.entriesInFile ??= (await this.readAll()).length;
+      await appendFile(this.path, JSON.stringify(entry) + "\n", { mode: 0o600 });
+      this.entriesInFile++;
+      if (this.entriesInFile > this.keptEntries * 1.2) await this.keepNewest();
+    });
     for (const listener of this.appendListeners) listener();
   }
 
@@ -32,17 +50,33 @@ export class HistoryFile implements History {
     return (await this.readAll()).slice(-limit);
   }
 
-  async query(query: string, limit: number): Promise<HistoryEntry[]> {
+  async query(query: string, limit: number, targetId?: string): Promise<HistoryEntry[]> {
     const entries = await this.readAll();
     const seenLines = new Set<string>();
     const found: HistoryEntry[] = [];
     for (let index = entries.length - 1; index >= 0 && found.length < limit; index--) {
       const entry = entries[index]!;
+      if (targetId !== undefined && entry.targetId !== targetId) continue;
       if (seenLines.has(entry.line) || !entry.line.includes(query)) continue;
       seenLines.add(entry.line);
       found.push(entry);
     }
     return found;
+  }
+
+  private async keepNewest(): Promise<void> {
+    const kept = (await this.readAll()).slice(-this.keptEntries);
+    const temporaryPath = `${this.path}.${randomBytes(6).toString("hex")}.tmp`;
+    const text = kept.map((entry) => JSON.stringify(entry) + "\n").join("");
+    await writeFile(temporaryPath, text, { mode: 0o600, flag: "wx" });
+    await rename(temporaryPath, this.path);
+    this.entriesInFile = kept.length;
+  }
+
+  private inTurn(write: () => Promise<void>): Promise<void> {
+    const done = this.writes.then(write);
+    this.writes = done.catch(() => undefined);
+    return done;
   }
 
   private async readAll(): Promise<HistoryEntry[]> {

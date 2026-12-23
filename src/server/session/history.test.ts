@@ -44,3 +44,39 @@ test("broken lines are skipped", async () => {
 
   expect(await new HistoryFile(path).query("", 10)).toEqual([entry("ok", 1)]);
 });
+
+test("a query naming a target answers only the lines run there", async () => {
+  const history = new HistoryFile(path);
+  await history.append(entry("ls", 1));
+  await history.append({ ...entry("ls -l", 2), targetId: "other" });
+
+  expect(await history.query("ls", 10, "local")).toEqual([entry("ls", 1)]);
+  expect(await history.query("ls", 10)).toHaveLength(2);
+});
+
+test("once the file grows a fifth past the kept entries it keeps only the newest", async () => {
+  const history = new HistoryFile(path, { keptEntries: 5 });
+  for (let index = 0; index < 6; index++) await history.append(entry(`echo ${index}`, index));
+  expect(await linesIn(path)).toHaveLength(6);
+
+  await history.append(entry("echo 6", 6));
+
+  expect(await linesIn(path)).toEqual(
+    [2, 3, 4, 5, 6].map((index) => JSON.stringify(entry(`echo ${index}`, index))),
+  );
+  expect((await stat(path)).mode & 0o777).toBe(0o600);
+  expect(await history.newest(10)).toHaveLength(5);
+});
+
+test("a file written before the cap is trimmed on the first append", async () => {
+  const old = Array.from({ length: 8 }, (_, index) => JSON.stringify(entry(`old ${index}`, index)));
+  await writeFile(path, old.join("\n") + "\n");
+
+  await new HistoryFile(path, { keptEntries: 5 }).append(entry("new", 9));
+
+  expect(await linesIn(path)).toEqual([...old.slice(4), JSON.stringify(entry("new", 9))]);
+});
+
+async function linesIn(file: string): Promise<string[]> {
+  return (await readFile(file, "utf8")).split("\n").filter((line) => line !== "");
+}

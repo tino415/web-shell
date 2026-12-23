@@ -203,8 +203,8 @@ export class SessionManager {
     this.forgetBlock(this.blockSessions.get(blockId)!, block);
   }
 
-  async queryHistory(query: string, limit: number): Promise<HistoryEntry[]> {
-    return this.history.query(query, limit);
+  async queryHistory(sessionId: SessionId, query: string, limit: number): Promise<HistoryEntry[]> {
+    return this.history.query(query, limit, this.sessionById(sessionId).summary.targetId);
   }
 
   async shutdown(): Promise<void> {

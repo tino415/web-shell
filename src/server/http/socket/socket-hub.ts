@@ -176,7 +176,11 @@ export class SocketHub {
   }
 
   private async history(client: Client, message: MessageOfType<"history">): Promise<void> {
-    const entries = await this.options.sessions.queryHistory(message.query, message.limit);
+    const entries = await this.options.sessions.queryHistory(
+      message.sessionId,
+      message.query,
+      message.limit,
+    );
     this.send(client, { type: "historyResult", requestId: message.requestId, entries });
   }
 

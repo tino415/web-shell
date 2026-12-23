@@ -136,8 +136,9 @@ export class MemoryHistory implements History {
     return this.entries.slice(-limit);
   }
 
-  async query(query: string, limit: number): Promise<HistoryEntry[]> {
+  async query(query: string, limit: number, targetId?: string): Promise<HistoryEntry[]> {
     return this.entries
+      .filter((entry) => targetId === undefined || entry.targetId === targetId)
       .filter((entry) => entry.line.includes(query))
       .reverse()
       .slice(0, limit);
