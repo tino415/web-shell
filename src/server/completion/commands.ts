@@ -2,14 +2,11 @@ import type { Candidate } from "../../shared/completion";
 import { quoteWord } from "../../shared/shell";
 import { fileCandidates } from "./files";
 import type { LayerRequest } from "./layer";
-
-export interface CommandRanking {
-  timesRun(targetId: string): Promise<ReadonlyMap<string, number>>;
-}
+import type { UsageRanking } from "./ranking";
 
 export async function commandCandidates(
   request: LayerRequest,
-  ranking: CommandRanking | undefined,
+  ranking: UsageRanking | undefined,
 ): Promise<Candidate[]> {
   const { target, context, deadline } = request;
   const typed = context.word.unquoted;

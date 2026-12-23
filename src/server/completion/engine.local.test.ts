@@ -7,6 +7,8 @@ import type { AgentTarget } from "../target/agentTarget";
 import { createLocalTarget } from "../target/local";
 import { TemporaryDirectories, freshSession, runBlock } from "../target/testing";
 import { createCompleter, type CompleterOptions } from "./engine";
+import { historyRanking } from "./historyRanking";
+import type { UsageRanking } from "./ranking";
 
 const directories = new TemporaryDirectories();
 let target: AgentTarget;
@@ -94,6 +96,17 @@ function inserted(result: CompletionResult): string[] {
   return result.candidates.map(({ insertText }) => insertText);
 }
 
+function rankingOf(...lines: string[]): UsageRanking {
+  const entries = lines.map((line) => ({
+    line,
+    cwd: "/",
+    targetId: target.summary().id,
+    ranAt: 0,
+    exitCode: 0,
+  }));
+  return historyRanking({ newest: async () => entries, onAppend: () => () => {} });
+}
+
 describe("commands", () => {
   it("finds git for gi", async () => {
     const result = await complete("gi");
@@ -117,6 +130,14 @@ describe("bash-completion", () => {
       cherry: { kind: "subcommand" },
       "cherry-pick": { kind: "subcommand" },
     });
+  });
+
+  it("puts the subcommands run before first, most run first", async () => {
+    const ranking = rankingOf("git status", "git log", "git status", "git remote add o u");
+    const first = inserted(await complete("git ", repositorySession, { ranking })).slice(0, 3);
+    expect(first).toEqual(["status", "log", "remote"]);
+    expect(inserted(await complete("git sta", repositorySession, { ranking }))[0]).toBe("status");
+    expect(inserted(await complete("git remote ", repositorySession, { ranking }))[0]).toBe("add");
   });
 
   it("gives the branches of a repository as values", async () => {

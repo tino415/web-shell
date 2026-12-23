@@ -4,6 +4,7 @@ import { applyCandidate } from "../../shared/shell";
 import type { CapturedRun } from "../target/target";
 import { createCompleter } from "./engine";
 import { FakeCompletionTarget, entries, noBashAnswer } from "./fakeTarget";
+import type { UsageRanking } from "./ranking";
 
 const session = "session";
 
@@ -14,6 +15,11 @@ function completeAt(target: FakeCompletionTarget, line: string, options = {}) {
 function inserted(result: CompletionResult): string[] {
   return result.candidates.map(({ insertText }) => insertText);
 }
+
+const unranked: UsageRanking = {
+  timesRun: async () => new Map(),
+  timesFollowed: async () => new Map(),
+};
 
 describe("command position", () => {
   test("names that start with the word, then names containing it", async () => {
@@ -31,14 +37,14 @@ describe("command position", () => {
   test("a supplied ranking orders the names", async () => {
     const target = new FakeCompletionTarget();
     target.commandNames = ["cat", "ls", "make"];
-    const ranking = { timesRun: async () => new Map([["make", 4]]) };
+    const ranking = { ...unranked, timesRun: async () => new Map([["make", 4]]) };
     expect(inserted(await completeAt(target, "", { ranking }))).toEqual(["make", "cat", "ls"]);
   });
 
   test("a failing ranking falls back to alphabetical order", async () => {
     const target = new FakeCompletionTarget();
     target.commandNames = ["cat", "ls"];
-    const ranking = { timesRun: () => Promise.reject(new Error("unreadable")) };
+    const ranking = { ...unranked, timesRun: () => Promise.reject(new Error("unreadable")) };
     expect(inserted(await completeAt(target, "", { ranking }))).toEqual(["cat", "ls"]);
   });
 
@@ -138,6 +144,54 @@ describe("arguments from bash-completion", () => {
     const target = new FakeCompletionTarget();
     target.bashAnswer = async () => ({ ...noBashAnswer, words: ["b", "a", "b", "c"] });
     expect(inserted(await completeAt(target, "tool "))).toEqual(["b", "a", "c"]);
+  });
+});
+
+describe("arguments ranked by use", () => {
+  const followedBy = (counts: Record<string, number>, asked: (readonly string[])[] = []) => ({
+    ...unranked,
+    timesFollowed: async (targetId: string, wordsBefore: readonly string[]) => {
+      asked.push([targetId, ...wordsBefore]);
+      return new Map(Object.entries(counts));
+    },
+  });
+
+  test("the words used after the same words come first, most used first, the rest in source order", async () => {
+    const target = new FakeCompletionTarget();
+    target.bashAnswer = async () => ({
+      ...noBashAnswer,
+      words: ["add", "log", "remote", "stash", "status"],
+    });
+    const asked: (readonly string[])[] = [];
+    const ranking = followedBy({ status: 5, log: 2, unknown: 9 }, asked);
+    expect(inserted(await completeAt(target, "git ", { ranking }))).toEqual([
+      "status",
+      "log",
+      "add",
+      "remote",
+      "stash",
+    ]);
+    expect(asked).toEqual([["fake", "git"]]);
+  });
+
+  test("flags and quoted values rank by the word that ran, at any depth", async () => {
+    const target = new FakeCompletionTarget();
+    target.bashAnswer = async () => ({ ...noBashAnswer, words: ["-a", "-v", "my value"] });
+    const asked: (readonly string[])[] = [];
+    const ranking = followedBy({ "my value": 1, "-v": 3 }, asked);
+    expect(inserted(await completeAt(target, "tool remote x ", { ranking }))).toEqual([
+      "-v",
+      "'my value'",
+      "-a",
+    ]);
+    expect(asked).toEqual([["fake", "tool", "remote", "x"]]);
+  });
+
+  test("a failing ranking keeps the source order", async () => {
+    const target = new FakeCompletionTarget();
+    target.bashAnswer = async () => ({ ...noBashAnswer, words: ["b", "a"] });
+    const ranking = { ...unranked, timesFollowed: () => Promise.reject(new Error("unreadable")) };
+    expect(inserted(await completeAt(target, "tool ", { ranking }))).toEqual(["b", "a"]);
   });
 });
 

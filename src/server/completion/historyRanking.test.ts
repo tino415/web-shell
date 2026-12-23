@@ -87,3 +87,47 @@ test("lines written by another process are read once the counts are older than t
   now = 1_001;
   expect(await ranking.timesRun("local")).toEqual(new Map([["ls", 2]]));
 });
+
+test("the words that followed the same words count, at any depth, per target", async () => {
+  const history = await historyOf(
+    ran("git status"),
+    ran("git status -s"),
+    ran("git log | less"),
+    ran("git remote add origin https://example.com/x.git"),
+    ran("FOO=1 git remote -v"),
+    ran("git 'status'", "other"),
+  );
+  const ranking = historyRanking(history);
+
+  expect(await ranking.timesFollowed("local", ["git"])).toEqual(
+    new Map([
+      ["status", 2],
+      ["log", 1],
+      ["remote", 2],
+    ]),
+  );
+  expect(await ranking.timesFollowed("local", ["git", "remote"])).toEqual(
+    new Map([
+      ["add", 1],
+      ["-v", 1],
+    ]),
+  );
+  expect(await ranking.timesFollowed("local", ["git", "status"])).toEqual(new Map([["-s", 1]]));
+  expect(await ranking.timesFollowed("local", ["less"])).toEqual(new Map());
+  expect(await ranking.timesFollowed("other", ["git"])).toEqual(new Map([["status", 1]]));
+});
+
+test("a recorded line counts at once for the words that follow", async () => {
+  const history = await historyOf(ran("tar -c"));
+  const ranking = historyRanking(history, { now: () => 0 });
+  expect(await ranking.timesFollowed("local", ["tar"])).toEqual(new Map([["-c", 1]]));
+
+  await history.append(ran("tar -x"));
+
+  expect(await ranking.timesFollowed("local", ["tar"])).toEqual(
+    new Map([
+      ["-c", 1],
+      ["-x", 1],
+    ]),
+  );
+});

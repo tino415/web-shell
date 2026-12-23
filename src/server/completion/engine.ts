@@ -8,15 +8,16 @@ import type { SessionId } from "../../shared/protocol";
 import { completionContext, type CompletionContext } from "../../shared/shell";
 import type { Target } from "../target/target";
 import { argumentCandidates } from "./arguments";
-import { commandCandidates, type CommandRanking } from "./commands";
+import { commandCandidates } from "./commands";
 import type { Completer } from "./completer";
 import { noDescriptions, withDescriptions, type DescriptionSource } from "./descriptions";
 import { fileCandidates } from "./files";
 import { Deadline, type LayerRequest } from "./layer";
+import { rankByUse, type UsageRanking } from "./ranking";
 import { variableCandidates } from "./variables";
 
 export interface CompleterOptions {
-  ranking?: CommandRanking;
+  ranking?: UsageRanking;
   descriptions?: DescriptionSource;
   timeLimitMs?: number;
   programTimeLimitMs?: number;
@@ -108,7 +109,7 @@ class CompletionEngine implements Completer {
       case "command":
         return commandCandidates(request, this.#settings.ranking);
       case "argument":
-        return argumentCandidates(request, this.#settings.programTimeLimitMs);
+        return this.#argumentCandidates(request);
       case "variable":
         return variableCandidates(request);
       case "redirect-target":
@@ -118,6 +119,20 @@ class CompletionEngine implements Completer {
           ? fileCandidates(request, { path: context.assignmentValue.unquoted })
           : Promise.resolve([]);
     }
+  }
+
+  async #argumentCandidates(request: LayerRequest): Promise<Candidate[]> {
+    const timesFollowed = this.#timesFollowed(request);
+    const found = await argumentCandidates(request, this.#settings.programTimeLimitMs);
+    return rankByUse(found, await timesFollowed);
+  }
+
+  #timesFollowed(request: LayerRequest): Promise<ReadonlyMap<string, number>> {
+    const { target, context, deadline } = request;
+    const { ranking } = this.#settings;
+    if (ranking === undefined) return Promise.resolve(new Map());
+    const counted = ranking.timesFollowed(target.summary().id, context.commandWords);
+    return deadline.race(counted, new Map<string, number>());
   }
 }
 
