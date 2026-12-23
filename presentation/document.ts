@@ -31,6 +31,11 @@ const features: Feature[] = [
     shot: "filter-git",
   },
   {
+    title: "Each flag says what it does",
+    text: "Flags and subcommands carry a short description, taken from fish or from the program's own <code>--help</code>. Here <code>ls</code> explains its flags that start with <code>--h</code>. Words you used before on a machine come first.",
+    shot: "flag-descriptions",
+  },
+  {
     title: "Paths, folder by folder",
     text: "Tap a folder and the menu shows what is inside it. A path like <code>src/notes.js</code> takes two taps.",
     shot: "ls-inside-src",
@@ -76,6 +81,16 @@ const features: Feature[] = [
     shot: "history-palette",
   },
   {
+    title: "Saved commands",
+    text: "Save a line from its block's menu or from History. Saved lines head the empty line and the History list, and a tap puts one back on the line. They are kept on the server and shared by every session and machine.",
+    shot: "saved-command",
+  },
+  {
+    title: "Remote machines over ssh",
+    text: "Every host of the server's ssh config is in the menu with its state: not connected, connecting, connected, or why it failed. A session on it gets its commands, files and completions from that machine, and the header names the machine. Nothing is installed there; it needs bash and a key login.",
+    shot: "remote-session",
+  },
+  {
     title: "Type mode on a desktop",
     text: "With a real keyboard the line is a text field. Suggestions appear as you type, Tab completes and Enter runs. The phone has the same mode behind its keyboard button.",
     shot: "desktop-type-mode",
@@ -89,14 +104,12 @@ const features: Feature[] = [
 ];
 
 const notBuiltYet = [
-  "Phone polish: subcommands ranked by how often you use them, and descriptions taken from <code>--help</code>.",
-  "Remote machines over ssh. Only the machine the server runs on is reachable now.",
   "A route to reach it from the phone. That is why it is shown here as a recording.",
 ];
 
 const knownLimits = [
   "A line ending in <code>exec</code> does not save its change of folder.",
-  "Commands you have not run yet are listed by name, so a fresh machine starts with names like <code>aarch64-linux-gnu-addr2line</code>. The ones you run move up.",
+  "A lost connection to a remote machine ends its running blocks. The session keeps its folder and variables, and the next command connects again.",
   "Letters for a full-screen program, such as <code>q</code> to leave <code>less</code>, come from the phone keyboard.",
   "The recording and the pictures come from a phone-sized browser, not from a phone.",
 ];

@@ -33,6 +33,23 @@ export async function playTapScenes(page: Page, director: Director): Promise<voi
   await expect(output(gitStatus)).toContainText("modified:");
   await director.hold("git-status-block");
 
+  await director.scene("Save a line you will want again");
+  await director.tap(gitStatus.getByRole("button", { name: "Block actions" }));
+  await director.hold("save-command-menu");
+  await director.tap(gitStatus.getByRole("menuitem", { name: "Save command" }));
+  await expect(
+    shell.readyLines("Saved").getByRole("button", { name: "git status", exact: true }),
+  ).toBeVisible();
+  await director.hold("saved-command");
+
+  await director.scene("Each flag says what it does");
+  await shell.filterTo("ls");
+  await director.tap(shell.candidate("ls"));
+  await shell.filterTo("--h");
+  await expect(shell.candidate("--human-readable")).toHaveAccessibleDescription(/\w+ \w+/);
+  await director.hold("flag-descriptions");
+  await director.tap(composer(page).getByRole("button", { name: "Clear line" }));
+
   await director.scene("A path, tap by tap: ls, a folder, a file inside");
   await shell.filterTo("ls");
   await director.tap(shell.candidate("ls"));
@@ -120,16 +137,16 @@ export async function playTapScenes(page: Page, director: Director): Promise<voi
   await expect(status(less).getByLabel("exit 0")).toBeVisible();
   await director.hold();
 
-  await director.scene("The empty line offers recent lines");
-  await expect(shell.suggestions().getByRole("region", { name: /^Recent/ })).toBeVisible();
+  await director.scene("The empty line offers saved and recent lines");
+  await expect(shell.readyLines("Recent")).toBeVisible();
   await director.hold("recent-lines");
   await director.scene("History finds older ones");
   await director.tap(composer(page).getByRole("button", { name: "History" }));
   const palette = page.getByRole("dialog", { name: "History" });
   await director.type(palette.getByRole("searchbox", { name: "Search history" }), "git");
-  await expect(palette.getByRole("button", { name: "git status", exact: true })).toBeVisible();
+  await expect(palette.getByRole("region", { name: "Saved" })).toBeVisible();
   await director.hold("history-palette");
-  await director.tap(palette.getByRole("button", { name: "git status", exact: true }));
+  await director.tap(palette.getByRole("button", { name: "git status", exact: true }).first());
   await director.hold();
   await shell.run("git status");
   await director.hold();
@@ -138,7 +155,7 @@ export async function playTapScenes(page: Page, director: Director): Promise<voi
   await director.tap(page.getByRole("button", { name: "Menu" }));
   const menu = page.getByRole("dialog", { name: "Menu" });
   await director.hold("menu");
-  await director.tap(menu.getByRole("button", { name: /^New session on / }).first());
+  await director.tap(menu.getByRole("button", { name: "New session on demo" }));
   await expect(headerDirectory(page, "~")).toBeVisible();
   await director.hold("second-session");
   await director.scene("The first session kept its folder");
@@ -152,6 +169,33 @@ export async function playTapScenes(page: Page, director: Director): Promise<voi
   );
   await expect(headerDirectory(page, "~/notes-app")).toBeVisible();
   await director.hold();
+
+  await director.scene("Another machine over ssh, from the menu");
+  await director.tap(page.getByRole("button", { name: "Menu" }));
+  const remote = menu.getByRole("listitem", { name: "remote" });
+  await director.hold("machines-menu");
+  await director.tap(remote.getByRole("button", { name: "New session on remote" }));
+  await expect(menu).toBeHidden({ timeout: 20_000 });
+  await expect(headerMachine(page)).toHaveText("remote");
+  await director.scene("Its commands, files and completions come from there");
+  await shell.filterTo("cat");
+  await director.tap(shell.candidate("cat"));
+  await shell.addWord("/etc/os-release");
+  const osRelease = await shell.run("cat /etc/os-release");
+  await expect(output(osRelease)).toContainText("PRETTY_NAME");
+  await director.hold("remote-session");
+
+  await director.scene("Back to the first machine");
+  await director.tap(page.getByRole("button", { name: "Menu" }));
+  await director.hold("menu-two-machines");
+  await director.tap(
+    menu
+      .getByRole("listitem")
+      .getByRole("button", { name: /notes-app/ })
+      .first(),
+  );
+  await expect(headerMachine(page)).toHaveText("demo");
+  await director.hold();
 }
 
 export async function playTypeScene(page: Page, director: Director): Promise<void> {
@@ -164,7 +208,7 @@ export async function playTypeScene(page: Page, director: Director): Promise<voi
   await expect(
     composer(page)
       .getByRole("listbox", { name: "Suggestions" })
-      .getByRole("option", { name: /^status( subcommand)?$/ }),
+      .getByRole("option", { name: /^status\b/ }),
   ).toBeVisible();
   await director.hold("desktop-type-mode");
   for (let presses = 0; (await commandLine.inputValue()).trimEnd() !== "git status"; presses++) {
@@ -207,6 +251,10 @@ class Shell {
 
   suggestions(): Locator {
     return composer(this.page).getByRole("region", { name: "Suggestions" });
+  }
+
+  readyLines(title: string): Locator {
+    return this.suggestions().getByRole("region", { name: new RegExp(`^${title}`) });
   }
 
   group(title: string): Locator {
@@ -256,4 +304,8 @@ function escaped(text: string): string {
 
 function headerDirectory(page: Page, shown: string): Locator {
   return page.getByRole("banner").getByText(shown, { exact: true }).first();
+}
+
+function headerMachine(page: Page): Locator {
+  return page.getByRole("banner").getByRole("heading", { level: 1 });
 }

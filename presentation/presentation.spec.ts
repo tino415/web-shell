@@ -64,6 +64,7 @@ test("screenshots on the phone", async ({ browser, baseURL }) => {
   await page.goto("/");
   await expect(connectionStatus(page)).toHaveText("Connected");
   await startAlone(page);
+  await forgetSavedCommands(page);
 
   const director = stillsDirector(page, shots());
   await playTapScenes(page, director);
@@ -123,4 +124,17 @@ async function startAlone(page: Page): Promise<void> {
   }
   await menu.getByRole("button", { name: "Close the menu" }).click();
   await expect(menu).toBeHidden();
+}
+
+async function forgetSavedCommands(page: Page): Promise<void> {
+  await composer(page).getByRole("button", { name: "History" }).click();
+  const palette = page.getByRole("dialog", { name: "History" });
+  const forgetButtons = palette.getByRole("button", { name: / from saved$/ });
+  while ((await forgetButtons.count()) > 0) {
+    const before = await forgetButtons.count();
+    await forgetButtons.first().click();
+    await expect(forgetButtons).toHaveCount(before - 1);
+  }
+  await palette.getByRole("button", { name: "Close history" }).click();
+  await expect(palette).toBeHidden();
 }

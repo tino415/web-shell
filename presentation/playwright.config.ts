@@ -1,10 +1,11 @@
 import { defineConfig } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { desktop, phone } from "./stage";
 
+const testMachineConfig = "/test-ssh/config";
 const port = 7485;
 const origin = `http://localhost:${port}`;
 
@@ -51,6 +52,14 @@ export default defineConfig({
       WEB_SHELL_ORIGIN: origin,
       WEB_SHELL_HOME: process.env.WEB_SHELL_E2E_HOME,
       WEB_SHELL_MACHINE_NAME: "demo",
+      ...remoteMachine(root),
     },
   },
 });
+
+function remoteMachine(root: string): { WEB_SHELL_SSH_CONFIG?: string } {
+  if (!existsSync(testMachineConfig)) return {};
+  const config = join(root, "ssh-config");
+  writeFileSync(config, `Include ${testMachineConfig}\n`);
+  return { WEB_SHELL_SSH_CONFIG: config };
+}
