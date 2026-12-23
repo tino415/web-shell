@@ -1,0 +1,11 @@
+import type { CompletionRequest, CompletionResult } from "../../../shared/completion";
+import type { HistoryEntry } from "../../../shared/protocol";
+
+export interface ComposerProps {
+  line: string;
+  cwd: string;
+  disabled: boolean;
+  complete(request: CompletionRequest): Promise<CompletionResult>;
+  searchHistory(query: string, limit: number): Promise<HistoryEntry[]>;
+  onRun(line: string): void;
+}
