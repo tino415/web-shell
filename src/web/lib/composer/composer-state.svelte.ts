@@ -51,7 +51,7 @@ export type RunOutcome = "ran" | "held" | "refused";
 export const recentLimit = 6;
 export const historyWalkLimit = 200;
 
-type CommitSource = "edit" | "tab" | "history";
+type CommitSource = "edit" | "tab" | "history" | "run";
 
 interface CommitOptions {
   immediate?: boolean;
@@ -338,14 +338,13 @@ export class ComposerState {
       return "held";
     }
     this.#runLine(withoutTrailingGap(this.line));
-    this.#commit(emptyEdit, { immediate: true });
+    this.#commit(emptyEdit, { immediate: true, source: "run" });
     return "ran";
   }
 
   runAtOnce(line: string): RunOutcome {
     if (this.disabled || line.trim() === "") return "refused";
     this.#runLine(line);
-    void this.#loadRecent();
     return "ran";
   }
 
@@ -370,7 +369,7 @@ export class ComposerState {
     if (source !== "history") this.#walk = null;
     if (source === "history") this.menuDismissed = true;
     if (source !== "tab") this.#refresh(immediate);
-    if (emptied) void this.#loadRecent();
+    if (emptied && source !== "run") void this.#loadRecent();
   }
 
   #refresh(immediate: boolean): void {
@@ -417,6 +416,7 @@ export class ComposerState {
 
   #runLine(line: string): void {
     this.#services.onRun(line);
+    this.#recentTicket++;
     this.recent = [line, ...this.recent.filter((each) => each !== line)].slice(0, recentLimit);
   }
 

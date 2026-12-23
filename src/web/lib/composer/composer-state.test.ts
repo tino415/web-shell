@@ -466,6 +466,17 @@ describe("run", () => {
     expect(composer.recent[0]).toBe("uptime");
   });
 
+  test("the line that ran stays on top while the history has not recorded it yet", async () => {
+    const { composer } = composerWith({ line: "uptime" });
+    await settle();
+    composer.run();
+    await settle();
+    expect(composer.recent[0]).toBe("uptime");
+    composer.runAtOnce("hostname");
+    await settle();
+    expect(composer.recent.slice(0, 2)).toEqual(["hostname", "uptime"]);
+  });
+
   test("a recent line runs at once without touching the composer", () => {
     const { composer, onRun } = composerWith({ line: "" });
     expect(composer.runAtOnce("git status")).toBe("ran");
