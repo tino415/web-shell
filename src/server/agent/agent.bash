@@ -54,11 +54,13 @@ agent_write_script() {
   } >"$agent_runtime/$name"
 }
 
+# The state is saved right after the line, as the line may have replaced the EXIT trap, and on the
+# eval's own input line, which a `set -v` the line turned on no longer echoes.
 agent_launcher_trailer() {
   printf '%s\n' \
     '__ws_block_begin "$@"' \
     'builtin set --' \
-    'builtin eval "$__ws_block_line"'
+    'builtin eval "$__ws_block_line"; { __ws_block_status=$?; builtin set +o xtrace +o verbose; } 2>/dev/null; __ws_block_end'
 }
 
 agent_completer_trailer() {
@@ -599,7 +601,10 @@ __ws_block_begin() {
 }
 
 __ws_block_end() {
-  __ws_state_save_changes "$__ws_block_state"
+  if [[ -z ${__ws_block_saved-} ]]; then
+    __ws_block_saved=1
+    __ws_state_save_changes "$__ws_block_state"
+  fi
   builtin exit "$__ws_block_status"
 }
 

@@ -214,6 +214,27 @@ describe("a block", () => {
     expect(readFileSync(stateFile(session, "functions.bash"), "utf8")).toContain("mine ()");
   });
 
+  it("saves the state of a line that sets its own EXIT trap and runs that trap once", async () => {
+    const session = await freshSession(target);
+    const directory = directories.make();
+    const trapped = await runBlock(
+      target,
+      session,
+      `cd ${directory} && export TRAPPED=yes && trap 'echo trap ran' EXIT && false`,
+    );
+    expect(trapped.exit).toEqual({ exitCode: 1, signal: null });
+    expect(trapped.output).toBe("trap ran\r\n");
+    const { output } = await runBlock(target, session, 'pwd; echo "$TRAPPED"');
+    expect(output).toBe(`${directory}\r\nyes\r\n`);
+  });
+
+  it("shows no launcher work in a verbose trace the line turned on", async () => {
+    const session = await freshSession(target);
+    const { output } = await runBlock(target, session, "set -xv; echo traced");
+    expect(output).toContain("echo traced");
+    expect(output).not.toContain("__ws_");
+  });
+
   it("shows no launcher work in a trace the line turned on", async () => {
     const session = await freshSession(target);
     const { output } = await runBlock(target, session, "set -x; echo traced");
