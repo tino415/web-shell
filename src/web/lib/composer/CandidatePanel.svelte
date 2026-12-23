@@ -53,6 +53,9 @@
       onToggle={(kind) => composer.toggleGroup(kind)}
       onMore={(kind) => composer.showAllOf(kind)}
     />
+    {#if composer.cutShort}
+      <p class="cut-short">The machine has more. Type in the filter to find the rest.</p>
+    {/if}
     <PanelNotice
       status={composer.completions.status}
       offered={composer.offer}
@@ -123,6 +126,13 @@
       background-position: 140% 0;
       opacity: 1;
     }
+  }
+
+  .cut-short {
+    margin: 0;
+    padding: var(--space-2) var(--space-3);
+    color: var(--color-muted);
+    font-size: 0.875em;
   }
 
   .scroll {

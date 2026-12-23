@@ -136,6 +136,18 @@ describe("answers", () => {
     truncated: false,
   });
 
+  test("an answer the machine cut short is marked so until a narrower one comes", async () => {
+    const { composer, pending } = controlledComposer();
+    pending[0]!.resolve({ ...resultWith(0, "awk"), truncated: true });
+    await settle();
+    expect(composer.cutShort).toBe(true);
+    composer.typeWord("w");
+    await settle();
+    pending.at(-1)!.resolve(resultWith(0, "wc"));
+    await settle();
+    expect(composer.cutShort).toBe(false);
+  });
+
   test("a stale answer is dropped", async () => {
     const { composer, pending } = controlledComposer();
     composer.putLine("git ");

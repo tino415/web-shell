@@ -93,6 +93,7 @@ export class ComposerState {
       typed: this.offer?.typed ?? "",
     }),
   );
+  readonly cutShort = $derived(this.#offerCutShort());
   readonly menu: readonly Candidate[] = $derived(
     this.tabCycle?.candidates ?? inGroupOrder(this.offer?.candidates ?? []),
   );
@@ -431,6 +432,10 @@ export class ComposerState {
 
   #currentOffer(): Offer | null {
     return offerFor(this.completions.answer, this.#edit);
+  }
+
+  #offerCutShort(): boolean {
+    return this.offer?.exact === true && this.completions.answer?.result.truncated === true;
   }
 
   #alternativesForChip(): Candidate[] | null {
