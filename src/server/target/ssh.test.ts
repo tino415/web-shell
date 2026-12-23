@@ -42,9 +42,18 @@ function onTestMachine(command: string): string {
   });
 }
 
+const remoteDirectoriesMade: string[] = [];
+
 async function remoteDirectory(target: AgentTarget): Promise<string> {
   const made = await target.capture({ argv: ["mktemp", "-d"], timeoutMs: 5_000, maxBytes: 1_000 });
-  return made.stdout.trim();
+  const directory = made.stdout.trim();
+  remoteDirectoriesMade.push(directory);
+  return directory;
+}
+
+function removeRemoteDirectoriesMade(): void {
+  const made = remoteDirectoriesMade.splice(0);
+  if (made.length > 0) onTestMachine(shellCommand(["rm", "-rf", "--", ...made]));
 }
 
 function masterProcessId(sockets: ControlSockets): number {
@@ -134,6 +143,7 @@ describeOnTestMachine("over ssh to the test machine of the compose stack", () =>
   afterAll(async () => {
     await target.disconnect();
     directories.removeAll();
+    removeRemoteDirectoriesMade();
   });
 
   describe("connect", () => {
