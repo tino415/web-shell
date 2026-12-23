@@ -16,6 +16,7 @@ agent_main() {
   trap 'exit 143' TERM
   agent_write_scripts
   agent_serve
+  agent_remove_kept_sessions
 }
 
 agent_take_streams() {
@@ -26,7 +27,13 @@ agent_make_runtime_directory() {
   local base=${XDG_RUNTIME_DIR:-}
   [[ -n $base && -d $base && -w $base ]] || base=${TMPDIR:-/tmp}
   agent_runtime=$(mktemp -d "$base/web-shell.XXXXXXXXXX") || return 1
-  chmod 700 -- "$agent_runtime" && mkdir -- "$agent_runtime/sessions"
+  chmod 700 -- "$agent_runtime"
+}
+
+# Sessions kept for a client live beside the runtime directory, so that an agent killed after a
+# timeout leaves them to the next agent of the same client. Only a clean end of input removes them.
+agent_remove_kept_sessions() {
+  [[ -L $agent_runtime/sessions ]] && rm -rf -- "$(readlink -- "$agent_runtime/sessions")"
 }
 
 agent_clean_up() {
@@ -138,10 +145,11 @@ agent_worker_main() {
   local request=$3
   shift 3
   case $request in
-    hello) printf '%s\0' "$agent_runtime" "$BASH" "$BASH_VERSION" ;;
+    hello) agent_hello "${1:-}" ;;
     echo-fields) printf '%s\0' "$@" ;;
     facts) agent_facts ;;
     open-session) agent_open_session "$1" ;;
+    resume-session) agent_resume_session "$1" ;;
     close-session) agent_close_session "$1" ;;
     session-cwd) agent_in_session "$1" cwd ;;
     list-directory) agent_in_session "$1" list "$2" 5000 ;;
@@ -152,6 +160,32 @@ agent_worker_main() {
       return 2
       ;;
   esac
+}
+
+agent_hello() {
+  local client=$1 sessions=$agent_runtime/sessions
+  if [[ ! -e $sessions ]]; then
+    if [[ -n $client ]]; then
+      agent_link_kept_sessions "$client" || return
+    else
+      mkdir -m 700 -- "$sessions" || return
+    fi
+  fi
+  printf '%s\0' "$agent_runtime" "$BASH" "$BASH_VERSION" "$(cd -P -- "$sessions" && pwd)"
+}
+
+agent_link_kept_sessions() {
+  local pattern='^[0-9a-f]{1,64}$' kept=${agent_runtime%/*}/web-shell-sessions.$1
+  if ! [[ $1 =~ $pattern ]]; then
+    printf 'invalid client id\n' >&2
+    return 1
+  fi
+  mkdir -m 700 -- "$kept" 2>/dev/null
+  if ! [[ -d $kept && ! -L $kept && -O $kept ]]; then
+    printf '%s is not a directory of this user\n' "$kept" >&2
+    return 1
+  fi
+  chmod 700 -- "$kept" && ln -s -- "$kept" "$agent_runtime/sessions"
 }
 
 agent_facts() {
@@ -321,6 +355,15 @@ agent_open_session() {
   : >"$agent_session/aliases.bash"
   printf 'builtin cd -- %q\n' "$home" >"$agent_session/cwd.bash"
   printf '%s' "$home"
+}
+
+agent_resume_session() {
+  agent_select_session "$1" || return
+  if [[ -f $agent_session/exports.bash ]]; then
+    printf kept
+  else
+    agent_open_session "$1" >/dev/null && printf reset
+  fi
 }
 
 agent_close_session() {

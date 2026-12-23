@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import type { Readable, Writable } from "node:stream";
 import {
   AgentProtocolError,
@@ -22,6 +23,7 @@ export interface AgentHello {
   runtimeDirectory: string;
   bashPath: string;
   bashVersion: string;
+  sessionsDirectory: string;
 }
 
 export interface AgentClientOptions {
@@ -45,6 +47,7 @@ export class AgentClient {
   #live: LiveAgent | null = null;
   #queue: Promise<unknown> = Promise.resolve();
   #generation = 0;
+  readonly #clientId = randomBytes(16).toString("hex");
 
   constructor(startAgent: StartAgent, options: AgentClientOptions = {}) {
     this.#startAgent = startAgent;
@@ -97,7 +100,7 @@ export class AgentClient {
     this.#generation += 1;
     try {
       const hello = parseHello(
-        await this.#exchange(connection, "hello", [], this.#defaultTimeoutMs),
+        await this.#exchange(connection, "hello", [this.#clientId], this.#defaultTimeoutMs),
       );
       this.#live = { connection, hello };
       return this.#live;
@@ -136,8 +139,9 @@ export class AgentClient {
 }
 
 function parseHello(payload: Buffer): AgentHello {
-  const [runtimeDirectory = "", bashPath = "", bashVersion = ""] = splitFields(payload);
-  return { runtimeDirectory, bashPath, bashVersion };
+  const [runtimeDirectory = "", bashPath = "", bashVersion = "", sessionsDirectory = ""] =
+    splitFields(payload);
+  return { runtimeDirectory, bashPath, bashVersion, sessionsDirectory };
 }
 
 interface WaitingRequest {

@@ -227,7 +227,7 @@ export class AgentTarget implements Target {
         hello.bashPath,
         ...agentShellArguments,
         `${hello.runtimeDirectory}/launcher.bash`,
-        `${hello.runtimeDirectory}/sessions/${sessionKey(sessionId)}`,
+        `${hello.sessionsDirectory}/${sessionKey(sessionId)}`,
         line,
       ],
       size,
@@ -239,15 +239,23 @@ export class AgentTarget implements Target {
     const openedIn = this.#sessionGenerations.get(sessionId);
     if (openedIn === undefined) return key;
     await this.#client.start();
-    if (openedIn !== this.#client.generation) await this.#reopenAfterAgentRestart(sessionId);
+    if (openedIn !== this.#client.generation) await this.#resumeAfterAgentRestart(sessionId);
     return key;
   }
 
-  async #reopenAfterAgentRestart(sessionId: SessionId): Promise<void> {
-    console.warn(
-      `web-shell: the agent on ${this.#identity.label} restarted; session state was reset`,
+  async #resumeAfterAgentRestart(sessionId: SessionId): Promise<void> {
+    const generation = this.#client.generation;
+    const outcome = await this.#client.request(
+      "resume-session",
+      [sessionKey(sessionId)],
+      openSessionTimeoutMs,
     );
-    await this.openSession(sessionId);
+    this.#sessionGenerations.set(sessionId, generation);
+    if (outcome.toString("utf8") !== "kept") {
+      console.warn(
+        `web-shell: the agent on ${this.#identity.label} restarted; session state was reset`,
+      );
+    }
   }
 }
 

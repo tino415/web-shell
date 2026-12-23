@@ -1,13 +1,16 @@
+import { existsSync, realpathSync, statSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { AgentTimeoutError } from "../agent/agentClient";
 import type { AgentTarget } from "./agentTarget";
 import { createLocalTarget } from "./local";
-import { freshSession, isRunning, runBlock, waitUntil } from "./testing";
+import { TemporaryDirectories, freshSession, isRunning, runBlock, waitUntil } from "./testing";
 
 const targets: AgentTarget[] = [];
+const directories = new TemporaryDirectories();
 
 afterEach(async () => {
   await Promise.all(targets.splice(0).map((target) => target.disconnect()));
+  directories.removeAll();
 });
 
 async function connectedTarget(): Promise<AgentTarget> {
@@ -51,5 +54,28 @@ describe("a block after the agent restarted", () => {
       output: "ran\r\n",
       exit: { exitCode: 0, signal: null },
     });
+  });
+});
+
+describe("a session after the agent restarted", () => {
+  it("keeps its directory and exports", async () => {
+    const target = await connectedTarget();
+    const session = await freshSession(target);
+    const directory = directories.make();
+    await runBlock(target, session, `cd ${directory} && export KEPT=yes`);
+    await restartAfterTimeout(target);
+    expect((await runBlock(target, session, 'pwd; echo "$KEPT"')).output).toBe(
+      `${directory}\r\nyes\r\n`,
+    );
+    expect(await target.sessionCwd(session)).toBe(directory);
+  });
+
+  it("is gone after a clean disconnect", async () => {
+    const target = await connectedTarget();
+    await freshSession(target);
+    const sessions = realpathSync(`${target.agent.hello?.runtimeDirectory}/sessions`);
+    expect(statSync(sessions).mode & 0o777).toBe(0o700);
+    await target.disconnect();
+    expect(existsSync(sessions)).toBe(false);
   });
 });
