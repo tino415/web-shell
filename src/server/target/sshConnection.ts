@@ -1,0 +1,187 @@
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import type { BlockSignal, TerminalSize } from "../../shared/protocol";
+import type { AgentProcess } from "../agent/agentClient";
+import { readAgentScript } from "../agent/agentScript";
+import { agentProcessFrom } from "../agent/childProcessAgent";
+import type { ControlSockets } from "./controlSockets";
+import { shellCommand } from "./shellQuote";
+import { agentBootstrapCommand } from "./sshBootstrap";
+import { describeSshFailure, type SshFailureContext } from "./sshFailure";
+import type { BlockExit, BlockProcess } from "./target";
+import { TerminalBlock, openTerminal, type EndedBlock } from "./terminalBlock";
+
+export interface SshConnectionOptions {
+  alias: string;
+  configFile?: string;
+  controlSockets: ControlSockets;
+  env?: NodeJS.ProcessEnv;
+}
+
+export class SshFailure extends Error {}
+
+const sshFailedExitCode = 255;
+const controlPersistSeconds = 60;
+const masterExitWaitMs = 3_000;
+
+const sharedOptions = [
+  "BatchMode=yes",
+  "ConnectTimeout=10",
+  "ServerAliveInterval=15",
+  "ServerAliveCountMax=3",
+];
+
+export class SshConnection {
+  readonly #alias: string;
+  readonly #configFile: string | undefined;
+  readonly #controlSockets: ControlSockets;
+  readonly #env: NodeJS.ProcessEnv;
+  #masterStarting: Promise<void> | null = null;
+
+  constructor(options: SshConnectionOptions) {
+    this.#alias = options.alias;
+    this.#configFile = options.configFile;
+    this.#controlSockets = options.controlSockets;
+    this.#env = options.env ?? process.env;
+  }
+
+  async startAgent(): Promise<AgentProcess> {
+    await this.#ensureMaster();
+    const script = readAgentScript();
+    const child = spawn("ssh", this.#arguments(["-T"], agentBootstrapCommand(script)), {
+      stdio: "pipe",
+      detached: true,
+      env: this.#env,
+    });
+    child.stdin.on("error", () => undefined);
+    child.stdin.write(script);
+    return this.#agentProcess(child);
+  }
+
+  spawnBlock(
+    argv: string[],
+    size: TerminalSize,
+    signalThroughAgent: (signal: BlockSignal) => Promise<void>,
+  ): BlockProcess {
+    const terminal = openTerminal(
+      ["ssh", ...this.#arguments(["-tt", "-q"], `exec ${shellCommand(argv)}`)],
+      size,
+      this.#env,
+    );
+    const signalsSent: BlockSignal[] = [];
+    return new TerminalBlock(terminal, {
+      deliverSignal: (signal) => {
+        signalsSent.push(signal);
+        signalThroughAgent(signal).catch(() => terminal.kill("SIGTERM"));
+      },
+      settleExit: (exit) => this.#settleBlockExit(exit, signalsSent),
+    });
+  }
+
+  async close(): Promise<void> {
+    if (!(await this.isMasterRunning())) return;
+    await runSsh(this.#arguments(["-O", "exit"]), this.#env);
+    const deadline = Date.now() + masterExitWaitMs;
+    while ((await this.isMasterRunning()) && Date.now() < deadline) await delay(50);
+  }
+
+  async isMasterRunning(): Promise<boolean> {
+    return (await runSsh(this.#arguments(["-O", "check"]), this.#env)).exitCode === 0;
+  }
+
+  #ensureMaster(): Promise<void> {
+    this.#masterStarting ??= this.#startMasterUnlessRunning().finally(
+      () => (this.#masterStarting = null),
+    );
+    return this.#masterStarting;
+  }
+
+  async #startMasterUnlessRunning(): Promise<void> {
+    if (await this.isMasterRunning()) return;
+    const master = await runSsh(
+      this.#arguments([
+        "-o",
+        "ControlMaster=auto",
+        "-o",
+        `ControlPersist=${controlPersistSeconds}`,
+        "-N",
+        "-f",
+      ]),
+      this.#env,
+    );
+    if (master.exitCode !== 0) {
+      throw new SshFailure(
+        describeSshFailure(this.#failureContext(), master.stderr) ??
+          `The connection to ${this.#alias} failed.`,
+      );
+    }
+  }
+
+  #agentProcess(child: ChildProcessWithoutNullStreams): AgentProcess {
+    const agent = agentProcessFrom(child);
+    let stderr = "";
+    child.stderr.on("data", (chunk: Buffer) => {
+      stderr = (stderr + chunk.toString("utf8")).slice(-4_000);
+    });
+    const stderrRead = new Promise<void>((resolve) => child.stderr.once("close", resolve));
+    return {
+      ...agent,
+      diagnostics: null,
+      exited: Promise.all([agent.exited, stderrRead]).then(() => undefined),
+      describeExit: () =>
+        describeSshFailure(this.#failureContext(), stderr) ??
+        `The connection to ${this.#alias} was lost.`,
+    };
+  }
+
+  async #settleBlockExit(exit: BlockExit, signalsSent: BlockSignal[]): Promise<EndedBlock> {
+    if (exit.exitCode !== sshFailedExitCode) return { exit };
+    const lastSignal = signalsSent.at(-1);
+    if (lastSignal) return { exit: { exitCode: null, signal: `SIG${lastSignal}` } };
+    if (await this.isMasterRunning()) return { exit };
+    return { exit, lastWords: `\r\nweb-shell: the connection to ${this.#alias} was lost\r\n` };
+  }
+
+  // ssh keeps the first value it is given for an option, so the caller's options come first.
+  #arguments(options: string[], remoteCommand?: string): string[] {
+    const controlPath = this.#controlSockets.pathFor(this.#alias, this.#configFile);
+    return [
+      ...(this.#configFile === undefined ? [] : ["-F", this.#configFile]),
+      ...options,
+      "-o",
+      `ControlPath=${controlPath}`,
+      "-o",
+      "ControlMaster=no",
+      ...sharedOptions.flatMap((option) => ["-o", option]),
+      "--",
+      this.#alias,
+      ...(remoteCommand === undefined ? [] : [remoteCommand]),
+    ];
+  }
+
+  #failureContext(): SshFailureContext {
+    const configArguments = this.#configFile === undefined ? [] : ["-F", this.#configFile];
+    return {
+      alias: this.#alias,
+      firstConnectCommand: shellCommand(["ssh", ...configArguments, this.#alias]),
+    };
+  }
+}
+
+interface SshRun {
+  exitCode: number | null;
+  stderr: string;
+}
+
+function runSsh(args: string[], env: NodeJS.ProcessEnv): Promise<SshRun> {
+  return new Promise((resolve) => {
+    const ssh = spawn("ssh", args, { stdio: ["ignore", "ignore", "pipe"], env });
+    let stderr = "";
+    ssh.stderr.on("data", (chunk: Buffer) => (stderr = (stderr + chunk.toString()).slice(-4_000)));
+    ssh.once("error", (error) => resolve({ exitCode: null, stderr: error.message }));
+    ssh.once("close", (exitCode) => resolve({ exitCode, stderr }));
+  });
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
