@@ -48,6 +48,7 @@ export interface SessionManagerOptions {
   outputCapacity?: number;
   flushIntervalMs?: number;
   maxExitedBlocks?: number;
+  closeGraceMs?: number;
 }
 
 interface Session {
@@ -57,6 +58,7 @@ interface Session {
 }
 
 const oneMebibyte = 1024 * 1024;
+const closingSignals: readonly BlockSignal[] = ["HUP", "TERM", "KILL"];
 
 export class SessionManager {
   private readonly targets: Map<string, Target>;
@@ -70,6 +72,7 @@ export class SessionManager {
   private readonly outputCapacity: number;
   private readonly flushIntervalMs: number;
   private readonly maxExitedBlocks: number;
+  private readonly closeGraceMs: number;
 
   constructor(options: SessionManagerOptions) {
     this.targets = new Map(options.targets.map((target) => [target.summary().id, target]));
@@ -79,6 +82,7 @@ export class SessionManager {
     this.outputCapacity = options.outputCapacity ?? oneMebibyte;
     this.flushIntervalMs = options.flushIntervalMs ?? 16;
     this.maxExitedBlocks = options.maxExitedBlocks ?? 200;
+    this.closeGraceMs = options.closeGraceMs ?? 2000;
   }
 
   onEvent(listener: (event: SessionEvent) => void): () => void {
@@ -127,11 +131,11 @@ export class SessionManager {
   async closeSession(sessionId: SessionId): Promise<void> {
     const session = this.sessionById(sessionId);
     this.sessions.delete(sessionId);
-    for (const block of session.blocks.values()) {
-      block.signal("HUP");
-      this.blockSessions.delete(block.id);
-    }
     this.emit({ audience: "everyone", message: { type: "sessionClosed", sessionId } });
+    for (const block of session.blocks.values()) {
+      if (!block.isRunning) this.blockSessions.delete(block.id);
+    }
+    this.endRunningBlocks([...session.blocks.values()], closingSignals);
     await session.target.closeSession(sessionId);
   }
 
@@ -238,11 +242,22 @@ export class SessionManager {
         message: { type: "blockExited", block: summary },
       });
       this.forgetOldestExitedBlocks(session);
+    } else {
+      this.blockSessions.delete(block.id);
     }
     await Promise.all([
       this.recordHistory(session, summary, exit),
       sessionIsOpen ? this.refreshDirectory(session) : undefined,
     ]);
+  }
+
+  private endRunningBlocks(blocks: Block[], signals: readonly BlockSignal[]): void {
+    const running = blocks.filter((block) => block.isRunning);
+    const [signal, ...later] = signals;
+    if (running.length === 0 || signal === undefined) return;
+    for (const block of running) block.signal(signal);
+    if (later.length === 0) return;
+    setTimeout(() => this.endRunningBlocks(running, later), this.closeGraceMs).unref();
   }
 
   private async recordHistory(session: Session, block: BlockSummary, exit: BlockExit) {

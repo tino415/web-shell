@@ -98,6 +98,41 @@ describe("sessions", () => {
     expect(manager.sessionSummaries()).toEqual([]);
   });
 
+  test("closing a session terminates, then kills a block that ignores the hang up", async () => {
+    const manager = createManager({ closeGraceMs: 1000 });
+    const session = await manager.createSession("local");
+    const block = manager.run(session.id, "trap '' HUP; sleep 100", size);
+    const process = target.lastBlock();
+
+    await manager.closeSession(session.id);
+    expect(manager.sessionSummaries()).toEqual([]);
+    expect(process.signals).toEqual(["HUP"]);
+    await vi.advanceTimersByTimeAsync(999);
+    expect(process.signals).toEqual(["HUP"]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(process.signals).toEqual(["HUP", "TERM"]);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(process.signals).toEqual(["HUP", "TERM", "KILL"]);
+
+    manager.signal(block.id, "INT");
+    process.exit({ exitCode: null, signal: "SIGKILL" });
+    expect(() => manager.signal(block.id, "INT")).toThrow("no such block");
+    expect(messagesOfType("blockExited")).toEqual([]);
+  });
+
+  test("a block that ends on the hang up gets no further signal", async () => {
+    const manager = createManager({ closeGraceMs: 1000 });
+    const session = await manager.createSession("local");
+    manager.run(session.id, "sleep 100", size);
+    const process = target.lastBlock();
+
+    await manager.closeSession(session.id);
+    process.exit({ exitCode: null, signal: "SIGHUP" });
+    await vi.advanceTimersByTimeAsync(5000);
+
+    expect(process.signals).toEqual(["HUP"]);
+  });
+
   test("the history of a session holds the lines run on its target", async () => {
     const manager = createManager({ targets: [target, new FakeTarget("other")] });
     const session = await manager.createSession("local");
