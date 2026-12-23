@@ -33,3 +33,51 @@ test("a chunk larger than the capacity keeps its tail", () => {
   expect(buffer.retained()).toEqual([{ offset: 6, data: "6789" }]);
   expect(buffer.length).toBe(10);
 });
+
+test("a cut inside an escape sequence moves past its end", () => {
+  const buffer = new OutputBuffer(6);
+  buffer.append("ab\x1b[31mcdef");
+
+  expect(buffer.retained()).toEqual([{ offset: 7, data: "cdef" }]);
+});
+
+test("a cut never splits a character outside the basic plane", () => {
+  const buffer = new OutputBuffer(3);
+  buffer.append("ab\u{1F600}cd");
+
+  expect(buffer.retained()).toEqual([{ offset: 4, data: "cd" }]);
+});
+
+test("a sequence split across chunks is dropped whole", () => {
+  const buffer = new OutputBuffer(5);
+  buffer.append("x\x1b[?10");
+  buffer.append("49hyyyy");
+
+  expect(buffer.retained()).toEqual([
+    { offset: 1, data: "\x1b[?1049h" },
+    { offset: 9, data: "yyyy" },
+  ]);
+});
+
+test("after a cut, the replay first restores the modes in force at the cut", () => {
+  const buffer = new OutputBuffer(8);
+  buffer.append("\x1b[?1049h\x1b[?2004h\x1b[?25l");
+  buffer.append("screen!!");
+
+  expect(buffer.retained()).toEqual([
+    { offset: 22 - 19, data: "\x1b[?1049;2004h\x1b[?25l" },
+    { offset: 22, data: "screen!!" },
+  ]);
+});
+
+test("modes switched after the cut are left to the retained output", () => {
+  const buffer = new OutputBuffer(10);
+  buffer.append("\x1b[?1h12345");
+  buffer.append("\x1b[?1l");
+
+  expect(buffer.retained()).toEqual([
+    { offset: 0, data: "\x1b[?1h" },
+    { offset: 5, data: "12345" },
+    { offset: 10, data: "\x1b[?1l" },
+  ]);
+});
