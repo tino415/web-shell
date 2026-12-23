@@ -2,6 +2,7 @@ import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { emptyCompletion } from "../../../shared/completion";
+import { maxLineLength } from "../../../shared/line-limit";
 import { websocketPath, type SessionSummary } from "../../../shared/protocol";
 import { TestClient, startTestServer, testOrigin, type TestServer } from "../test-support";
 import { loggedOutCloseCode } from "./socket-hub";
@@ -387,6 +388,25 @@ describe("saved commands", () => {
     expect((await next.waitFor("savedCommands")).commands.map((each) => each.line)).toEqual([
       "make test",
     ]);
+  });
+
+  test("a line as long as a run line is saved", async () => {
+    const client = await connect();
+    const line = "x".repeat(maxLineLength);
+    client.send({ type: "saveCommand", requestId: "save", line });
+
+    await client.waitFor("ok", (message) => message.requestId === "save");
+  });
+
+  test("a line over the limit is refused with its reason", async () => {
+    const client = await connect();
+    client.send({ type: "saveCommand", requestId: "save", line: "x".repeat(maxLineLength + 1) });
+
+    expect(await client.waitFor("failed")).toEqual({
+      type: "failed",
+      requestId: "save",
+      message: "The line is longer than 65536 characters.",
+    });
   });
 
   test("an empty line is refused with its reason", async () => {

@@ -102,7 +102,13 @@ export class SocketHub {
     socket.on("message", (data, isBinary) => {
       if (isBinary) return;
       const message = parseClientMessage(data.toString());
-      if (message) void this.handle(client, message);
+      if (message?.type === "refused") {
+        this.send(client, {
+          type: "failed",
+          requestId: message.requestId,
+          message: message.reason,
+        });
+      } else if (message) void this.handle(client, message);
     });
     const { sessions, savedCommands, user } = this.options;
     this.send(client, {

@@ -1,6 +1,13 @@
+import { maxLineLength } from "../../../shared/line-limit";
 import type { BlockSignal, ClientMessage, TerminalSize } from "../../../shared/protocol";
 
-export function parseClientMessage(text: string): ClientMessage | undefined {
+export interface RefusedRequest {
+  type: "refused";
+  requestId: string;
+  reason: string;
+}
+
+export function parseClientMessage(text: string): ClientMessage | RefusedRequest | undefined {
   let value: unknown;
   try {
     value = JSON.parse(text);
@@ -13,8 +20,16 @@ export function parseClientMessage(text: string): ClientMessage | undefined {
   try {
     return parsers[value.type as ClientMessage["type"]](value);
   } catch (error) {
-    if (error instanceof InvalidField) return undefined;
+    if (error instanceof InvalidField) return refusal(value, error.reason);
     throw error;
+  }
+}
+
+function refusal(fields: Fields, reason: string): RefusedRequest | undefined {
+  try {
+    return { type: "refused", requestId: identifier(fields, "requestId"), reason };
+  } catch {
+    return undefined;
   }
 }
 
@@ -43,7 +58,7 @@ const parsers: { [K in ClientMessage["type"]]: ParserOf<K> } = {
     type: "run",
     requestId: identifier(m, "requestId"),
     sessionId: identifier(m, "sessionId"),
-    line: text(m, "line", maxLineLength),
+    line: line(m),
     size: terminalSize(m.size),
   }),
   input: (m) => ({
@@ -63,13 +78,13 @@ const parsers: { [K in ClientMessage["type"]]: ParserOf<K> } = {
     blockId: identifier(m, "blockId"),
   }),
   complete: (m) => {
-    const line = text(m, "line", maxLineLength);
+    const completed = line(m);
     return {
       type: "complete",
       requestId: identifier(m, "requestId"),
       sessionId: identifier(m, "sessionId"),
-      line,
-      cursor: integer(m.cursor, 0, line.length),
+      line: completed,
+      cursor: integer(m.cursor, 0, completed.length),
     };
   },
   history: (m) => ({
@@ -87,24 +102,37 @@ const parsers: { [K in ClientMessage["type"]]: ParserOf<K> } = {
   saveCommand: (m) => ({
     type: "saveCommand",
     requestId: identifier(m, "requestId"),
-    line: text(m, "line", maxSavedLineLength),
+    line: line(m),
   }),
   forgetCommand: (m) => ({
     type: "forgetCommand",
     requestId: identifier(m, "requestId"),
-    line: text(m, "line", maxSavedLineLength),
+    line: line(m),
   }),
 };
 
 const maxIdentifierLength = 128;
-const maxLineLength = 64 * 1024;
 const maxInputLength = 256 * 1024;
-const maxSavedLineLength = 4096;
 const maxHistoryLimit = 1000;
 const maxTerminalDimension = 1000;
 const blockSignals: readonly BlockSignal[] = ["INT", "TERM", "KILL", "HUP", "QUIT"];
 
-class InvalidField extends Error {}
+class InvalidField extends Error {
+  readonly reason: string;
+
+  constructor(reason = "The request is malformed.") {
+    super(reason);
+    this.reason = reason;
+  }
+}
+
+function line(fields: Fields): string {
+  const value = fields.line;
+  if (typeof value === "string" && value.length > maxLineLength) {
+    throw new InvalidField(`The line is longer than ${maxLineLength} characters.`);
+  }
+  return text(fields, "line", maxLineLength);
+}
 
 function identifier(fields: Fields, name: string): string {
   const value = text(fields, name, maxIdentifierLength);

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { ClientMessage } from "../../../shared/protocol";
+import { maxLineLength } from "../../../shared/line-limit";
 import { parseClientMessage } from "./client-message";
 
 const size = { cols: 80, rows: 24 };
@@ -25,6 +26,19 @@ describe("valid messages", () => {
     expect(parseClientMessage(JSON.stringify(message))).toEqual(message);
   });
 
+  test.each(["run", "saveCommand", "forgetCommand"] as const)(
+    "%s takes a line as long as the shared limit",
+    (type) => {
+      const line = "x".repeat(maxLineLength);
+      expect(
+        parseClientMessage(JSON.stringify({ type, requestId: "r", sessionId: "s", line, size })),
+      ).toMatchObject({
+        type,
+        line,
+      });
+    },
+  );
+
   test("unknown fields are dropped", () => {
     const parsed = parseClientMessage(
       JSON.stringify({ type: "input", blockId: "b", data: "x", extra: { deep: true } }),
@@ -45,10 +59,6 @@ describe("invalid messages", () => {
     ["a missing request id", JSON.stringify({ type: "createSession", targetId: "local" })],
     ["an empty id", JSON.stringify({ type: "createSession", requestId: "", targetId: "local" })],
     [
-      "a number for the line",
-      JSON.stringify({ type: "run", requestId: "r", sessionId: "s", line: 1, size }),
-    ],
-    [
       "a terminal of zero columns",
       JSON.stringify({ type: "resize", blockId: "b", size: { cols: 0, rows: 24 } }),
     ],
@@ -57,9 +67,29 @@ describe("invalid messages", () => {
       JSON.stringify({ type: "resize", blockId: "b", size: { cols: 80.5, rows: 24 } }),
     ],
     ["an unknown signal", JSON.stringify({ type: "signal", blockId: "b", signal: "STOP" })],
+  ])("%s is dropped", (_name, text) => {
+    expect(parseClientMessage(text)).toBeUndefined();
+  });
+});
+
+describe("refused requests", () => {
+  test.each(["run", "saveCommand", "forgetCommand", "complete"] as const)(
+    "%s with a line over the shared limit answers why",
+    (type) => {
+      const line = "x".repeat(maxLineLength + 1);
+      const text = JSON.stringify({ type, requestId: "r", sessionId: "s", line, cursor: 0, size });
+      expect(parseClientMessage(text)).toEqual({
+        type: "refused",
+        requestId: "r",
+        reason: "The line is longer than 65536 characters.",
+      });
+    },
+  );
+
+  test.each([
     [
-      "a saved line longer than 4096 characters",
-      JSON.stringify({ type: "saveCommand", requestId: "r", line: "x".repeat(4097) }),
+      "a number for the line",
+      JSON.stringify({ type: "run", requestId: "r", sessionId: "s", line: 1, size }),
     ],
     ["a saved command without a line", JSON.stringify({ type: "forgetCommand", requestId: "r" })],
     [
@@ -74,7 +104,11 @@ describe("invalid messages", () => {
       "an id longer than 128 characters",
       JSON.stringify({ type: "closeSession", requestId: "r", sessionId: "s".repeat(129) }),
     ],
-  ])("%s is dropped", (_name, text) => {
-    expect(parseClientMessage(text)).toBeUndefined();
+  ])("%s answers that the request is malformed", (_name, text) => {
+    expect(parseClientMessage(text)).toEqual({
+      type: "refused",
+      requestId: "r",
+      reason: "The request is malformed.",
+    });
   });
 });
