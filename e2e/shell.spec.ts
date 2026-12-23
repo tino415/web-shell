@@ -149,3 +149,24 @@ test("a block's actions copy, put back and remove", async ({ shell }) => {
   await hello.getByRole("menuitem", { name: "Remove" }).click();
   await expect(shell.getByRole("article", { name: "echo copied" })).toHaveCount(1);
 });
+
+test("the list follows new blocks after a pager has waited", async ({ shell }) => {
+  await runLine(
+    shell,
+    'cd "$(mktemp -d)" && git init -q -b main && for i in $(seq 1 40); do git -c user.name=walk -c user.email=walk@localhost commit -q --allow-empty -m "commit $i"; done',
+  );
+  await runLine(shell, "seq 1 30");
+  const log = await runLine(shell, "git log");
+  const pagerKeys = log.getByRole("toolbar", { name: "Pager keys" });
+  await pagerKeys.getByRole("button", { name: "q" }).click();
+  await expect(status(log).getByLabel("exit 0")).toBeVisible();
+
+  const next = await runLine(shell, "seq 1 20");
+  await expect(output(next).getByText("20", { exact: true })).toBeInViewport();
+  await expect(shell.getByRole("button", { name: "Jump to the latest" })).toBeHidden();
+
+  await output(next).hover();
+  await shell.mouse.wheel(0, -600);
+  await shell.getByRole("button", { name: "Jump to the latest" }).click();
+  await expect(output(next).getByText("20", { exact: true })).toBeInViewport();
+});
