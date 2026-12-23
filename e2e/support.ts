@@ -1,6 +1,6 @@
 import { expect, test as base, type Locator, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 export function issueEnrollCode(): string {
@@ -96,8 +96,51 @@ export async function screenshot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: join(directory, `${test.info().project.name}-${name}.png`) });
 }
 
-export const test = base.extend<{ shell: Page }>({
-  shell: async ({ page }, use) => {
+export interface CompletionTiming {
+  line: string;
+  cursor: number;
+  ms: number;
+  candidates: number;
+}
+
+export function recordCompletionTimes(page: Page): CompletionTiming[] {
+  const times: CompletionTiming[] = [];
+  const asked = new Map<string, { line: string; cursor: number; at: number }>();
+  page.on("websocket", (socket) => {
+    socket.on("framesent", ({ payload }) => {
+      const message = JSON.parse(String(payload));
+      if (message.type !== "complete") return;
+      asked.set(message.requestId, { line: message.line, cursor: message.cursor, at: Date.now() });
+    });
+    socket.on("framereceived", ({ payload }) => {
+      const message = JSON.parse(String(payload));
+      const request = message.type === "completion" ? asked.get(message.requestId) : undefined;
+      if (request === undefined) return;
+      const { line, cursor, at } = request;
+      times.push({
+        line,
+        cursor,
+        ms: Date.now() - at,
+        candidates: message.result.candidates.length,
+      });
+    });
+  });
+  return times;
+}
+
+export const test = base.extend<{ shell: Page; completionTimes: CompletionTiming[] }>({
+  completionTimes: async ({ page }, use) => {
+    const times = recordCompletionTimes(page);
+    await use(times);
+    const directory = process.env.WEB_SHELL_SCREENSHOTS;
+    if (!directory || times.length === 0) return;
+    mkdirSync(directory, { recursive: true });
+    const { project, title } = test.info();
+    const name = `${project.name}-${title.replace(/\W+/g, "-")}-completions.json`;
+    writeFileSync(join(directory, name), JSON.stringify(times, null, 1));
+  },
+  shell: async ({ page, completionTimes }, use) => {
+    void completionTimes;
     await addVirtualAuthenticator(page);
     await enroll(page);
     await startFreshSession(page);
