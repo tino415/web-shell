@@ -1,5 +1,6 @@
 import {
   block,
+  composer,
   connectionStatus,
   expect,
   output,
@@ -185,4 +186,54 @@ test("Page Up from a block's button stops the list following new output", async 
 
   await ticking.getByRole("button", { name: "Interrupt" }).click();
   await expect(status(ticking)).not.toContainText("Running");
+});
+
+test("the list stays at the latest output through scrolls the layout makes", async ({
+  shell,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "the tap composer's heights are the phone's");
+  await runLine(shell, "seq 1 60");
+  await runLine(shell, "seq 101 160");
+  const last = await runLine(shell, "echo last");
+  await expect(status(last).getByLabel("exit 0")).toBeVisible();
+  const followsTheLatest = async () => {
+    await expect(output(last).getByText("last", { exact: true })).toBeInViewport();
+    await expect(shell.getByRole("button", { name: "Jump to the latest" })).toBeHidden();
+  };
+  await followsTheLatest();
+
+  await composer(shell).getByRole("button", { name: "Keyboard", pressed: true }).click();
+  const suggestions = composer(shell).getByRole("region", { name: "Suggestions" });
+  const filter = suggestions.getByRole("textbox", { name: "Filter or type a word" });
+  await expect(filter).toBeVisible();
+  await followsTheLatest();
+
+  await last.getByRole("button", { name: "Block actions" }).click();
+  await expect(shell.getByRole("menu")).toBeVisible();
+  await followsTheLatest();
+  await shell.keyboard.press("Escape");
+  await expect(shell.getByRole("menu")).toBeHidden();
+  await followsTheLatest();
+
+  await filter.fill("ls");
+  await followsTheLatest();
+  await suggestions.getByRole("listitem").getByRole("button", { name: "ls", exact: true }).click();
+  const chips = composer(shell).getByRole("group", { name: "Command line" });
+  await expect(chips.getByRole("button", { name: /^ls, / })).toBeVisible();
+  await followsTheLatest();
+  await filter.fill("--h");
+  await followsTheLatest();
+  await composer(shell).getByRole("button", { name: "Clear line" }).click();
+  await expect(suggestions.getByRole("heading", { name: /^Commands/ })).toBeVisible();
+  await followsTheLatest();
+
+  await shell.getByRole("region", { name: "Blocks" }).evaluate(async (blocks) => {
+    blocks.closest(".list")!.scrollTop -= 40;
+    await new Promise((frame) => requestAnimationFrame(() => requestAnimationFrame(frame)));
+  });
+  await expect(shell.getByRole("button", { name: "Jump to the latest" })).toBeHidden();
+  const after = await runLine(shell, "echo after");
+  await expect(output(after).getByText("after", { exact: true })).toBeInViewport();
+  await expect(shell.getByRole("button", { name: "Jump to the latest" })).toBeHidden();
 });

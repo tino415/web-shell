@@ -25,12 +25,14 @@
   let content: HTMLDivElement;
   let measureCell: HTMLSpanElement;
   let stuckToBottom = $state(true);
-  let followedTop = 0;
+  let lastScrollByUserAt = -Infinity;
   let now = $state(Date.now());
 
   const blocks = $derived(shell.blocks.blocks);
   const anyRunning = $derived(blocks.some((block) => block.isRunning));
   const home = $derived(shell.target?.facts?.home);
+  const userScrollGraceMs = 800;
+  const scrollKeys = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"]);
 
   $effect(() => {
     if (!anyRunning) return;
@@ -45,6 +47,20 @@
     });
     observer.observe(content);
     return () => observer.disconnect();
+  });
+
+  $effect(() => {
+    const passive = { passive: true };
+    scroller.addEventListener("wheel", scrollByUser, passive);
+    scroller.addEventListener("touchmove", scrollByUser, passive);
+    scroller.addEventListener("pointerdown", scrollByScrollbar);
+    scroller.addEventListener("keydown", scrollByKey);
+    return () => {
+      scroller.removeEventListener("wheel", scrollByUser);
+      scroller.removeEventListener("touchmove", scrollByUser);
+      scroller.removeEventListener("pointerdown", scrollByScrollbar);
+      scroller.removeEventListener("keydown", scrollByKey);
+    };
   });
 
   $effect(() => {
@@ -86,22 +102,33 @@
   }
 
   function onScroll() {
-    if (isAtBottom()) follow();
-    else if (scroller.scrollTop < followedTop) stuckToBottom = false;
-  }
-
-  function follow() {
-    stuckToBottom = true;
-    followedTop = scroller.scrollTop;
+    if (isAtBottom()) stuckToBottom = true;
+    else if (userIsScrolling()) stuckToBottom = false;
   }
 
   function isAtBottom(): boolean {
     return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 8;
   }
 
+  function userIsScrolling(): boolean {
+    return performance.now() - lastScrollByUserAt < userScrollGraceMs;
+  }
+
+  function scrollByUser() {
+    lastScrollByUserAt = performance.now();
+  }
+
+  function scrollByScrollbar(event: PointerEvent) {
+    if (event.target === scroller) scrollByUser();
+  }
+
+  function scrollByKey(event: KeyboardEvent) {
+    const spaceOnTheList = event.key === " " && event.target === scroller;
+    if ((scrollKeys.has(event.key) || spaceOnTheList) && !event.defaultPrevented) scrollByUser();
+  }
+
   function scrollToBottom() {
     scroller.scrollTop = scroller.scrollHeight;
-    followedTop = scroller.scrollTop;
   }
 
   function jumpToLatest() {
