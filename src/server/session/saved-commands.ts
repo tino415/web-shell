@@ -38,26 +38,34 @@ export class SavedCommands {
 
   async save(line: string): Promise<void> {
     if (line.trim() === "") throw new Refusal("An empty line cannot be saved.");
-    const others = this.withoutLine(line);
-    if (others.length >= savedCommandLimit) {
-      throw new Refusal(`${savedCommandLimit} commands are saved already. Remove one first.`);
-    }
-    await this.change([{ line, savedAt: this.now() }, ...others]);
+    await this.change(() => {
+      const others = this.withoutLine(line);
+      if (others.length >= savedCommandLimit) {
+        throw new Refusal(`${savedCommandLimit} commands are saved already. Remove one first.`);
+      }
+      return [{ line, savedAt: this.now() }, ...others];
+    });
   }
 
   async forget(line: string): Promise<void> {
-    const others = this.withoutLine(line);
-    if (others.length !== this.commands.length) await this.change(others);
+    await this.change(() => {
+      const others = this.withoutLine(line);
+      return others.length === this.commands.length ? this.commands : others;
+    });
   }
 
   private withoutLine(line: string): SavedCommand[] {
     return this.commands.filter((command) => command.line !== line);
   }
 
-  private async change(commands: SavedCommand[]): Promise<void> {
-    this.commands = commands;
-    await this.queue.run(() => writePrivateJson(this.path, commands));
-    for (const listener of this.listeners) listener(commands);
+  private async change(nextList: () => SavedCommand[]): Promise<void> {
+    await this.queue.run(async () => {
+      const commands = nextList();
+      if (commands === this.commands) return;
+      await writePrivateJson(this.path, commands);
+      this.commands = commands;
+      for (const listener of this.listeners) listener(commands);
+    });
   }
 }
 

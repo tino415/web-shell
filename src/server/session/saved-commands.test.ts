@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, expect, test } from "vitest";
@@ -100,4 +100,31 @@ test("tells its listeners the new list after each change", async () => {
   await saved.forget("ls");
 
   expect(heard).toEqual([["ls"], ["pwd", "ls"], ["pwd"]]);
+});
+
+test("keeps the list it had when the file cannot be written", async () => {
+  const saved = await SavedCommands.open(path, now);
+  await saved.save("ls");
+  const heard: string[][] = [];
+  saved.onChange((commands) => heard.push(commands.map((command) => command.line)));
+  await rm(path);
+  await mkdir(path);
+  await writeFile(join(path, "in-the-way"), "");
+
+  await expect(saved.save("pwd")).rejects.toThrow();
+  await expect(saved.forget("ls")).rejects.toThrow();
+
+  expect(saved.list().map((command) => command.line)).toEqual(["ls"]);
+  expect(heard).toEqual([]);
+});
+
+test("keeps every line of saves made at the same time", async () => {
+  const saved = await SavedCommands.open(path, now);
+
+  await Promise.all([saved.save("ls"), saved.save("pwd"), saved.forget("ls")]);
+
+  expect(saved.list().map((command) => command.line)).toEqual(["pwd"]);
+  expect((await SavedCommands.open(path, now)).list().map((command) => command.line)).toEqual([
+    "pwd",
+  ]);
 });
