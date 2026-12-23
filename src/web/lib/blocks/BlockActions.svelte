@@ -19,11 +19,9 @@
     place();
     addEventListener("scroll", place, { capture: true, passive: true });
     addEventListener("resize", place);
-    return {
-      destroy() {
-        removeEventListener("scroll", place, { capture: true });
-        removeEventListener("resize", place);
-      },
+    return () => {
+      removeEventListener("scroll", place, { capture: true });
+      removeEventListener("resize", place);
     };
   }
 
@@ -74,7 +72,7 @@
     <span aria-hidden="true">⋯</span>
   </button>
   {#if open}
-    <div class="menu" id={menuId} role="menu" aria-label="Actions for {line}" use:keepInView>
+    <div class="menu" id={menuId} role="menu" aria-label="Actions for {line}" {@attach keepInView}>
       {#each actions as action (action.label)}
         <button type="button" role="menuitem" onclick={() => choose(action)}>{action.label}</button>
       {/each}

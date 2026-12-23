@@ -97,9 +97,7 @@ const notBuiltYet = [
 const knownLimits = [
   "A line ending in <code>exec</code> does not save its change of folder.",
   "Commands you have not run yet are listed by name, so a fresh machine starts with names like <code>aarch64-linux-gnu-addr2line</code>. The ones you run move up.",
-  "The line above the menu shows the last two folders, such as <code>…/demo/notes-app</code>, where the header shows <code>~/notes-app</code>.",
   "Letters for a full-screen program, such as <code>q</code> to leave <code>less</code>, come from the phone keyboard.",
-  "After <code>git log</code> waited in its pager, the list stayed on it and offered Jump to the latest instead of following the next blocks.",
   "The recording and the pictures come from a phone-sized browser, not from a phone.",
 ];
 

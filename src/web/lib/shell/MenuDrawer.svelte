@@ -213,6 +213,7 @@
   .end,
   .close {
     flex: 0 0 auto;
+    min-inline-size: var(--size-tap);
     padding: 0 var(--space-3);
     color: var(--color-muted);
   }

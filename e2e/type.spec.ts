@@ -8,7 +8,7 @@ test.describe("type mode against the machine's own completions", () => {
     await runLine(shell, 'cd "$(mktemp -d)" && git init -q');
     const line = commandLine(shell);
     await line.pressSequentially("git sta");
-    await expect(suggestion(shell, "status subcommand")).toBeVisible();
+    await expect(suggestion(shell, "status", "subcommand")).toBeVisible();
     await screenshot(shell, "type-git-sta");
 
     while ((await line.inputValue()) !== "git status") await line.press("Tab");
@@ -29,7 +29,7 @@ test.describe("type mode against the machine's own completions", () => {
   test("a variable name is offered after a dollar", async ({ shell }) => {
     const line = commandLine(shell);
     await line.pressSequentially("echo $HO");
-    await expect(suggestion(shell, "HOME variable")).toBeVisible();
+    await expect(suggestion(shell, "HOME", "variable")).toBeVisible();
     await screenshot(shell, "type-variable");
 
     await line.press("Tab");
@@ -44,8 +44,8 @@ function commandLine(page: Page) {
   return composer(page).getByRole("combobox", { name: "Command line" });
 }
 
-function suggestion(page: Page, label: string) {
+function suggestion(page: Page, label: string, kind: string) {
   return composer(page)
     .getByRole("listbox", { name: "Suggestions" })
-    .getByRole("option", { name: label, exact: true });
+    .getByRole("option", { name: new RegExp(`^${label}( .+)? ${kind}$`) });
 }
