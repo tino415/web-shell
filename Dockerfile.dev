@@ -1,0 +1,16 @@
+FROM mcr.microsoft.com/playwright:v1.63.0-noble
+
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
+    CI=true \
+    PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 \
+    PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
+    npm_config_update_notifier=false
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      bash-completion build-essential python3 git openssh-client less procps \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN corepack enable && corepack prepare pnpm@10 --activate
+
+WORKDIR /workspace
+CMD ["sleep", "infinity"]

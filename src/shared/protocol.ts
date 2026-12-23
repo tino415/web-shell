@@ -1,0 +1,78 @@
+import type { CompletionRequest, CompletionResult } from "./completion";
+import type { TargetSummary } from "./machine";
+
+export type SessionId = string;
+export type BlockId = string;
+export type RequestId = string;
+
+export type BlockSignal = "INT" | "TERM" | "KILL" | "HUP" | "QUIT";
+
+export interface TerminalSize {
+  cols: number;
+  rows: number;
+}
+
+export interface SessionSummary {
+  id: SessionId;
+  targetId: string;
+  cwd: string;
+  createdAt: number;
+}
+
+export type BlockState =
+  | { status: "running" }
+  | { status: "exited"; exitCode: number | null; signal: string | null; endedAt: number };
+
+export interface BlockSummary {
+  id: BlockId;
+  sessionId: SessionId;
+  line: string;
+  cwd: string;
+  startedAt: number;
+  size: TerminalSize;
+  state: BlockState;
+}
+
+export interface HistoryEntry {
+  line: string;
+  cwd: string;
+  targetId: string;
+  ranAt: number;
+  exitCode: number | null;
+}
+
+export type ClientMessage =
+  | { type: "createSession"; requestId: RequestId; targetId: string }
+  | { type: "closeSession"; requestId: RequestId; sessionId: SessionId }
+  | { type: "attachSession"; requestId: RequestId; sessionId: SessionId }
+  | { type: "run"; requestId: RequestId; sessionId: SessionId; line: string; size: TerminalSize }
+  | { type: "input"; blockId: BlockId; data: string }
+  | { type: "resize"; blockId: BlockId; size: TerminalSize }
+  | { type: "signal"; blockId: BlockId; signal: BlockSignal }
+  | { type: "removeBlock"; requestId: RequestId; blockId: BlockId }
+  | ({ type: "complete"; requestId: RequestId; sessionId: SessionId } & CompletionRequest)
+  | { type: "history"; requestId: RequestId; sessionId: SessionId; query: string; limit: number }
+  | { type: "connectTarget"; requestId: RequestId; targetId: string };
+
+export type ServerMessage =
+  | { type: "ready"; user: string; targets: TargetSummary[]; sessions: SessionSummary[] }
+  | { type: "targetChanged"; target: TargetSummary }
+  | { type: "sessionCreated"; requestId: RequestId; session: SessionSummary }
+  | { type: "sessionChanged"; session: SessionSummary }
+  | { type: "sessionClosed"; sessionId: SessionId }
+  | {
+      type: "sessionAttached";
+      requestId: RequestId;
+      session: SessionSummary;
+      blocks: BlockSummary[];
+    }
+  | { type: "blockStarted"; requestId?: RequestId; block: BlockSummary }
+  | { type: "blockOutput"; blockId: BlockId; offset: number; data: string }
+  | { type: "blockExited"; block: BlockSummary }
+  | { type: "blockRemoved"; blockId: BlockId }
+  | { type: "completion"; requestId: RequestId; result: CompletionResult }
+  | { type: "historyResult"; requestId: RequestId; entries: HistoryEntry[] }
+  | { type: "ok"; requestId: RequestId }
+  | { type: "failed"; requestId: RequestId; message: string };
+
+export const websocketPath = "/ws";

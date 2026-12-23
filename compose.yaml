@@ -1,0 +1,18 @@
+name: web-shell
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    volumes:
+      - .:/workspace:z
+      - node_modules:/workspace/node_modules
+    ports:
+      - "127.0.0.1:7482:7482"
+      - "127.0.0.1:5192:5192"
+    init: true
+    pids_limit: -1
+
+volumes:
+  node_modules:
