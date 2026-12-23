@@ -49,3 +49,10 @@ test("the home directory is created private", async () => {
 
   expect((await stat(home)).mode & 0o777).toBe(0o700);
 });
+
+test("the ssh config file is read from the environment and left unset by default", () => {
+  expect(loadConfig({}).sshConfigFile).toBeUndefined();
+  expect(loadConfig({ WEB_SHELL_SSH_CONFIG: "/etc/web-shell/ssh_config" }).sshConfigFile).toBe(
+    "/etc/web-shell/ssh_config",
+  );
+});

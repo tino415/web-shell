@@ -14,6 +14,7 @@ export interface Config {
   relyingPartyId: string;
   secureCookies: boolean;
   machineName?: string;
+  sshConfigFile?: string;
 }
 
 export type Environment = Record<string, string | undefined>;
@@ -28,6 +29,9 @@ export function loadConfig(environment: Environment = process.env): Config {
     relyingPartyId: origin.hostname,
     secureCookies: origin.protocol === "https:",
     machineName: environment.WEB_SHELL_MACHINE_NAME || undefined,
+    sshConfigFile: environment.WEB_SHELL_SSH_CONFIG
+      ? resolve(environment.WEB_SHELL_SSH_CONFIG)
+      : undefined,
   };
 }
 

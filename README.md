@@ -55,7 +55,27 @@ Settings, all environment variables: `WEB_SHELL_HOME` (default
 `~/.local/share/web-shell`), `WEB_SHELL_LISTEN` (default `127.0.0.1:7482`),
 `WEB_SHELL_ORIGIN` (the address the browser uses; the passkey is bound to its
 host), `WEB_SHELL_MACHINE_NAME` (the name the page shows for the local machine;
-default its host name).
+default its host name), `WEB_SHELL_SSH_CONFIG` (the ssh config whose hosts the
+page offers; default `~/.ssh/config`, and when set it is passed to ssh as `-F`).
+
+## Remote machines
+
+Every `Host` alias of the ssh config of the account the server runs as is
+offered as a machine; wildcard patterns are skipped and `Include` is followed.
+The config is read when the server starts. A machine connects when a session is
+opened on it, and needs bash and coreutils there, nothing else: the agent
+script travels over the connection and leaves nothing installed.
+
+- One ssh connection per machine carries the agent and every block. Its control
+  socket lives in `$WEB_SHELL_HOME/ssh`, or in a private directory under `/tmp`
+  when that path is too long for a socket.
+- ssh runs in batch mode and never prompts: the login needs a key without a
+  passphrase or a running ssh agent. An unknown host key is never accepted on
+  the server's behalf: connect once from a terminal on the server's machine.
+- When the connection drops, running blocks end and the machine shows as
+  disconnected; the next command reconnects and the sessions keep their
+  directory and variables.
+- Errors name the machine by its alias alone.
 
 ## Gate
 
