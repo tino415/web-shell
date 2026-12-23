@@ -22,6 +22,7 @@ export interface SshConnectionOptions {
   configFile?: string;
   controlSockets: ControlSockets;
   env?: NodeJS.ProcessEnv;
+  signalExitWindowMs?: number;
 }
 
 export class SshFailure extends Error {}
@@ -43,6 +44,7 @@ export class SshConnection {
   readonly #configFile: string | undefined;
   readonly #controlSockets: ControlSockets;
   readonly #env: NodeJS.ProcessEnv;
+  readonly #signalExitWindowMs: number;
   #masterStarting: Promise<void> | null = null;
   #masterTried = false;
 
@@ -51,6 +53,7 @@ export class SshConnection {
     this.#configFile = options.configFile;
     this.#controlSockets = options.controlSockets;
     this.#env = options.env ?? process.env;
+    this.#signalExitWindowMs = options.signalExitWindowMs ?? 5_000;
   }
 
   async startAgent(): Promise<AgentProcess> {
@@ -72,10 +75,10 @@ export class SshConnection {
       size,
       this.#env,
     );
-    const signalsSent: BlockSignal[] = [];
+    const signalsSent: SentSignal[] = [];
     return new TerminalBlock(terminal, {
       deliverSignal: (signal) => {
-        signalsSent.push(signal);
+        signalsSent.push({ signal, at: Date.now() });
         void this.#signalBlock(signals, signal).then((outcome) => {
           if (outcome !== "delivered" && isClosingSignal(signal)) terminal.kill("SIGTERM");
         });
@@ -157,12 +160,18 @@ export class SshConnection {
     };
   }
 
-  async #settleBlockExit(exit: BlockExit, signalsSent: BlockSignal[]): Promise<EndedBlock> {
+  // ssh exits with 255 both when the remote program was killed by a signal and when the connection
+  // failed, so 255 is read as the signal only right after one was sent, over a connection still up.
+  async #settleBlockExit(exit: BlockExit, signalsSent: SentSignal[]): Promise<EndedBlock> {
     if (exit.exitCode !== sshFailedExitCode) return { exit };
+    if (!(await this.isMasterRunning())) {
+      return { exit, lastWords: `\r\nThe connection to ${this.#alias} was lost.\r\n` };
+    }
     const lastSignal = signalsSent.at(-1);
-    if (lastSignal) return { exit: { exitCode: null, signal: `SIG${lastSignal}` } };
-    if (await this.isMasterRunning()) return { exit };
-    return { exit, lastWords: `\r\nThe connection to ${this.#alias} was lost.\r\n` };
+    if (lastSignal && Date.now() - lastSignal.at <= this.#signalExitWindowMs) {
+      return { exit: { exitCode: null, signal: `SIG${lastSignal.signal}` } };
+    }
+    return { exit };
   }
 
   // ssh keeps the first value it is given for an option, so the caller's options come first.
@@ -189,6 +198,11 @@ export class SshConnection {
       firstConnectCommand: shellCommand(["ssh", ...configArguments, this.#alias]),
     };
   }
+}
+
+interface SentSignal {
+  signal: BlockSignal;
+  at: number;
 }
 
 interface SshRun {

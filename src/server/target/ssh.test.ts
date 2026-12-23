@@ -333,6 +333,60 @@ describeOnTestMachine("over ssh to the test machine of the compose stack", () =>
       expect((await runBlock(lossy, session, "pwd")).output).toBe(`${directory}\r\n`);
       await lossy.disconnect();
     });
+
+    it("is told as lost even right after a signal", async () => {
+      const sockets = new ControlSockets(directories.make());
+      const lossy = sshTarget("remote", testConfig, sockets);
+      await lossy.connect();
+      const session = await freshSession(lossy);
+      const block = lossy.spawnBlock(
+        session,
+        "trap 'echo caught' INT; echo ready; while :; do sleep 0.05; done",
+        { cols: 80, rows: 24 },
+      );
+      const output = outputSoFar(block);
+      const done = finished(block);
+      await waitUntil(() => output().includes("ready"));
+      block.signal("INT");
+      await waitUntil(() => output().includes("caught"));
+
+      process.kill(masterProcessId(sockets), "SIGKILL");
+
+      expect((await done).exit).toEqual({ exitCode: 255, signal: null });
+      expect(output()).toContain("\r\nThe connection to remote was lost.\r\n");
+      await lossy.disconnect();
+    });
+  });
+
+  describe("a block that exits with 255", () => {
+    it("shows the exit code when its last signal was sent a while before", async () => {
+      const sockets = new ControlSockets(directories.make());
+      const quick = createSshTarget({
+        alias: "remote",
+        configFile: testConfig,
+        controlSockets: sockets,
+        env: environmentWithoutAgent,
+        signalExitWindowMs: 200,
+      });
+      await quick.connect();
+      const session = await freshSession(quick);
+      const block = quick.spawnBlock(
+        session,
+        "trap 'echo caught' INT; echo ready; read -r; exit 255",
+        { cols: 80, rows: 24 },
+      );
+      const output = outputSoFar(block);
+      const done = finished(block);
+      await waitUntil(() => output().includes("ready"));
+      block.signal("INT");
+      await waitUntil(() => output().includes("caught"));
+      await new Promise((resolve) => setTimeout(resolve, 400));
+
+      block.write("\r");
+
+      expect((await done).exit).toEqual({ exitCode: 255, signal: null });
+      await quick.disconnect();
+    });
   });
 
   describe("disconnect", () => {

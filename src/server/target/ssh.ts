@@ -9,6 +9,7 @@ export interface SshTargetOptions {
   controlSockets: ControlSockets;
   env?: NodeJS.ProcessEnv;
   agent?: AgentClientOptions;
+  signalExitWindowMs?: number;
 }
 
 export function sshTargetId(alias: string): string {
