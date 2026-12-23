@@ -1,4 +1,4 @@
-import { expect, test as base, type Locator, type Page } from "@playwright/test";
+import { expect, test as base, type CDPSession, type Locator, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -17,10 +17,15 @@ export function issueEnrollCode(): string {
   return code;
 }
 
-export async function addVirtualAuthenticator(page: Page): Promise<void> {
+export interface VirtualAuthenticator {
+  devtools: CDPSession;
+  authenticatorId: string;
+}
+
+export async function addVirtualAuthenticator(page: Page): Promise<VirtualAuthenticator> {
   const devtools = await page.context().newCDPSession(page);
   await devtools.send("WebAuthn.enable");
-  await devtools.send("WebAuthn.addVirtualAuthenticator", {
+  const { authenticatorId } = await devtools.send("WebAuthn.addVirtualAuthenticator", {
     options: {
       protocol: "ctap2",
       transport: "internal",
@@ -30,6 +35,7 @@ export async function addVirtualAuthenticator(page: Page): Promise<void> {
       automaticPresenceSimulation: true,
     },
   });
+  return { devtools, authenticatorId };
 }
 
 export async function enroll(page: Page): Promise<void> {
@@ -141,13 +147,37 @@ export const test = base.extend<{ shell: Page; completionTimes: CompletionTiming
   },
   shell: async ({ page, completionTimes }, use) => {
     void completionTimes;
-    await addVirtualAuthenticator(page);
-    await enroll(page);
+    await logInWithTheWalksPasskey(page);
     await startFreshSession(page);
     await use(page);
     await closeCurrentSession(page);
   },
 });
+
+type StoredPasskey = Awaited<ReturnType<typeof storedPasskeyOf>>;
+
+let walksPasskey: StoredPasskey | undefined;
+
+async function logInWithTheWalksPasskey(page: Page): Promise<void> {
+  const authenticator = await addVirtualAuthenticator(page);
+  if (walksPasskey === undefined) {
+    await enroll(page);
+  } else {
+    await authenticator.devtools.send("WebAuthn.addCredential", {
+      authenticatorId: authenticator.authenticatorId,
+      credential: walksPasskey,
+    });
+    await page.goto("/");
+    await page.getByRole("button", { name: "Log in with a passkey" }).click();
+    await expect(connectionStatus(page)).toHaveText("Connected");
+  }
+  walksPasskey = await storedPasskeyOf(authenticator);
+}
+
+async function storedPasskeyOf({ devtools, authenticatorId }: VirtualAuthenticator) {
+  const { credentials } = await devtools.send("WebAuthn.getCredentials", { authenticatorId });
+  return credentials[0];
+}
 
 async function closeCurrentSession(page: Page): Promise<void> {
   const leaveFullScreen = page.getByRole("button", { name: "Leave full screen" });
