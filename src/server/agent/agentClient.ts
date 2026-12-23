@@ -57,7 +57,7 @@ export class AgentClient {
   }
 
   get hello(): AgentHello | null {
-    return this.#live?.hello ?? null;
+    return this.#live?.connection.isAlive ? this.#live.hello : null;
   }
 
   get processId(): number | undefined {

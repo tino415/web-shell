@@ -5,6 +5,7 @@ import { AgentClient, type AgentClientOptions, type AgentProcess } from "../agen
 import { agentShellArguments } from "../agent/agentScript";
 import { UnencodableRequestError, splitFields, takeFields } from "../agent/wire";
 import { completionWords } from "./completionWords";
+import { PendingBlock } from "./pendingBlock";
 import type {
   BashCompletionAnswer,
   BlockProcess,
@@ -116,18 +117,11 @@ export class AgentTarget implements Target {
   }
 
   spawnBlock(sessionId: SessionId, line: string, size: TerminalSize): BlockProcess {
-    const hello = this.#client.hello;
-    if (!hello) throw new Error(`${this.#identity.label} is not connected`);
-    const block = this.#transport.spawnUnderTerminal(
-      [
-        hello.bashPath,
-        ...agentShellArguments,
-        `${hello.runtimeDirectory}/launcher.bash`,
-        `${hello.runtimeDirectory}/sessions/${sessionKey(sessionId)}`,
-        line,
-      ],
-      size,
-    );
+    const startLauncher = (startSize: TerminalSize) =>
+      this.#startLauncher(sessionId, line, startSize);
+    const block = this.#isSessionLive(sessionId)
+      ? startLauncher(size)
+      : new PendingBlock(this.#liveSession(sessionId), startLauncher, size);
     this.#blocks.add(block);
     block.onExit(() => this.#blocks.delete(block));
     return block;
@@ -216,6 +210,28 @@ export class AgentTarget implements Target {
       this.#failure = error instanceof Error ? error.message : String(error);
       throw error;
     }
+  }
+
+  #isSessionLive(sessionId: SessionId): boolean {
+    return (
+      this.#client.hello !== null &&
+      this.#sessionGenerations.get(sessionId) === this.#client.generation
+    );
+  }
+
+  #startLauncher(sessionId: SessionId, line: string, size: TerminalSize): BlockProcess {
+    const hello = this.#client.hello;
+    if (!hello) throw new Error(`${this.#identity.label} is not connected`);
+    return this.#transport.spawnUnderTerminal(
+      [
+        hello.bashPath,
+        ...agentShellArguments,
+        `${hello.runtimeDirectory}/launcher.bash`,
+        `${hello.runtimeDirectory}/sessions/${sessionKey(sessionId)}`,
+        line,
+      ],
+      size,
+    );
   }
 
   async #liveSession(sessionId: SessionId): Promise<string> {
