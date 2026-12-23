@@ -1,0 +1,40 @@
+import { describe, expect, it } from "vitest";
+import { nothingReceived, receiveChunk, type ReceivedOutput } from "./received-output";
+
+function receiveAll(chunks: [number, string][]): ReceivedOutput {
+  return chunks.reduce(
+    (output, [offset, data]) => receiveChunk(output, { offset, data }).output,
+    nothingReceived,
+  );
+}
+
+describe("receiveChunk", () => {
+  it("appends chunks that follow each other", () => {
+    expect(receiveAll([[0, "ab"], [2, "cd"]])).toEqual({ data: "abcd", end: 4, cut: false });
+  });
+
+  it("ignores a chunk it already has", () => {
+    expect(receiveAll([[0, "ab"], [2, "cd"], [0, "ab"], [2, "cd"]])).toEqual({
+      data: "abcd",
+      end: 4,
+      cut: false,
+    });
+  });
+
+  it("keeps only the new end of a chunk that overlaps what it has", () => {
+    const received = receiveChunk({ data: "abc", end: 3, cut: false }, { offset: 2, data: "cde" });
+    expect(received).toEqual({ output: { data: "abcde", end: 5, cut: false }, appended: "de" });
+  });
+
+  it("marks the output cut when the first chunk starts past the beginning", () => {
+    expect(receiveAll([[100, "tail"]])).toEqual({ data: "tail", end: 104, cut: true });
+  });
+
+  it("marks the output cut and carries on when a chunk skips ahead", () => {
+    expect(receiveAll([[0, "ab"], [10, "xy"], [12, "z"]])).toEqual({
+      data: "abxyz",
+      end: 13,
+      cut: true,
+    });
+  });
+});

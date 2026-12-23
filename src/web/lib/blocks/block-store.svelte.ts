@@ -1,0 +1,141 @@
+import type { BlockId, BlockSummary, TerminalSize } from "../../../shared/protocol";
+import type { OutputRenderer } from "../output/output-renderer";
+import type { RenderedOutput } from "../output/rendered-output";
+import { nothingReceived, receiveChunk, type OutputChunk, type ReceivedOutput } from "./received-output";
+
+export class BlockStore {
+  blocks = $state.raw<ClientBlock[]>([]);
+  private replaying = false;
+  private renderQueue: ClientBlock[] = [];
+  private rendering = false;
+
+  constructor(private readonly renderer: OutputRenderer) {}
+
+  find(blockId: BlockId): ClientBlock | undefined {
+    return this.blocks.find((block) => block.id === blockId);
+  }
+
+  get running(): ClientBlock[] {
+    return this.blocks.filter((block) => block.isRunning);
+  }
+
+  attached(summaries: BlockSummary[]): void {
+    this.replaying = true;
+    this.blocks = summaries
+      .map((summary) => {
+        const known = this.find(summary.id);
+        if (!known) return new ClientBlock(summary);
+        known.summary = summary;
+        return known;
+      })
+      .sort(byStart);
+  }
+
+  replayed(): void {
+    this.replaying = false;
+    this.renderFinished(this.blocks.filter((block) => block.awaitsRendering).reverse());
+  }
+
+  started(summary: BlockSummary): void {
+    if (this.find(summary.id)) return;
+    this.blocks = [...this.blocks, new ClientBlock(summary)].sort(byStart);
+  }
+
+  output(blockId: BlockId, chunk: OutputChunk): void {
+    this.find(blockId)?.receive(chunk);
+  }
+
+  exited(summary: BlockSummary): void {
+    const block = this.find(summary.id);
+    if (!block) return;
+    block.summary = summary;
+    if (!this.replaying) this.renderFinished([block]);
+  }
+
+  removed(blockId: BlockId): void {
+    this.blocks = this.blocks.filter((block) => block.id !== blockId);
+  }
+
+  resized(blockId: BlockId, size: TerminalSize): void {
+    const block = this.find(blockId);
+    if (block?.isRunning) block.summary = { ...block.summary, size };
+  }
+
+  clear(): void {
+    this.blocks = [];
+    this.renderQueue = [];
+    this.replaying = false;
+  }
+
+  private renderFinished(blocks: ClientBlock[]): void {
+    this.renderQueue = [...blocks, ...this.renderQueue];
+    if (!this.rendering) void this.renderQueued();
+  }
+
+  private async renderQueued(): Promise<void> {
+    this.rendering = true;
+    try {
+      for (let block = this.renderQueue.shift(); block; block = this.renderQueue.shift()) {
+        if (!block.awaitsRendering || !this.blocks.includes(block)) continue;
+        block.finish(await this.renderer.render(block.receivedData, block.summary.size));
+      }
+    } finally {
+      this.rendering = false;
+    }
+  }
+}
+
+export class ClientBlock {
+  summary: BlockSummary;
+  cut = $state(false);
+  rendered = $state.raw<RenderedOutput | undefined>(undefined);
+  private received: ReceivedOutput = nothingReceived;
+  private readonly outputListeners = new Set<(data: string) => void>();
+
+  constructor(summary: BlockSummary) {
+    this.summary = $state.raw(summary);
+  }
+
+  get id(): BlockId {
+    return this.summary.id;
+  }
+
+  get isRunning(): boolean {
+    return this.summary.state.status === "running";
+  }
+
+  get awaitsRendering(): boolean {
+    return !this.isRunning && this.rendered === undefined;
+  }
+
+  get receivedData(): string {
+    return this.received.data;
+  }
+
+  get outputIsCut(): boolean {
+    return this.cut || (this.rendered?.linesDropped ?? false);
+  }
+
+  onOutput(listener: (data: string) => void): () => void {
+    this.outputListeners.add(listener);
+    return () => this.outputListeners.delete(listener);
+  }
+
+  receive(chunk: OutputChunk): void {
+    if (this.rendered) return;
+    const { output, appended } = receiveChunk(this.received, chunk);
+    this.received = output;
+    if (output.cut !== this.cut) this.cut = output.cut;
+    if (appended === "") return;
+    for (const listener of this.outputListeners) listener(appended);
+  }
+
+  finish(rendered: RenderedOutput): void {
+    this.rendered = rendered;
+    this.received = { ...this.received, data: "" };
+  }
+}
+
+function byStart(a: ClientBlock, b: ClientBlock): number {
+  return a.summary.startedAt - b.summary.startedAt;
+}
