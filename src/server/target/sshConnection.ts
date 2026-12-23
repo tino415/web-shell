@@ -36,6 +36,7 @@ export class SshConnection {
   readonly #controlSockets: ControlSockets;
   readonly #env: NodeJS.ProcessEnv;
   #masterStarting: Promise<void> | null = null;
+  #masterTried = false;
 
   constructor(options: SshConnectionOptions) {
     this.#alias = options.alias;
@@ -78,7 +79,7 @@ export class SshConnection {
   }
 
   async close(): Promise<void> {
-    if (!(await this.isMasterRunning())) return;
+    if (!this.#masterTried || !(await this.isMasterRunning())) return;
     await runSsh(this.#arguments(["-O", "exit"]), this.#env);
     const deadline = Date.now() + masterExitWaitMs;
     while ((await this.isMasterRunning()) && Date.now() < deadline) await delay(50);
@@ -96,6 +97,7 @@ export class SshConnection {
   }
 
   async #startMasterUnlessRunning(): Promise<void> {
+    this.#masterTried = true;
     if (await this.isMasterRunning()) return;
     const master = await runSsh(
       this.#arguments([
