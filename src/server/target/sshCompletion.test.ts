@@ -1,17 +1,21 @@
-import { existsSync } from "node:fs";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it } from "vitest";
 import type { Candidate, CompletionResult } from "../../shared/completion";
 import { createCompleter } from "../completion/engine";
 import type { AgentTarget } from "./agentTarget";
 import { ControlSockets } from "./controlSockets";
 import { createSshTarget } from "./ssh";
-import { TemporaryDirectories, freshSession, runBlock } from "./testing";
+import {
+  TemporaryDirectories,
+  describeOnTestMachine,
+  freshSession,
+  runBlock,
+  testMachineConfig,
+} from "./testing";
 
-const testConfig = "/test-ssh/config";
-const describeWithTestMachine = existsSync(testConfig) ? describe : describe.skip;
+const testConfig = testMachineConfig;
 const directories = new TemporaryDirectories();
 
-describeWithTestMachine("the completion engine on the test machine over ssh", () => {
+describeOnTestMachine("the completion engine on the test machine over ssh", () => {
   let target: AgentTarget;
   let session: string;
   let workDirectory: string;

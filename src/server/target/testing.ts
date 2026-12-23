@@ -1,8 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
+import { describe } from "vitest";
 import type { BlockSignal, TerminalSize } from "../../shared/protocol";
 import type { AgentTarget } from "./agentTarget";
 import type { BlockExit, BlockProcess, Target } from "./target";
@@ -113,4 +114,15 @@ export async function signalAProgram(
     stillRunning: (await read(["kill", "-0", programPid])).exitCode === 0,
     exit,
   };
+}
+
+export const testMachineConfig = "/test-ssh/config";
+
+export function describeOnTestMachine(title: string, tests: () => void): void {
+  if (existsSync(testMachineConfig)) describe(title, tests);
+  else
+    describe.skip(
+      `${title}: skipped, ${testMachineConfig} is absent outside the compose stack`,
+      tests,
+    );
 }

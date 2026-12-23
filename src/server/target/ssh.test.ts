@@ -1,5 +1,5 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { existsSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { BlockSignal } from "../../shared/protocol";
@@ -10,17 +10,18 @@ import { createSshTarget } from "./ssh";
 import { agentBootstrapCommand } from "./sshBootstrap";
 import {
   TemporaryDirectories,
+  describeOnTestMachine,
   agentProcessesMentioning,
   finished,
   freshSession,
   outputSoFar,
   runBlock,
   signalAProgram,
+  testMachineConfig,
   waitUntil,
 } from "./testing";
 
-const testConfig = "/test-ssh/config";
-const describeWithTestMachine = existsSync(testConfig) ? describe : describe.skip;
+const testConfig = testMachineConfig;
 const directories = new TemporaryDirectories();
 const serverHome = directories.make();
 const controlSockets = new ControlSockets(serverHome);
@@ -58,7 +59,7 @@ function masterProcessId(sockets: ControlSockets): number {
   return Number(/pid=(\d+)/.exec(check.stderr)?.[1]);
 }
 
-describeWithTestMachine("over ssh to the test machine of the compose stack", () => {
+describeOnTestMachine("over ssh to the test machine of the compose stack", () => {
   let target: AgentTarget;
 
   beforeAll(async () => {
