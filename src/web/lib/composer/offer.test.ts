@@ -57,6 +57,14 @@ describe("offerFor", () => {
     expect(offerFor(gitAnswer, atEnd("ls "))).toBeNull();
   });
 
+  test("an answer for a longer word is not narrowed after a backspace", () => {
+    const chAnswer = answerFor("git ch", {
+      replaceStart: 4,
+      candidates: [subcommand("checkout"), subcommand("cherry-pick")],
+    });
+    expect(offerFor(chAnswer, atEnd("git c"))).toBeNull();
+  });
+
   test("an operator typed after the word ends the narrowing", () => {
     expect(offerFor(gitAnswer, atEnd("git ch|"))).toBeNull();
   });

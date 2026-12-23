@@ -26,14 +26,11 @@ function answeredExactly({ query }: CompletionAnswer, edit: LineEdit): boolean {
 }
 
 function onlyTheWordGrew({ query, result }: CompletionAnswer, edit: LineEdit): boolean {
-  const start = result.replaceStart;
   const bothAtEnd = query.cursor === query.line.length && edit.cursor === edit.line.length;
   return (
     bothAtEnd &&
-    edit.line.length >= start &&
-    edit.line.slice(0, start) === query.line.slice(0, start) &&
-    isOneBareWord(query.line.slice(start)) &&
-    isOneBareWord(edit.line.slice(start))
+    edit.line.startsWith(query.line) &&
+    isOneBareWord(edit.line.slice(result.replaceStart))
   );
 }
 
