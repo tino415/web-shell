@@ -20,7 +20,7 @@ export interface SocketHubOptions {
 interface Client {
   socket: WebSocket;
   loginId: string;
-  attached: Set<SessionId>;
+  attachedSession: SessionId | undefined;
   alive: boolean;
 }
 
@@ -74,7 +74,7 @@ export class SocketHub {
   }
 
   private connect(socket: WebSocket, loginId: string): void {
-    const client: Client = { socket, loginId, attached: new Set(), alive: true };
+    const client: Client = { socket, loginId, attachedSession: undefined, alive: true };
     this.clients.add(client);
     socket.on("pong", () => (client.alive = true));
     socket.on("close", () => this.clients.delete(client));
@@ -120,7 +120,7 @@ export class SocketHub {
         return this.attach(client, message);
       case "run":
         sessions.targetOfSession(message.sessionId);
-        client.attached.add(message.sessionId);
+        client.attachedSession = message.sessionId;
         sessions.run(message.sessionId, message.line, message.size, {
           client,
           requestId: message.requestId,
@@ -147,13 +147,13 @@ export class SocketHub {
 
   private async createSession(client: Client, message: MessageOfType<"createSession">) {
     const session = await this.options.sessions.createSession(message.targetId);
-    client.attached.add(session.id);
+    client.attachedSession = session.id;
     this.send(client, { type: "sessionCreated", requestId: message.requestId, session });
   }
 
   private attach(client: Client, message: MessageOfType<"attachSession">): void {
     const snapshot = this.options.sessions.snapshot(message.sessionId);
-    client.attached.add(message.sessionId);
+    client.attachedSession = message.sessionId;
     this.send(client, {
       type: "sessionAttached",
       requestId: message.requestId,
@@ -191,7 +191,7 @@ export class SocketHub {
   private deliver(event: SessionEvent): void {
     const text = JSON.stringify(event.message);
     for (const client of this.clients) {
-      if (event.audience === "attached" && !client.attached.has(event.sessionId)) continue;
+      if (event.audience === "attached" && client.attachedSession !== event.sessionId) continue;
       if ("requester" in event && event.requester.client === client) {
         this.send(client, { ...event.message, requestId: event.requester.requestId });
       } else {
@@ -199,7 +199,9 @@ export class SocketHub {
       }
     }
     if (event.message.type === "sessionClosed") {
-      for (const client of this.clients) client.attached.delete(event.message.sessionId);
+      for (const client of this.clients) {
+        if (client.attachedSession === event.message.sessionId) client.attachedSession = undefined;
+      }
     }
   }
 

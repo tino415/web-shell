@@ -170,6 +170,49 @@ describe("sessions and blocks over the socket", () => {
     expect(seen).toEqual({ type: "blockStarted", block: started.block });
   });
 
+  test("attaching to another session stops the events of the one before", async () => {
+    const client = await connect();
+    const first = await createSession(client);
+    client.send({ type: "run", requestId: "run", sessionId: first.id, line: "yes", size });
+    await client.waitFor("blockStarted");
+    const firstBlock = server.target.lastBlock();
+    client.send({ type: "createSession", requestId: "second", targetId: "local" });
+    const second = (await client.waitFor("sessionCreated", (m) => m.requestId === "second"))
+      .session;
+    client.send({ type: "attachSession", requestId: "attach", sessionId: second.id });
+    await client.waitFor("sessionReplayed");
+
+    firstBlock.print("unseen");
+    client.send({ type: "run", requestId: "run-2", sessionId: second.id, line: "date", size });
+    await client.waitFor("blockStarted", (m) => m.requestId === "run-2");
+    server.target.lastBlock().print("seen");
+    await client.waitFor("blockOutput");
+
+    expect(client.ofType("blockOutput").map((message) => message.data)).toEqual(["seen"]);
+  });
+
+  test("creating a session or running in one moves the attachment there", async () => {
+    const client = await connect();
+    const first = await createSession(client);
+    const observer = await connect();
+    observer.send({ type: "attachSession", requestId: "attach", sessionId: first.id });
+    await observer.waitFor("sessionReplayed");
+    client.send({ type: "run", requestId: "run", sessionId: first.id, line: "yes", size });
+    await client.waitFor("blockStarted");
+    const firstBlock = server.target.lastBlock();
+    client.send({ type: "createSession", requestId: "second", targetId: "local" });
+    await client.waitFor("sessionCreated", (m) => m.requestId === "second");
+
+    firstBlock.print("after create");
+    await observer.waitFor("blockOutput", (m) => m.data === "after create");
+    client.send({ type: "run", requestId: "run-2", sessionId: first.id, line: "date", size });
+    await client.waitFor("blockStarted", (m) => m.requestId === "run-2");
+    firstBlock.print("after run");
+    await client.waitFor("blockOutput");
+
+    expect(client.ofType("blockOutput").map((message) => message.data)).toEqual(["after run"]);
+  });
+
   test("a client that is not attached gets no block events", async () => {
     const runner = await connect();
     const bystander = await connect();
