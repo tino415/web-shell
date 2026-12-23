@@ -17,9 +17,10 @@ and builds the command from tap menus fed by the machine's own completions.
 - **Exploring**: on connect the agent reports the machine: its commands and
   which completion sources it has.
 - **Completions**: asked from the target for the line typed so far:
-  bash-completion, the program itself where it can answer (cobra), fish where
-  the machine has it, files. Flags and subcommands get their descriptions from
-  fish or from the program's `--help`. That runs on its own while you type, so
+  bash-completion first, the program itself where it can answer (cobra), fish
+  where the machine has it and bash-completion has nothing for the program,
+  files. Flags and subcommands get their descriptions from fish's candidates or
+  from the program's `--help`. That runs on its own while you type, so
   only for a program a package manager installed: one in `/usr/bin`,
   `/usr/sbin`, `/bin`, `/sbin`, `/run/current-system/sw/bin` or `/nix/store`,
   whose links resolve into one of those too. Never one in `/usr/local`, `/opt`,

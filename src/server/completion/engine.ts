@@ -10,9 +10,9 @@ import type { Target } from "../target/target";
 import { argumentCandidates } from "./arguments";
 import { commandCandidates } from "./commands";
 import type { Completer } from "./completer";
-import { describedBy, withHelp } from "./descriptions";
+import { withHelp } from "./descriptions";
 import { fileCandidates } from "./files";
-import { fishCompletions, fishDescriptions } from "./fish";
+import { fishCompletions } from "./fish";
 import { HelpPages, type HelpSource } from "./helpPages";
 import { Deadline, type LayerRequest } from "./layer";
 import { rankByUse, type UsageRanking } from "./ranking";
@@ -126,14 +126,13 @@ class CompletionEngine implements Completer {
   async #argumentCandidates(request: LayerRequest): Promise<Candidate[]> {
     const { programTimeLimitMs, fishTimeLimitMs } = this.#settings;
     const timesFollowed = this.#timesFollowed(request);
-    const fish = fishCompletions(request, fishTimeLimitMs);
-    const found = await argumentCandidates(request, programTimeLimitMs, fish);
-    const fromFish = describedBy(unique(found), fishDescriptions(await fish));
+    const askFish = () => fishCompletions(request, fishTimeLimitMs);
+    const found = await argumentCandidates(request, programTimeLimitMs, askFish);
     const { help, helpTimeLimitMs } = this.#settings;
     const fromHelp = await withHelp(
       request,
       { source: help, timeLimitMs: helpTimeLimitMs },
-      fromFish,
+      unique(found),
     );
     return rankByUse(fromHelp, await timesFollowed);
   }

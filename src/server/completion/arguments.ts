@@ -10,7 +10,7 @@ import { splitAtWordbreak } from "./paths";
 export async function argumentCandidates(
   request: LayerRequest,
   programTimeLimitMs: number,
-  fish: Promise<FishCompletion[]>,
+  askFish: () => Promise<FishCompletion[]>,
 ): Promise<Candidate[]> {
   const answer = await askBashCompletion(request);
   if (answer === null) return filesForWord(request);
@@ -23,7 +23,7 @@ export async function argumentCandidates(
   const { word, wordIndex } = request.context;
   const fromFish = hasOwnSpecification(answer)
     ? []
-    : fishCandidates(await fish, word.unquoted, wordIndex);
+    : fishCandidates(await askFish(), word.unquoted, wordIndex);
   const candidates = [...fromFish, ...fromBash];
   if (fromBash.length > 0 || !answer.fallBackToFiles) return candidates;
   return [...candidates, ...(await filesForWord(request))];

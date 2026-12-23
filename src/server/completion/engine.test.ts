@@ -232,22 +232,40 @@ describe("fish", () => {
     expect(asked?.sessionId).toBe(session);
   });
 
-  test("fish describes the candidates the other layers found, and adds none", async () => {
+  test("candidates from a bash-completion specification never wait for fish", async () => {
     const target = new FakeCompletionTarget();
     target.hasFish = true;
     target.bashAnswer = async () => ({
       ...noBashAnswer,
       completionFunction: "_tar",
-      words: ["-c", "-x", "--file="],
+      words: ["-c", "-x"],
     });
-    target.captureAnswer = fishAnswering("-c\tCreate an archive\n--file\tArchive file\n-z\tgzip\n");
-    const result = await completeAt(target, "tar -");
-    expect(result.candidates.map(({ label, description }) => [label, description])).toEqual([
-      ["-c", "Create an archive"],
-      ["-x", undefined],
-      ["--file=", "Archive file"],
-    ]);
-    expect(result.candidates.map(({ source }) => source)).toEqual(Array(3).fill("bash-completion"));
+    target.captureAnswer = () => new Promise(() => {});
+    const started = Date.now();
+
+    const result = await completeAt(target, "tar -", { fishTimeLimitMs: 1_000 });
+
+    expect(inserted(result)).toEqual(["-c", "-x"]);
+    expect(Date.now() - started).toBeLessThan(500);
+    expect(target.captures.filter(({ argv }) => argv[3] === "web-shell-fish")).toEqual([]);
+  });
+
+  test("fish is asked only once bash-completion has answered", async () => {
+    const target = new FakeCompletionTarget();
+    target.hasFish = true;
+    const order: string[] = [];
+    target.bashAnswer = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      order.push("bash answered");
+      return { ...noBashAnswer, completionFunction: "_minimal" };
+    };
+    target.captureAnswer = async (options) => {
+      order.push(String(options.argv[3]));
+      return fishAnswering("-v\tVerbose\n")(options);
+    };
+
+    expect(inserted(await completeAt(target, "tool -"))).toEqual(["-v"]);
+    expect(order).toEqual(["bash answered", "web-shell-fish"]);
   });
 
   test("fish gives the candidates when bash-completion has no specification", async () => {
