@@ -169,12 +169,13 @@ describe("sessions and blocks over the socket", () => {
 
     const late = await connect();
     late.send({ type: "attachSession", requestId: "attach", sessionId: session.id });
-    await late.waitFor("blockOutput", (message) => message.offset === 2);
+    await late.waitFor("sessionReplayed");
 
     expect(late.messages.slice(1)).toEqual([
       { type: "sessionAttached", requestId: "attach", session, blocks: [block] },
       { type: "blockOutput", blockId: block.id, offset: 0, data: "1\n" },
       { type: "blockOutput", blockId: block.id, offset: 2, data: "2\n" },
+      { type: "sessionReplayed", sessionId: session.id },
     ]);
   });
 

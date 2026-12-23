@@ -158,6 +158,7 @@ export class SocketHub {
       blocks: snapshot.blocks,
     });
     for (const output of snapshot.output) this.send(client, output);
+    this.send(client, { type: "sessionReplayed", sessionId: message.sessionId });
   }
 
   private async complete(client: Client, message: MessageOfType<"complete">): Promise<void> {

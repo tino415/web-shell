@@ -66,6 +66,7 @@ export type ServerMessage =
       session: SessionSummary;
       blocks: BlockSummary[];
     }
+  | { type: "sessionReplayed"; sessionId: SessionId }
   | { type: "blockStarted"; requestId?: RequestId; block: BlockSummary }
   | { type: "blockOutput"; blockId: BlockId; offset: number; data: string }
   | { type: "blockExited"; block: BlockSummary }
