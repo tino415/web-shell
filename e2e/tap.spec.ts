@@ -77,6 +77,19 @@ test.describe("tap mode against the machine's own completions", () => {
     await expect(output(ran)).toHaveText("kept");
   });
 
+  test("a word added after a chip lands in the middle of the line", async ({ shell }) => {
+    await prepare(shell, 'cd "$(mktemp -d)" && echo A > a.txt && echo B > b.txt');
+    await pickCommand(shell, "cat");
+    await candidate(shell, "a.txt").click();
+    await chip(shell, "cat").click();
+    await composer(shell).getByRole("button", { name: "Add after" }).click();
+    await expect(candidates(shell, "Files")).toHaveText(["a.txt", "b.txt"]);
+    await screenshot(shell, "tap-add-after");
+    await candidate(shell, "b.txt").click();
+    const ran = await runByTap(shell, "cat b.txt a.txt");
+    await expect(output(ran)).toHaveText(/^\s*B\s*A\s*$/);
+  });
+
   test("tar takes a flag from the flags group", async ({ shell }) => {
     await prepare(shell, 'cd "$(mktemp -d)" && touch one.txt');
     await pickCommand(shell, "tar");
