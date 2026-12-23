@@ -69,7 +69,7 @@ export class ComposerState {
   line = $state("");
   cursor = $state(0);
   mode = $state<InputMode>("tap");
-  disabled = $state(false);
+  #disabled = $state(false);
   runHeld = $state(false);
   menuDismissed = $state(false);
   literalOpen = $state(false);
@@ -147,6 +147,16 @@ export class ComposerState {
     this.cursor = this.line.length;
     this.#refresh(true);
     void this.#loadRecent();
+  }
+
+  get disabled(): boolean {
+    return this.#disabled;
+  }
+
+  set disabled(disabled: boolean) {
+    const enabled = this.#disabled && !disabled;
+    this.#disabled = disabled;
+    if (enabled) this.#askAgain();
   }
 
   get #edit(): LineEdit {
@@ -383,6 +393,11 @@ export class ComposerState {
     if (source === "history") this.menuDismissed = true;
     if (source !== "tab") this.#refresh(immediate);
     if (emptied && source !== "run") void this.#loadRecent();
+  }
+
+  #askAgain(): void {
+    this.#refresh(true);
+    if (this.line === "") void this.#loadRecent();
   }
 
   #refresh(immediate: boolean): void {

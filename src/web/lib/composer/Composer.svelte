@@ -41,7 +41,8 @@
   });
 
   $effect.pre(() => {
-    composer.disabled = disabled;
+    const fromOutside = disabled;
+    untrack(() => (composer.disabled = fromOutside));
   });
 
   onDestroy(() => composer.dispose());

@@ -43,6 +43,28 @@ describe("the empty line", () => {
     ]);
     expect(searchHistory).toHaveBeenCalledWith("", 6);
   });
+
+  test("is asked again once the composer is enabled, when it opened before the session", async () => {
+    const machine = fakeMachine();
+    let sessionReady = false;
+    const complete = vi.fn((request: CompletionRequest) =>
+      sessionReady ? machine.complete(request) : Promise.reject(new Error("no session")),
+    );
+    const searchHistory = vi.fn((query: string, limit: number) =>
+      sessionReady ? machine.searchHistory(query, limit) : Promise.reject(new Error("no session")),
+    );
+    const composer = new ComposerState({ complete, searchHistory, onRun: vi.fn() }, { timing });
+    composer.disabled = true;
+    await settle();
+    expect(composer.completions.status).toBe("failed");
+
+    sessionReady = true;
+    composer.disabled = false;
+    await settle();
+
+    expect(labels(composer)).toContain("git");
+    expect(composer.recent).toContain("git status");
+  });
 });
 
 describe("the nested menu", () => {
