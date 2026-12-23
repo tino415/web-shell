@@ -1,6 +1,7 @@
 import { Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { getCookie } from "hono/cookie";
+import type { AttemptLimit } from "./auth/attempt-limit";
 import type { Auth } from "./auth/auth";
 import { authRoutes } from "./auth/auth-routes";
 import type { LoginCookie } from "./auth/login-cookie";
@@ -13,6 +14,7 @@ export interface AppOptions {
   origin: string;
   knownHosts: KnownHosts;
   auth: Auth;
+  authAttempts: AttemptLimit;
   cookie: LoginCookie;
   webRoot: string;
   onLogout: (login: Login) => void;
@@ -34,7 +36,7 @@ export function createApp(options: AppOptions): Hono<AppEnv> {
   app.use("/api/*", noStore, bodyLimit({ maxSize: 64 * 1024 }));
 
   app.get("/api/health", (c) => c.json({ ok: true }));
-  app.route("/api/auth", authRoutes(options));
+  app.route("/api/auth", authRoutes({ ...options, attempts: options.authAttempts }));
 
   app.use("/api/*", requireLogin(options));
   app.all("/api/*", (c) => c.json({ error: "not found" }, 404));

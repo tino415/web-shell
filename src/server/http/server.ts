@@ -11,6 +11,7 @@ import { SessionManager } from "../session/session-manager";
 import type { Target } from "../target/target";
 import { createApp } from "./app";
 import { KnownHosts } from "./known-hosts";
+import { AttemptLimit, type AttemptBudget } from "./auth/attempt-limit";
 import { Auth } from "./auth/auth";
 import { webAuthnCeremony, type PasskeyCeremony } from "./auth/ceremony";
 import { loginCookieFor, loginTokenFrom, type LoginCookie } from "./auth/login-cookie";
@@ -28,7 +29,10 @@ export interface ServerOptions {
   pingIntervalMs?: number;
   loginCheckIntervalMs?: number;
   completionTimeoutMs?: number;
+  authAttempts?: AttemptBudget;
 }
+
+const authAttemptsPerAddress: AttemptBudget = { burst: 30, refillMs: 2000 };
 
 export interface RunningServer {
   port: number;
@@ -68,6 +72,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     origin: config.origin,
     knownHosts,
     auth,
+    authAttempts: new AttemptLimit(options.authAttempts ?? authAttemptsPerAddress, now),
     cookie,
     webRoot: options.webRoot,
     onLogout: (login) => hub.closeLogin(login.hash),

@@ -1,4 +1,4 @@
-import { Challenges } from "./challenges";
+import { Challenges, type Ceremony } from "./challenges";
 import type { PasskeyCeremony } from "./ceremony";
 import { EnrollCodes, enrollCodePath } from "./enroll-codes";
 import { Logins, loginsPath, type Login } from "./logins";
@@ -6,6 +6,10 @@ import { Passkeys, passkeysPath } from "./passkeys";
 
 export class AuthRefusal extends Error {
   override readonly name = "AuthRefusal";
+}
+
+export class AuthBusy extends Error {
+  override readonly name = "AuthBusy";
 }
 
 export interface AuthOptions {
@@ -57,7 +61,7 @@ export class Auth {
     const grant = await this.codes.check(code);
     if (!grant) throw new AuthRefusal("the enroll code is wrong or expired");
     return this.options.ceremony.registrationOptions({
-      challenge: this.challenges.issue({ kind: "enroll", grant }),
+      challenge: this.issueChallenge({ kind: "enroll", grant }),
       userId: this.passkeys.userId,
       userName: this.options.userName,
       exclude: this.passkeys.list(),
@@ -79,7 +83,7 @@ export class Auth {
   async loginOptions(): Promise<unknown> {
     if (!this.hasPasskeys) throw new AuthRefusal("no passkey is enrolled");
     return this.options.ceremony.authenticationOptions({
-      challenge: this.challenges.issue({ kind: "login" }),
+      challenge: this.issueChallenge({ kind: "login" }),
       allow: this.passkeys.list(),
     });
   }
@@ -104,6 +108,12 @@ export class Auth {
     const login = await this.logins.find(token);
     if (login) await this.logins.revoke(login);
     return login;
+  }
+
+  private issueChallenge(ceremony: Ceremony): string {
+    const challenge = this.challenges.issue(ceremony);
+    if (!challenge) throw new AuthBusy("too many logins are pending, try again in a few minutes");
+    return challenge;
   }
 }
 

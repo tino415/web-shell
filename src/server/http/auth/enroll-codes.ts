@@ -4,7 +4,6 @@ import { SerialQueue, readPrivateJson, removePrivateFile, writePrivateJson } fro
 import { hashSecret, sameSecret } from "./secrets";
 
 export const enrollCodeLifetimeMs = 10 * 60_000;
-export const maxWrongEnrollTries = 5;
 
 export interface EnrollGrant {
   codeHash: string;
@@ -13,7 +12,6 @@ export interface EnrollGrant {
 interface StoredEnrollCode {
   hash: string;
   expiresAt: number;
-  wrongTries: number;
 }
 
 export function enrollCodePath(home: string): string {
@@ -25,7 +23,6 @@ export async function issueEnrollCode(home: string, now = Date.now()): Promise<s
   const stored: StoredEnrollCode = {
     hash: hashSecret(normalizeCode(code)),
     expiresAt: now + enrollCodeLifetimeMs,
-    wrongTries: 0,
   };
   await writePrivateJson(enrollCodePath(home), stored);
   return code;
@@ -42,11 +39,8 @@ export class EnrollCodes {
   check(code: string): Promise<EnrollGrant | undefined> {
     return this.queue.run(async () => {
       const stored = await this.readUsableCode();
-      if (!stored) return undefined;
-      if (sameSecret(stored.hash, hashSecret(normalizeCode(code))))
-        return { codeHash: stored.hash };
-      await writePrivateJson(this.path, { ...stored, wrongTries: stored.wrongTries + 1 });
-      return undefined;
+      if (!stored || !sameSecret(stored.hash, hashSecret(normalizeCode(code)))) return undefined;
+      return { codeHash: stored.hash };
     });
   }
 
@@ -62,9 +56,7 @@ export class EnrollCodes {
   private async readUsableCode(): Promise<StoredEnrollCode | undefined> {
     const stored = await readPrivateJson(this.path);
     if (!isStoredEnrollCode(stored)) return undefined;
-    if (stored.expiresAt <= this.now() || stored.wrongTries >= maxWrongEnrollTries)
-      return undefined;
-    return stored;
+    return stored.expiresAt > this.now() ? stored : undefined;
   }
 }
 
@@ -86,9 +78,5 @@ function normalizeCode(code: string): string {
 function isStoredEnrollCode(value: unknown): value is StoredEnrollCode {
   if (typeof value !== "object" || value === null) return false;
   const stored = value as Record<string, unknown>;
-  return (
-    typeof stored.hash === "string" &&
-    typeof stored.expiresAt === "number" &&
-    typeof stored.wrongTries === "number"
-  );
+  return typeof stored.hash === "string" && typeof stored.expiresAt === "number";
 }

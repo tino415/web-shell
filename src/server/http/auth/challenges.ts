@@ -2,7 +2,7 @@ import { randomToken } from "./secrets";
 import type { EnrollGrant } from "./enroll-codes";
 
 export const challengeLifetimeMs = 5 * 60_000;
-const maxPendingChallenges = 64;
+export const maxPendingChallenges = 64;
 
 export type Ceremony = { kind: "login" } | { kind: "enroll"; grant: EnrollGrant };
 
@@ -16,11 +16,9 @@ export class Challenges {
 
   constructor(private readonly now: () => number) {}
 
-  issue(ceremony: Ceremony): string {
+  issue(ceremony: Ceremony): string | undefined {
     this.forgetExpired();
-    if (this.pending.size >= maxPendingChallenges) {
-      this.pending.delete(this.pending.keys().next().value!);
-    }
+    if (this.pending.size >= maxPendingChallenges) return undefined;
     const challenge = randomToken();
     this.pending.set(challenge, { ceremony, expiresAt: this.now() + challengeLifetimeMs });
     return challenge;

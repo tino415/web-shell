@@ -1,16 +1,19 @@
-import { Hono, type Context } from "hono";
+import { getConnInfo } from "@hono/node-server/conninfo";
+import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { getCookie } from "hono/cookie";
-import { AuthRefusal, type Auth, type NewLogin } from "./auth";
+import type { AttemptLimit } from "./attempt-limit";
+import { AuthBusy, AuthRefusal, type Auth, type NewLogin } from "./auth";
 import { clearLoginCookie, setLoginCookie, type LoginCookie } from "./login-cookie";
 import type { Login } from "./logins";
 
 export interface AuthRoutesOptions {
   auth: Auth;
   cookie: LoginCookie;
+  attempts: AttemptLimit;
   onLogout: (login: Login) => void;
 }
 
-export function authRoutes({ auth, cookie, onLogout }: AuthRoutesOptions): Hono {
+export function authRoutes({ auth, cookie, attempts, onLogout }: AuthRoutesOptions): Hono {
   const routes = new Hono();
   const tokenOf = (c: Context) => getCookie(c, cookie.name);
   const logIn = (c: Context, { token }: NewLogin) => {
@@ -20,9 +23,13 @@ export function authRoutes({ auth, cookie, onLogout }: AuthRoutesOptions): Hono 
 
   routes.onError((error, c) => {
     if (error instanceof AuthRefusal) return c.json({ error: error.message }, 403);
+    if (error instanceof AuthBusy) return c.json({ error: error.message }, 429);
     if (error instanceof BadRequest) return c.json({ error: error.message }, 400);
     throw error;
   });
+
+  routes.use("/enroll/*", limitedBy(attempts));
+  routes.use("/login/*", limitedBy(attempts));
 
   routes.get("/state", async (c) => {
     const token = tokenOf(c);
@@ -62,6 +69,16 @@ export function authRoutes({ auth, cookie, onLogout }: AuthRoutesOptions): Hono 
   });
 
   return routes;
+}
+
+function limitedBy(attempts: AttemptLimit): MiddlewareHandler {
+  return async (c, next) => {
+    const address = getConnInfo(c).remote.address ?? "unknown";
+    if (!attempts.take(address)) {
+      return c.json({ error: "too many attempts, wait a minute and try again" }, 429);
+    }
+    await next();
+  };
 }
 
 class BadRequest extends Error {}

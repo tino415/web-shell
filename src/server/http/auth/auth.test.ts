@@ -82,31 +82,27 @@ describe("the enroll code", () => {
     expect((await server.enroll(code, "desktop")).status).toBe(403);
   });
 
-  test("five wrong tries spend the code", async () => {
+  test("wrong tries from anyone leave the code usable", async () => {
     const code = await server.issueCode();
-    for (let attempt = 0; attempt < 5; attempt++) {
-      await server.post("/api/auth/enroll/options", { code: "WRONG" });
-    }
-
-    expect((await server.enroll(code)).status).toBe(403);
-  });
-
-  test("four wrong tries leave the code usable", async () => {
-    const code = await server.issueCode();
-    for (let attempt = 0; attempt < 4; attempt++) {
+    for (let attempt = 0; attempt < 10; attempt++) {
       await server.post("/api/auth/enroll/options", { code: "WRONG" });
     }
 
     expect((await server.enroll(code)).status).toBe(200);
   });
 
-  test("parallel wrong tries are all counted", async () => {
-    const code = await server.issueCode();
-    await Promise.all(
-      Array.from({ length: 5 }, () => server.post("/api/auth/enroll/options", { code: "WRONG" })),
-    );
+  test("wrong tries are slowed down to a few a minute", async () => {
+    await server.issueCode();
+    const wrongTry = () => server.post("/api/auth/enroll/options", { code: "WRONG" });
+    for (let attempt = 0; attempt < 30; attempt++) expect((await wrongTry()).status).toBe(403);
 
-    expect((await server.enroll(code)).status).toBe(403);
+    const refused = await wrongTry();
+    expect(refused.status).toBe(429);
+    expect(await refused.json()).toEqual({
+      error: "too many attempts, wait a minute and try again",
+    });
+    server.clock.advance(minutes);
+    expect((await wrongTry()).status).toBe(403);
   });
 
   test("a code issued while the server runs is picked up", async () => {
@@ -274,6 +270,29 @@ describe("login with a passkey", () => {
       response: { id: "intruder", challenge },
     });
     expect(response.status).toBe(403);
+  });
+
+  test("while the pending challenges fill the store, a new one is refused", async () => {
+    const roomy = await startTestServer({
+      options: { authAttempts: { burst: 1000, refillMs: 1 } },
+    });
+    await roomy.enrolledLogin("phone");
+    const options = () => roomy.post("/api/auth/login/options");
+    const pending = await options();
+    for (let attempt = 1; attempt < 64; attempt++) await options();
+
+    const refused = await options();
+    expect(refused.status).toBe(429);
+    expect(await refused.json()).toEqual({
+      error: "too many logins are pending, try again in a few minutes",
+    });
+    const { challenge } = (await pending.json()) as { challenge: string };
+    const verified = await roomy.post("/api/auth/login/verify", {
+      challenge,
+      response: { id: "phone", challenge, key: "key-of-phone" },
+    });
+    await roomy.close();
+    expect(verified.status).toBe(200);
   });
 
   test("a malformed body is a bad request", async () => {
