@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { TargetSummary } from "../../shared/machine";
+import { keptOutputLength } from "../../shared/output-limit";
 import type {
   BlockId,
   BlockSignal,
@@ -57,7 +58,6 @@ interface Session {
   blocks: Map<BlockId, Block>;
 }
 
-const oneMebibyte = 1024 * 1024;
 const closingSignals: readonly BlockSignal[] = ["HUP", "TERM", "KILL"];
 
 export class SessionManager {
@@ -79,7 +79,7 @@ export class SessionManager {
     this.history = options.history;
     this.now = options.now ?? Date.now;
     this.newId = options.newId ?? randomUUID;
-    this.outputCapacity = options.outputCapacity ?? oneMebibyte;
+    this.outputCapacity = options.outputCapacity ?? keptOutputLength;
     this.flushIntervalMs = options.flushIntervalMs ?? 16;
     this.maxExitedBlocks = options.maxExitedBlocks ?? 200;
     this.closeGraceMs = options.closeGraceMs ?? 2000;

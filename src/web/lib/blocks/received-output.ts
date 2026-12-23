@@ -1,3 +1,5 @@
+import { keptOutputLength } from "../../../shared/output-limit";
+
 export interface ReceivedOutput {
   data: string;
   end: number;
@@ -5,8 +7,6 @@ export interface ReceivedOutput {
 }
 
 export const nothingReceived: ReceivedOutput = { data: "", end: 0, cut: false };
-
-export const keptOutputLength = 1024 * 1024;
 
 export interface OutputChunk {
   offset: number;

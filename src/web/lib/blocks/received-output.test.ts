@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  keptOutputLength,
-  nothingReceived,
-  receiveChunk,
-  type ReceivedOutput,
-} from "./received-output";
+import { keptOutputLength } from "../../../shared/output-limit";
+import { nothingReceived, receiveChunk, type ReceivedOutput } from "./received-output";
 
 function receiveAll(chunks: [number, string][]): ReceivedOutput {
   return chunks.reduce(
