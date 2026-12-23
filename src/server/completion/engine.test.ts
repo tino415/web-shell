@@ -1,0 +1,322 @@
+import { describe, expect, test } from "vitest";
+import type { CompletionResult } from "../../shared/completion";
+import { applyCandidate } from "../../shared/shell";
+import type { CapturedRun } from "../target/target";
+import { createCompleter } from "./engine";
+import { FakeCompletionTarget, entries, noBashAnswer } from "./fakeTarget";
+
+const session = "session";
+
+function completeAt(target: FakeCompletionTarget, line: string, options = {}) {
+  return createCompleter(options).complete(target, session, { line, cursor: line.length });
+}
+
+function inserted(result: CompletionResult): string[] {
+  return result.candidates.map(({ insertText }) => insertText);
+}
+
+describe("command position", () => {
+  test("names that start with the word, then names containing it", async () => {
+    const target = new FakeCompletionTarget();
+    target.commandNames = ["agit", "git", "gitk", "ls"];
+    const result = await completeAt(target, "ls | gi");
+    expect(result).toMatchObject({ replaceStart: 5, replaceEnd: 7, truncated: false });
+    expect(result.candidates).toEqual([
+      { insertText: "git", label: "git", kind: "command", source: "commands", appendSpace: true },
+      { insertText: "gitk", label: "gitk", kind: "command", source: "commands", appendSpace: true },
+      { insertText: "agit", label: "agit", kind: "command", source: "commands", appendSpace: true },
+    ]);
+  });
+
+  test("a supplied ranking orders the names", async () => {
+    const target = new FakeCompletionTarget();
+    target.commandNames = ["cat", "ls", "make"];
+    const ranking = { timesRun: async () => new Map([["make", 4]]) };
+    expect(inserted(await completeAt(target, "", { ranking }))).toEqual(["make", "cat", "ls"]);
+  });
+
+  test("a failing ranking falls back to alphabetical order", async () => {
+    const target = new FakeCompletionTarget();
+    target.commandNames = ["cat", "ls"];
+    const ranking = { timesRun: () => Promise.reject(new Error("unreadable")) };
+    expect(inserted(await completeAt(target, "", { ranking }))).toEqual(["cat", "ls"]);
+  });
+
+  test("a word with a slash completes a path", async () => {
+    const target = new FakeCompletionTarget();
+    target.directories["./"] = entries("build.sh bin/ .hidden");
+    expect(inserted(await completeAt(target, "./b"))).toEqual(["./build.sh", "./bin/"]);
+  });
+
+  test("more than 500 names are cut and marked truncated", async () => {
+    const target = new FakeCompletionTarget();
+    target.commandNames = Array.from({ length: 700 }, (_, index) => `cmd${index}`);
+    const result = await completeAt(target, "");
+    expect(result.candidates).toHaveLength(500);
+    expect(result.truncated).toBe(true);
+  });
+});
+
+describe("arguments from bash-completion", () => {
+  test("the whole word is replaced, quotes included, by quoted values", async () => {
+    const target = new FakeCompletionTarget();
+    target.bashAnswer = async () => ({ ...noBashAnswer, words: ["my value", "plain"] });
+    const result = await completeAt(target, 'echo x | tool "my');
+    expect(target.bashLines).toEqual(["tool 'my"]);
+    expect(result).toMatchObject({ replaceStart: 14, replaceEnd: 17 });
+    expect(inserted(result)).toEqual(["'my value'", "plain"]);
+    const edit = applyCandidate('echo x | tool "my', result, result.candidates[0]!);
+    expect(edit.line).toBe("echo x | tool 'my value' ");
+  });
+
+  test("a word put back before a wordbreak stays in the replaced value", async () => {
+    const target = new FakeCompletionTarget();
+    target.bashAnswer = async () => ({ ...noBashAnswer, words: ["Compression=yes"] });
+    const result = await completeAt(target, "ssh -o Compression=y");
+    expect(result).toMatchObject({ replaceStart: 7, replaceEnd: 20 });
+    expect(result.candidates).toEqual([
+      {
+        insertText: "Compression=yes",
+        label: "Compression=yes",
+        kind: "value",
+        source: "bash-completion",
+        appendSpace: true,
+      },
+    ]);
+  });
+
+  test("files from the listing get their kinds, hidden ones only for a dot", async () => {
+    const target = new FakeCompletionTarget();
+    target.directories[""] = entries("sub/ file.txt .hidden -dash");
+    target.bashAnswer = async () => ({
+      ...noBashAnswer,
+      filenames: true,
+      words: ["sub", "file.txt", ".hidden", "-dash"],
+    });
+    const result = await completeAt(target, "cat ");
+    expect(result.candidates).toEqual([
+      {
+        insertText: "sub/",
+        label: "sub/",
+        kind: "directory",
+        source: "bash-completion",
+        appendSpace: false,
+      },
+      {
+        insertText: "file.txt",
+        label: "file.txt",
+        kind: "file",
+        source: "bash-completion",
+        appendSpace: true,
+      },
+      {
+        insertText: "./-dash",
+        label: "-dash",
+        kind: "file",
+        source: "bash-completion",
+        appendSpace: true,
+      },
+    ]);
+  });
+
+  test("a spec that falls back to files lists the directory of the word", async () => {
+    const target = new FakeCompletionTarget();
+    target.directories["src/"] = entries("main.ts lib/ .cache/");
+    target.bashAnswer = async () => ({ ...noBashAnswer, fallBackToFiles: true });
+    expect(inserted(await completeAt(target, "tool src/"))).toEqual(["src/main.ts", "src/lib/"]);
+    expect(inserted(await completeAt(target, "tool src/.c"))).toEqual(["src/.cache/"]);
+  });
+
+  test("a failing bash completion falls back to files", async () => {
+    const target = new FakeCompletionTarget();
+    target.directories[""] = entries("a.txt");
+    target.bashAnswer = () => Promise.reject(new Error("agent gone"));
+    expect(inserted(await completeAt(target, "tool "))).toEqual(["a.txt"]);
+  });
+
+  test("duplicates are dropped and the source order is kept", async () => {
+    const target = new FakeCompletionTarget();
+    target.bashAnswer = async () => ({ ...noBashAnswer, words: ["b", "a", "b", "c"] });
+    expect(inserted(await completeAt(target, "tool "))).toEqual(["b", "a", "c"]);
+  });
+});
+
+describe("arguments from a cobra program", () => {
+  const cobraSpec = { ...noBashAnswer, completionFunction: "__start_tool", words: ["fallback"] };
+  const answering =
+    (main: string, help = ":4\n"): ((options: { argv: string[] }) => Promise<CapturedRun>) =>
+    async () => ({ exitCode: 0, stdout: `${main}\n\x1e\n${help}`, timedOut: false });
+
+  test("the program is asked with the words after it and the word under the cursor", async () => {
+    const target = new FakeCompletionTarget();
+    target.bashAnswer = async () => cobraSpec;
+    target.captureAnswer = answering("run\tRun it\n:4\n", "run\n:4\n");
+    const result = await completeAt(target, "tool --debug 'r");
+    expect(target.captures[0]?.argv.slice(5)).toEqual(["web-shell-cobra", "tool", "--debug", "r"]);
+    expect(target.captures[0]?.sessionId).toBe(session);
+    expect(result.candidates).toEqual([
+      {
+        insertText: "run",
+        label: "run",
+        description: "Run it",
+        kind: "subcommand",
+        source: "program",
+        appendSpace: true,
+      },
+    ]);
+  });
+
+  test.each([
+    ["an error directive", { exitCode: 0, stdout: "x\n:1\n\n\x1e\n:4\n", timedOut: false }],
+    ["a timeout", { exitCode: 124, stdout: "", timedOut: true }],
+    ["a failed run", { exitCode: 2, stdout: "x\n:4\n", timedOut: false }],
+    ["no directive", { exitCode: 0, stdout: "usage: tool\n", timedOut: false }],
+  ])("%s falls back to the bash-completion words", async (_, run) => {
+    const target = new FakeCompletionTarget();
+    target.bashAnswer = async () => cobraSpec;
+    target.captureAnswer = async () => run;
+    expect(inserted(await completeAt(target, "tool "))).toEqual(["fallback"]);
+  });
+
+  test("an empty answer that allows files lists files", async () => {
+    const target = new FakeCompletionTarget();
+    target.directories[""] = entries("a.yaml b.txt dir/");
+    target.bashAnswer = async () => cobraSpec;
+    target.captureAnswer = answering(":0\n");
+    expect(inserted(await completeAt(target, "tool "))).toEqual(["a.yaml", "b.txt", "dir/"]);
+    target.captureAnswer = answering("yaml\n:8\n");
+    expect(inserted(await completeAt(target, "tool --file="))).toEqual([
+      "--file=a.yaml",
+      "--file=dir/",
+    ]);
+    target.captureAnswer = answering(":16\n");
+    expect(inserted(await completeAt(target, "tool "))).toEqual(["dir/"]);
+  });
+});
+
+describe("variables", () => {
+  const variablesTarget = () => {
+    const target = new FakeCompletionTarget();
+    target.captureAnswer = async () => ({
+      exitCode: 0,
+      stdout: "HOME\nHOSTNAME\nPATH\n",
+      timedOut: false,
+    });
+    return target;
+  };
+
+  test("$NA becomes $NAME", async () => {
+    const result = await completeAt(variablesTarget(), "echo $HO");
+    expect(result).toMatchObject({ replaceStart: 5, replaceEnd: 8 });
+    expect(result.candidates[0]).toEqual({
+      insertText: "$HOME",
+      label: "HOME",
+      kind: "variable",
+      source: "variables",
+      appendSpace: true,
+    });
+    expect(inserted(result)).toEqual(["$HOME", "$HOSTNAME"]);
+  });
+
+  test("${NA becomes ${NAME}, over a closing brace already there", async () => {
+    const target = variablesTarget();
+    const completer = createCompleter();
+    const open = await completer.complete(target, session, { line: 'echo "${PA', cursor: 10 });
+    expect(open).toMatchObject({ replaceStart: 6, replaceEnd: 10 });
+    expect(open.candidates[0]).toMatchObject({ insertText: "${PATH}", appendSpace: false });
+    const closed = await completer.complete(target, session, { line: "echo ${PA}/x", cursor: 9 });
+    expect(closed).toMatchObject({ replaceStart: 5, replaceEnd: 10 });
+  });
+});
+
+describe("files", () => {
+  test("a redirect target and an assignment value complete files", async () => {
+    const target = new FakeCompletionTarget();
+    target.directories[""] = entries("out.txt other/");
+    target.directories["/us"] = [];
+    target.directories["/"] = entries("usr/ etc/");
+    expect(inserted(await completeAt(target, "ls > ou"))).toEqual(["out.txt"]);
+    const assignment = await completeAt(target, "FOO=/us");
+    expect(assignment).toMatchObject({ replaceStart: 4, replaceEnd: 7 });
+    expect(inserted(assignment)).toEqual(["/usr/"]);
+  });
+
+  test("no position gives nothing", async () => {
+    expect(await completeAt(new FakeCompletionTarget(), "ls # co")).toEqual({
+      replaceStart: 7,
+      replaceEnd: 7,
+      candidates: [],
+      truncated: false,
+    });
+  });
+});
+
+describe("around the layers", () => {
+  test("a target that throws gives an empty answer", async () => {
+    const target = new FakeCompletionTarget();
+    target.summary = () => {
+      throw new Error("broken");
+    };
+    expect(await completeAt(target, "gi")).toEqual({
+      replaceStart: 2,
+      replaceEnd: 2,
+      candidates: [],
+      truncated: false,
+    });
+  });
+
+  test("a hanging target gives an answer within the time limit", async () => {
+    const target = new FakeCompletionTarget();
+    target.bashAnswer = () => new Promise(() => {});
+    target.listDirectory = () => new Promise(() => {});
+    const started = Date.now();
+    expect((await completeAt(target, "tool ", { timeLimitMs: 200 })).candidates).toEqual([]);
+    expect(Date.now() - started).toBeLessThan(1_000);
+  });
+
+  test("identical requests in flight share one answer", async () => {
+    const target = new FakeCompletionTarget();
+    let release = () => {};
+    target.bashAnswer = () =>
+      new Promise((resolve) => (release = () => resolve({ ...noBashAnswer, words: ["x"] })));
+    const completer = createCompleter({ cacheLifetimeMs: 0 });
+    const request = { line: "tool ", cursor: 5 };
+    const first = completer.complete(target, session, request);
+    const second = completer.complete(target, session, request);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    release();
+    expect(await first).toEqual(await second);
+    expect(target.bashLines).toHaveLength(1);
+  });
+
+  test("a repeated request is answered from the cache until the directory changes", async () => {
+    const target = new FakeCompletionTarget();
+    target.bashAnswer = async () => ({ ...noBashAnswer, words: [target.cwd] });
+    const completer = createCompleter();
+    const ask = () => completer.complete(target, session, { line: "tool ", cursor: 5 });
+    expect(inserted(await ask())).toEqual(["/home/owner"]);
+    expect(inserted(await ask())).toEqual(["/home/owner"]);
+    expect(target.bashLines).toHaveLength(1);
+    target.cwd = "/tmp";
+    expect(inserted(await ask())).toEqual(["/tmp"]);
+    expect(target.bashLines).toHaveLength(2);
+  });
+
+  test("a description source describes flags, subcommands and commands", async () => {
+    const target = new FakeCompletionTarget();
+    target.bashAnswer = async () => ({ ...noBashAnswer, words: ["--all", "value"] });
+    const asked: unknown[] = [];
+    const descriptions = {
+      describe: async (_target: unknown, _session: unknown, question: unknown) => {
+        asked.push(question);
+        return new Map([["--all", "Show all"]]);
+      },
+    };
+    const result = await completeAt(target, "tool a ", { descriptions });
+    expect(asked).toEqual([{ commandWords: ["tool", "a"], labels: ["--all"] }]);
+    expect(result.candidates.map(({ description }) => description)).toEqual([
+      "Show all",
+      undefined,
+    ]);
+  });
+});

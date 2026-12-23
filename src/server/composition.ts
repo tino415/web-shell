@@ -1,5 +1,9 @@
-import { emptyCompletion } from "../shared/completion";
+import { join } from "node:path";
 import type { Completer } from "./completion/completer";
+import { createCompleter } from "./completion/engine";
+import { historyRanking } from "./completion/historyRanking";
+import { loadConfig, type Config } from "./config";
+import { HistoryFile } from "./session/history";
 import { createLocalTarget } from "./target/local";
 import type { Target } from "./target/target";
 
@@ -8,11 +12,10 @@ export interface ServerParts {
   completer: Completer;
 }
 
-export function composeServerParts(): ServerParts {
+export function composeServerParts(config: Config = loadConfig()): ServerParts {
+  const history = new HistoryFile(join(config.home, "history.jsonl"));
   return {
     targets: [createLocalTarget()],
-    completer: {
-      complete: async (_target, _sessionId, request) => emptyCompletion(request.cursor),
-    },
+    completer: createCompleter({ ranking: historyRanking(history) }),
   };
 }
