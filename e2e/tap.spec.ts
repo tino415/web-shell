@@ -164,9 +164,9 @@ test.describe("tap mode against the machine's own completions", () => {
     await composer(shell).getByRole("button", { name: "History" }).click();
     const palette = shell.getByRole("dialog", { name: "History" });
     await palette.getByRole("searchbox", { name: "Search history" }).fill("sec");
-    await expect(palette.getByRole("button", { name: "echo second" })).toBeVisible();
+    await expect(palette.getByRole("button", { name: "echo second", exact: true })).toBeVisible();
     await screenshot(shell, "tap-history-palette");
-    await palette.getByRole("button", { name: "echo second" }).click();
+    await palette.getByRole("button", { name: "echo second", exact: true }).click();
     await expect(chip(shell, "second")).toBeVisible();
     const ran = await runByTap(shell, "echo second");
     await expect(output(ran)).toHaveText("second");
