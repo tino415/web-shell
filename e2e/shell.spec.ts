@@ -21,10 +21,11 @@ test("a failing command shows its exit code", async ({ shell }) => {
   await expect(status(failing).getByLabel("exit 3")).toHaveText("3");
 });
 
-test("cd moves the session and the header follows", async ({ shell }) => {
+test("cd moves the session and the header and page title follow", async ({ shell }) => {
   const cd = await runLine(shell, "cd /tmp");
   await expect(status(cd).getByLabel("exit 0")).toBeVisible();
   await expect(shell.getByRole("banner").getByLabel("Directory /tmp")).toBeVisible();
+  await expect(shell).toHaveTitle("/tmp · web-shell");
   const pwd = await runLine(shell, "pwd");
   await expect(output(pwd)).toHaveText("/tmp");
   await expect(pwd.getByText("/tmp", { exact: true }).first()).toBeVisible();

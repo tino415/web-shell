@@ -16,6 +16,7 @@
   import DockRow from "./DockRow.svelte";
   import Header from "./Header.svelte";
   import MenuDrawer from "./MenuDrawer.svelte";
+  import { pageTitle } from "./page-title";
   import { browserSessionMemory } from "./session-memory";
   import { ShellState } from "./shell-state.svelte";
   import { followVisualViewport } from "./visual-viewport";
@@ -78,6 +79,10 @@
     if (shell.status.kind !== "waiting") return;
     const timer = setInterval(() => (now = Date.now()), 1000);
     return () => clearInterval(timer);
+  });
+
+  $effect(() => {
+    document.title = pageTitle(shell.session?.cwd, shell.target?.facts?.home);
   });
 
   $effect(() => {
