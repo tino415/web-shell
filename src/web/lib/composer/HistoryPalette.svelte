@@ -8,6 +8,7 @@
   const savedMatching = $derived(
     composer.savedLines.filter((line) => line.includes(palette.query)),
   );
+  const unsavedMatching = $derived(palette.lines.filter((line) => !composer.isSaved(line)));
   const savedTitleId = $props.id();
   let dialog: HTMLDivElement;
   let search: HTMLInputElement;
@@ -64,7 +65,7 @@
     </section>
   {/if}
   <ul class="lines" aria-label="Matching lines">
-    {#each palette.lines as line (line)}
+    {#each unsavedMatching as line (line)}
       <li class="row">{@render lineRow(line)}</li>
     {/each}
   </ul>

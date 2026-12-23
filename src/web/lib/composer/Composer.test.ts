@@ -117,6 +117,16 @@ describe("tap mode", () => {
     expect(chipNames()).toEqual(["make, command", "test, argument"]);
   });
 
+  test("the history palette shows a saved line once, among the saved ones", async () => {
+    renderComposer("", ["git status"]);
+    await tap("History");
+    const palette = screen.getByRole("dialog", { name: "History" });
+    await within(palette).findByRole("button", { name: "Save docker ps" });
+    expect(within(palette).getAllByRole("button", { name: "git status" })).toHaveLength(1);
+    const matching = within(palette).getByRole("list", { name: "Matching lines" });
+    expect(within(matching).queryByRole("button", { name: "git status" })).toBeNull();
+  });
+
   test("the history palette filters the saved lines with its search", async () => {
     renderComposer("", ["make test", "git log --oneline"]);
     await tap("History");
