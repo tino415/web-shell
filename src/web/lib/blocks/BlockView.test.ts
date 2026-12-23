@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { maxLineLength } from "../../../shared/line-limit";
 import type { BlockSummary } from "../../../shared/protocol";
 import type { PagerKey } from "../keys/key-sequences";
 import { ClientBlock } from "./block-store.svelte";
@@ -116,11 +117,11 @@ describe("BlockView pager keys", () => {
   });
 });
 
-function finishedBlock(): ClientBlock {
+function finishedBlock(line = "make test"): ClientBlock {
   return new ClientBlock({
     id: "done",
     sessionId: "s",
-    line: "make test",
+    line,
     cwd: "/",
     startedAt: 1,
     size: { cols: 20, rows: 5 },
@@ -146,6 +147,12 @@ describe("BlockView saving the command", () => {
     await openActions();
     expect(screen.queryByRole("menuitem", { name: "Save command" })).toBeNull();
     expect(screen.getByRole("menuitem", { name: "Remove from saved" })).toBeTruthy();
+  });
+
+  it("does not offer it for a line longer than the server keeps", async () => {
+    renderBlock(finishedBlock("x".repeat(maxLineLength + 1)));
+    await openActions();
+    expect(screen.queryByRole("menuitem", { name: "Save command" })).toBeNull();
   });
 
   it("does not offer it while the block runs", async () => {

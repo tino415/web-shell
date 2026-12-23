@@ -30,6 +30,7 @@
   import { exitMark, formatDuration } from "./block-format";
   import type { ClientBlock } from "./block-store.svelte";
   import StaticOutput from "./StaticOutput.svelte";
+  import { fitsSavedCommands } from "../composer/line-limit";
 
   interface Props {
     block: ClientBlock;
@@ -68,6 +69,13 @@
     return watchForQuiet(block, quietBeforePagerKeysMs, (isQuiet) => (quiet = isQuiet));
   });
 
+  const savingActions = $derived<BlockAction[]>(
+    saved
+      ? [{ label: "Remove from saved", run: handlers.toggleSaved }]
+      : fitsSavedCommands(summary.line)
+        ? [{ label: "Save command", run: handlers.toggleSaved }]
+        : [],
+  );
   const actions = $derived<BlockAction[]>([
     { label: "Run again", run: handlers.runAgain },
     { label: "Edit in the composer", run: handlers.putBack },
@@ -83,10 +91,7 @@
             run: handlers.toggleFullScreen,
           },
         ]
-      : [
-          { label: saved ? "Remove from saved" : "Save command", run: handlers.toggleSaved },
-          { label: "Remove", run: handlers.remove },
-        ]),
+      : [...savingActions, { label: "Remove", run: handlers.remove }]),
   ]);
 
   function terminalReady(terminal: Terminal | undefined) {

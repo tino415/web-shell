@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
+import { maxLineLength } from "../../../shared/line-limit";
 import { fakeMachine } from "../../demo/fake-machine";
 import Composer from "./Composer.svelte";
 
@@ -125,6 +126,33 @@ describe("tap mode", () => {
     expect(within(palette).getAllByRole("button", { name: "git status" })).toHaveLength(1);
     const matching = within(palette).getByRole("list", { name: "Matching lines" });
     expect(within(matching).queryByRole("button", { name: "git status" })).toBeNull();
+  });
+
+  test("the history palette offers no Save for a line longer than the server keeps", async () => {
+    const long = "echo " + "x".repeat(maxLineLength);
+    const machine = fakeMachine();
+    render(Composer, {
+      props: {
+        line: "",
+        cwd: machine.cwd,
+        home: machine.home,
+        disabled: false,
+        savedLines: [],
+        complete: machine.complete,
+        searchHistory: async () => [
+          { line: long, cwd: "/", targetId: "local", ranAt: 2, exitCode: 0 },
+          { line: "ls", cwd: "/", targetId: "local", ranAt: 1, exitCode: 0 },
+        ],
+        onRun: vi.fn(),
+        onSave: vi.fn(),
+        onForget: vi.fn(),
+      },
+    });
+    await tap("History");
+    const palette = screen.getByRole("dialog", { name: "History" });
+    await within(palette).findByRole("button", { name: "Save ls" });
+    expect(within(palette).getByRole("button", { name: long })).toBeTruthy();
+    expect(within(palette).queryByRole("button", { name: `Save ${long}` })).toBeNull();
   });
 
   test("the history palette filters the saved lines with its search", async () => {

@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { ComposerState } from "./composer-state.svelte";
+  import { fitsSavedCommands } from "./line-limit";
   import PanelNotice from "./PanelNotice.svelte";
 
   let { composer }: { composer: ComposerState } = $props();
@@ -29,14 +30,16 @@
   <button type="button" class="line" onclick={() => composer.pickFromHistory(line)}>
     {line}
   </button>
-  <button
-    type="button"
-    class="keep"
-    aria-label={composer.isSaved(line) ? `Remove ${line} from saved` : `Save ${line}`}
-    onclick={() => composer.toggleSaved(line)}
-  >
-    <span aria-hidden="true">{composer.isSaved(line) ? "★" : "☆"}</span>
-  </button>
+  {#if composer.isSaved(line) || fitsSavedCommands(line)}
+    <button
+      type="button"
+      class="keep"
+      aria-label={composer.isSaved(line) ? `Remove ${line} from saved` : `Save ${line}`}
+      onclick={() => composer.toggleSaved(line)}
+    >
+      <span aria-hidden="true">{composer.isSaved(line) ? "★" : "☆"}</span>
+    </button>
+  {/if}
 {/snippet}
 
 <div class="backdrop" aria-hidden="true" onclick={() => palette.close()}></div>
