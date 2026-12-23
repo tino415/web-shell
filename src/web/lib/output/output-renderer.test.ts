@@ -22,7 +22,9 @@ describe("offscreenRenderer", () => {
 
   it("brightens bold palette colours like the terminal does", async () => {
     const output = await renderer.render("\x1b[1;32mok", size);
-    expect(output.lines[0]).toEqual([{ text: "ok", style: "color:var(--ansi-10);font-weight:bold" }]);
+    expect(output.lines[0]).toEqual([
+      { text: "ok", style: "color:var(--ansi-10);font-weight:bold" },
+    ]);
   });
 
   it("turns 256-colour and true-colour codes into hex", async () => {

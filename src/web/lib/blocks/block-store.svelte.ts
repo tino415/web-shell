@@ -1,7 +1,12 @@
 import type { BlockId, BlockSummary, TerminalSize } from "../../../shared/protocol";
 import type { OutputRenderer } from "../output/output-renderer";
 import type { RenderedOutput } from "../output/rendered-output";
-import { nothingReceived, receiveChunk, type OutputChunk, type ReceivedOutput } from "./received-output";
+import {
+  nothingReceived,
+  receiveChunk,
+  type OutputChunk,
+  type ReceivedOutput,
+} from "./received-output";
 
 export class BlockStore {
   blocks = $state.raw<ClientBlock[]>([]);

@@ -52,7 +52,10 @@ describe("ShellState", () => {
     vi.useRealTimers();
   });
 
-  async function connect(sessions: SessionSummary[], targets = [remote, local]): Promise<FakeSocket> {
+  async function connect(
+    sessions: SessionSummary[],
+    targets = [remote, local],
+  ): Promise<FakeSocket> {
     connection.start();
     const socket = sockets.latest();
     socket.open();
@@ -199,7 +202,11 @@ describe("ShellState", () => {
     const socket = await connect([newer]);
     attachAnswer(socket, newer);
     const running = shell.run("ls");
-    socket.receive({ type: "failed", requestId: requestIdOf(socket.lastSent()), message: "no such session" });
+    socket.receive({
+      type: "failed",
+      requestId: requestIdOf(socket.lastSent()),
+      message: "no such session",
+    });
     await running;
     expect(shell.notice).toBe("Could not run the command: no such session.");
   });

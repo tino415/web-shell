@@ -19,7 +19,8 @@ export interface Received {
 export function receiveChunk(output: ReceivedOutput, chunk: OutputChunk): Received {
   const chunkEnd = chunk.offset + chunk.data.length;
   if (chunkEnd <= output.end) return { output, appended: "" };
-  const appended = chunk.offset > output.end ? chunk.data : chunk.data.slice(output.end - chunk.offset);
+  const appended =
+    chunk.offset > output.end ? chunk.data : chunk.data.slice(output.end - chunk.offset);
   return {
     output: {
       data: output.data + appended,

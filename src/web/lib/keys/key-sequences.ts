@@ -21,7 +21,11 @@ export const noModifiers: Modifiers = { ctrl: false, alt: false };
 export const ctrlC = "\x03";
 export const ctrlD = "\x04";
 
-export function sequenceForKey(key: BarKey, modifiers: Modifiers, applicationCursor: boolean): string {
+export function sequenceForKey(
+  key: BarKey,
+  modifiers: Modifiers,
+  applicationCursor: boolean,
+): string {
   const modifierCode = 1 + (modifiers.alt ? 2 : 0) + (modifiers.ctrl ? 4 : 0);
   const modified = modifierCode > 1;
   switch (key) {

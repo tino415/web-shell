@@ -1,0 +1,206 @@
+<script lang="ts">
+  import type { Terminal } from "@xterm/xterm";
+  import { untrack } from "svelte";
+  import type { BlockId } from "../../../shared/protocol";
+  import type { BlockFocus } from "../keys/block-focus.svelte";
+  import type { ShellState } from "../shell/shell-state.svelte";
+  import type { TerminalLook } from "../terminal/terminal-look";
+  import { terminalSizeFor } from "../terminal/terminal-size";
+  import type { ClientBlock } from "./block-store.svelte";
+  import BlockView, { type BlockHandlers } from "./BlockView.svelte";
+
+  interface Props {
+    shell: ShellState;
+    focus: BlockFocus;
+    look: TerminalLook;
+    terminals: Map<BlockId, Terminal>;
+    onPutBack(line: string): void;
+    onCopy(text: string, what: string): void;
+  }
+
+  let { shell, focus, look, terminals, onPutBack, onCopy }: Props = $props();
+
+  let scroller: HTMLElement;
+  let content: HTMLDivElement;
+  let measureCell: HTMLSpanElement;
+  let stuckToBottom = $state(true);
+  let now = $state(Date.now());
+
+  const blocks = $derived(shell.blocks.blocks);
+  const anyRunning = $derived(blocks.some((block) => block.isRunning));
+  const home = $derived(shell.target?.facts?.home);
+
+  $effect(() => {
+    if (!anyRunning) return;
+    now = Date.now();
+    const timer = setInterval(() => (now = Date.now()), 1000);
+    return () => clearInterval(timer);
+  });
+
+  $effect(() => {
+    const observer = new ResizeObserver(() => {
+      if (stuckToBottom) scrollToBottom();
+    });
+    observer.observe(content);
+    return () => observer.disconnect();
+  });
+
+  $effect(() => {
+    const observer = new ResizeObserver(() => fitTerminalsToList());
+    observer.observe(scroller);
+    return () => observer.disconnect();
+  });
+
+  $effect(() => {
+    void look.fontSize;
+    void look.fontFamily;
+    fitTerminalsToList();
+  });
+
+  $effect(() => {
+    const ended = blocks.filter((block) => !block.isRunning).map((block) => block.id);
+    untrack(() => ended.forEach((id) => focus.blockEnded(id)));
+  });
+
+  function fitTerminalsToList() {
+    const cell = measureCell.getBoundingClientRect();
+    const style = getComputedStyle(content);
+    const padding = parseFloat(style.paddingInlineStart) + parseFloat(style.paddingInlineEnd);
+    const size = terminalSizeFor({
+      width: content.clientWidth - padding - blockPadding(),
+      height: scroller.clientHeight,
+      cellWidth: cell.width / measureCell.textContent!.length,
+      cellHeight: cell.height,
+    });
+    const fullScreen = focus.fullScreen?.blockId;
+    shell.setTerminalSize(size, new Set(fullScreen ? [fullScreen] : []));
+  }
+
+  function blockPadding(): number {
+    return 2 * parseFloat(getComputedStyle(content).getPropertyValue("--space-3"));
+  }
+
+  function onScroll() {
+    stuckToBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 8;
+  }
+
+  function scrollToBottom() {
+    scroller.scrollTop = scroller.scrollHeight;
+  }
+
+  function jumpToLatest() {
+    stuckToBottom = true;
+    scrollToBottom();
+  }
+
+  function handlersFor(block: ClientBlock): BlockHandlers {
+    const id = block.id;
+    return {
+      interrupt: () => shell.interrupt(id),
+      runAgain: () => void shell.run(block.summary.line),
+      putBack: () => onPutBack(block.summary.line),
+      copy: onCopy,
+      remove: () => void shell.removeBlock(id),
+      toggleFullScreen: () => {
+        const leaving = focus.isFullScreen(id);
+        focus.toggleFullScreen(id);
+        if (leaving) shell.resizeBlock(id, shell.terminalSize);
+      },
+      typed: (data) => shell.input(id, focus.typed(data)),
+      focus: () => focus.focus(id),
+      alternateScreen: (active) => {
+        const wasFullScreen = focus.isFullScreen(id);
+        focus.alternateScreen(id, active);
+        if (wasFullScreen && !focus.isFullScreen(id)) shell.resizeBlock(id, shell.terminalSize);
+      },
+      fitted: (size) => {
+        if (focus.isFullScreen(id)) shell.resizeBlock(id, size);
+      },
+      terminalReady: (terminal) => {
+        if (terminal) terminals.set(id, terminal);
+        else terminals.delete(id);
+      },
+    };
+  }
+</script>
+
+<div class="list" bind:this={scroller} onscroll={onScroll}>
+  <span class="measure" bind:this={measureCell} aria-hidden="true">
+    WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW
+  </span>
+  <div class="content" bind:this={content}>
+    {#if blocks.length === 0}
+      <p class="empty">
+        {shell.isConnected
+          ? "Nothing has run here yet."
+          : "Not connected: the blocks show once the shell connects."}
+      </p>
+    {/if}
+    <section class="blocks" aria-label="Blocks">
+      {#each blocks as block (block.id)}
+        <BlockView
+          {block}
+          {look}
+          {home}
+          {now}
+          focused={focus.focused === block.id}
+          fullScreen={focus.isFullScreen(block.id)}
+          handlers={handlersFor(block)}
+        />
+      {/each}
+    </section>
+  </div>
+  {#if !stuckToBottom}
+    <button type="button" class="latest" onclick={jumpToLatest}>Jump to the latest</button>
+  {/if}
+</div>
+
+<style>
+  .list {
+    min-block-size: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .content {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    min-block-size: 100%;
+    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+  }
+
+  .measure {
+    position: absolute;
+    visibility: hidden;
+    white-space: pre;
+    font-family: var(--font-mono);
+    font-size: var(--terminal-font-size);
+    line-height: normal;
+    pointer-events: none;
+  }
+
+  .empty {
+    margin: auto;
+    padding: var(--space-4);
+    color: var(--color-muted);
+    text-align: center;
+  }
+
+  .latest {
+    position: sticky;
+    inset-block-end: var(--space-2);
+    display: block;
+    margin: 0 auto;
+    min-block-size: var(--size-tap);
+    padding: 0 var(--space-4);
+    border: 1px solid var(--color-border);
+    border-radius: 999px;
+    background: var(--color-raised);
+    color: var(--color-text);
+    font: inherit;
+    box-shadow: 0 4px 12px rgb(0 0 0 / 0.25);
+    cursor: pointer;
+  }
+</style>

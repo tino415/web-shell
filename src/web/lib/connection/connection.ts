@@ -1,9 +1,4 @@
-import type {
-  ClientMessage,
-  RequestId,
-  ServerMessage,
-  SessionId,
-} from "../../../shared/protocol";
+import type { ClientMessage, RequestId, ServerMessage, SessionId } from "../../../shared/protocol";
 
 export type ConnectionStatus =
   | { kind: "connecting" }
@@ -37,7 +32,7 @@ export interface ConnectionOptions {
 type RequestMessage = Extract<ClientMessage, { requestId: RequestId }>;
 type RequestType = RequestMessage["type"];
 type Without<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
-export type Request<K extends RequestType> = Without<Extract<RequestMessage, { type: K }>, "requestId">;
+export type Request = Without<RequestMessage, "requestId">;
 export type FireAndForget = Exclude<ClientMessage, { requestId: RequestId }>;
 
 type MessageOf<K extends ServerMessage["type"]> = Extract<ServerMessage, { type: K }>;
@@ -121,19 +116,22 @@ export class Connection {
     this.open();
   }
 
-  request<K extends RequestType>(message: Request<K>, timeoutMs?: number): Promise<AnswerTo[K]> {
+  request<M extends Request>(message: M, timeoutMs?: number): Promise<AnswerTo[M["type"]]> {
     const requestId = `r${this.nextRequestNumber++}`;
     if (!this.socket || this.status.kind !== "open") {
       return Promise.reject(new RequestFailed("not connected"));
     }
     const socket = this.socket;
-    return new Promise<AnswerTo[K]>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.pending.delete(requestId);
-        reject(new RequestFailed("the server did not answer in time"));
-      }, timeoutMs ?? this.options.requestTimeoutMs ?? defaultRequestTimeoutMs);
+    return new Promise<AnswerTo[M["type"]]>((resolve, reject) => {
+      const timer = setTimeout(
+        () => {
+          this.pending.delete(requestId);
+          reject(new RequestFailed("the server did not answer in time"));
+        },
+        timeoutMs ?? this.options.requestTimeoutMs ?? defaultRequestTimeoutMs,
+      );
       this.pending.set(requestId, {
-        resolve: (answer) => resolve(answer as AnswerTo[K]),
+        resolve: (answer) => resolve(answer as AnswerTo[M["type"]]),
         reject,
         timer,
       });

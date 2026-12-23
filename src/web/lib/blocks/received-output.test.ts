@@ -10,11 +10,23 @@ function receiveAll(chunks: [number, string][]): ReceivedOutput {
 
 describe("receiveChunk", () => {
   it("appends chunks that follow each other", () => {
-    expect(receiveAll([[0, "ab"], [2, "cd"]])).toEqual({ data: "abcd", end: 4, cut: false });
+    expect(
+      receiveAll([
+        [0, "ab"],
+        [2, "cd"],
+      ]),
+    ).toEqual({ data: "abcd", end: 4, cut: false });
   });
 
   it("ignores a chunk it already has", () => {
-    expect(receiveAll([[0, "ab"], [2, "cd"], [0, "ab"], [2, "cd"]])).toEqual({
+    expect(
+      receiveAll([
+        [0, "ab"],
+        [2, "cd"],
+        [0, "ab"],
+        [2, "cd"],
+      ]),
+    ).toEqual({
       data: "abcd",
       end: 4,
       cut: false,
@@ -31,7 +43,13 @@ describe("receiveChunk", () => {
   });
 
   it("marks the output cut and carries on when a chunk skips ahead", () => {
-    expect(receiveAll([[0, "ab"], [10, "xy"], [12, "z"]])).toEqual({
+    expect(
+      receiveAll([
+        [0, "ab"],
+        [10, "xy"],
+        [12, "z"],
+      ]),
+    ).toEqual({
       data: "abxyz",
       end: 13,
       cut: true,

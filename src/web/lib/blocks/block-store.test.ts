@@ -16,7 +16,15 @@ class RecordingRenderer implements OutputRenderer {
 const size = { cols: 40, rows: 10 };
 
 function running(id: string, startedAt = 1): BlockSummary {
-  return { id, sessionId: "s1", line: `echo ${id}`, cwd: "/", startedAt, size, state: { status: "running" } };
+  return {
+    id,
+    sessionId: "s1",
+    line: `echo ${id}`,
+    cwd: "/",
+    startedAt,
+    size,
+    state: { status: "running" },
+  };
 }
 
 function exited(id: string, startedAt = 1, exitCode = 0): BlockSummary {

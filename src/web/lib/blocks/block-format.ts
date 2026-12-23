@@ -10,9 +10,7 @@ export function formatDuration(ms: number): string {
 }
 
 export type ExitMark =
-  | { kind: "running" }
-  | { kind: "succeeded" }
-  | { kind: "failed"; text: string; spoken: string };
+  { kind: "running" } | { kind: "succeeded" } | { kind: "failed"; text: string; spoken: string };
 
 export function exitMark(state: BlockState): ExitMark {
   if (state.status === "running") return { kind: "running" };
@@ -43,7 +41,9 @@ export function shortenMiddle(path: string, maxLength: number): string {
   }
   if (tail.length === 0 || tail.length >= parts.length - headCount) {
     const keep = Math.max(1, maxLength - 1);
-    return path.slice(0, Math.ceil(keep / 2)) + "…" + path.slice(path.length - Math.floor(keep / 2));
+    return (
+      path.slice(0, Math.ceil(keep / 2)) + "…" + path.slice(path.length - Math.floor(keep / 2))
+    );
   }
   const shortened = `${head}/…/${tail.join("/")}`;
   return shortened.length <= maxLength ? shortened : "…/" + tail.at(-1)!;
