@@ -78,7 +78,7 @@
       ^C
     </button>
     <button type="button" class="done" aria-label="Back to the command line" onclick={onDone}>
-      <span aria-hidden="true">⌨</span> Command line
+      <span aria-hidden="true">⌨</span> Back
     </button>
   </div>
   <div class="row">
@@ -151,6 +151,7 @@
 
   .done {
     grid-column: span 2;
+    white-space: nowrap;
     font-family: var(--font-ui);
     color: var(--color-accent);
   }

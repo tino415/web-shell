@@ -91,10 +91,21 @@ test.describe("the page fits the screen it is on", () => {
       expect(box.height, `${name} is a tap high`).toBeGreaterThanOrEqual(44);
     }
     expect(await shell.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+    const back = keys.getByRole("button", { name: "Back to the command line" });
+    expect(await heightOfItsText(back), "the way back fits on one line").toBeLessThan(24);
     await keys.getByRole("button", { name: "Ctrl-D" }).click();
     await expect(status(cat).getByLabel("exit 0")).toBeVisible();
   });
 });
+
+async function heightOfItsText(element: Locator): Promise<number> {
+  return element.evaluate((button) => {
+    const range = document.createRange();
+    range.selectNodeContents(button);
+    const rects = [...range.getClientRects()].filter((rect) => rect.height > 0);
+    return Math.max(...rects.map((rect) => rect.bottom)) - Math.min(...rects.map((rect) => rect.top));
+  });
+}
 
 async function partsCutShort(row: Locator): Promise<string[]> {
   return row.evaluate((element) =>
