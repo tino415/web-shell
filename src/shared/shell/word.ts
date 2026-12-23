@@ -28,6 +28,10 @@ export function isAssignmentWord(text: string): boolean {
   return assignmentPrefix.test(text);
 }
 
+export function assignmentValueOffset(text: string): number | null {
+  return assignmentPrefix.exec(text)?.[0].length ?? null;
+}
+
 const metacharacters = new Set([" ", "\t", "\n", "|", "&", ";", "(", ")", "<", ">"]);
 const assignmentPrefix = /^[A-Za-z_][A-Za-z0-9_]*(\[[^\]]*\])?\+?=/;
 const arrayAssignmentOpening = /^[A-Za-z_][A-Za-z0-9_]*(\[[^\]]*\])?\+?=$/;

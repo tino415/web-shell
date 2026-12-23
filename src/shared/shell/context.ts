@@ -1,7 +1,7 @@
 import { parseTokens, type SimpleCommand } from "./parse";
 import { unquoteWord } from "./quote";
 import { tokenize, type Span, type Token } from "./tokenize";
-import { scanWord, type OpenFrame, type ScannedWord } from "./word";
+import { assignmentValueOffset, scanWord, type OpenFrame, type ScannedWord } from "./word";
 
 export type CompletionPosition = "command" | "argument" | "redirect-target" | "variable" | "none";
 
@@ -20,6 +20,7 @@ export interface CompletionContext {
   commandWords: string[];
   wordIndex: number;
   word: CursorWord;
+  assignmentValue?: CursorWord;
 }
 
 export function completionContext(line: string, cursor: number): CompletionContext {
@@ -74,23 +75,34 @@ function wordContext(
     };
   }
   const insideParameter = scanned?.unclosed.at(-1)?.kind === "parameter";
+  const word: CursorWord = {
+    start: cursorToken.start,
+    end: cursor,
+    raw: cursorToken.text,
+    unquoted: unquoteWord(cursorToken.text),
+    quote,
+  };
+  const assignmentValue =
+    place.inAssignment && !insideParameter ? assignmentValueOf(word) : undefined;
   return {
     ...common,
     position: insideParameter ? "none" : place.position,
-    word: {
-      start: cursorToken.start,
-      end: cursor,
-      raw: cursorToken.text,
-      unquoted: unquoteWord(cursorToken.text),
-      quote,
-    },
+    word,
+    ...(assignmentValue === undefined ? {} : { assignmentValue }),
   };
+}
+
+function assignmentValueOf(word: CursorWord): CursorWord | undefined {
+  const offset = assignmentValueOffset(word.raw);
+  if (offset === null) return undefined;
+  const raw = word.raw.slice(offset);
+  return { ...word, start: word.start + offset, raw, unquoted: unquoteWord(raw) };
 }
 
 function placeOf(
   cursorToken: Token,
   command: SimpleCommand | undefined,
-): { position: CompletionPosition; wordsBefore: Token[] } {
+): { position: CompletionPosition; wordsBefore: Token[]; inAssignment?: true } {
   if (command === undefined) return { position: "command", wordsBefore: [] };
   const index = command.words.findIndex((word) => sameSpan(word, cursorToken));
   if (index === 0) return { position: "command", wordsBefore: [] };
@@ -99,7 +111,7 @@ function placeOf(
     return { position: "redirect-target", wordsBefore: command.words };
   }
   if (command.assignments.some((assignment) => sameSpan(assignment, cursorToken))) {
-    return { position: "none", wordsBefore: [] };
+    return { position: "none", wordsBefore: [], inAssignment: true };
   }
   return { position: "command", wordsBefore: [] };
 }

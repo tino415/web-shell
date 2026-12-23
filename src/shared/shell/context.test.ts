@@ -125,6 +125,29 @@ describe("after operators", () => {
     expect(atEnd("FOO=ba").position).toBe("none");
   });
 
+  test("an assignment value is offered as a word of its own", () => {
+    expect(atEnd("FOO=/us")).toMatchObject({
+      position: "none",
+      word: { start: 0, raw: "FOO=/us" },
+      assignmentValue: { start: 4, end: 7, raw: "/us", unquoted: "/us", quote: "none" },
+    });
+    expect(atEnd("A=1 B+='my fi").assignmentValue).toEqual({
+      start: 7,
+      end: 13,
+      raw: "'my fi",
+      unquoted: "my fi",
+      quote: "single",
+    });
+    expect(atEnd("FOO=").assignmentValue).toMatchObject({ start: 4, raw: "", unquoted: "" });
+  });
+
+  test("only an assignment prefix has an assignment value", () => {
+    expect(atEnd("make CC=gc").assignmentValue).toBeUndefined();
+    expect(atEnd("FOO=1 ma").assignmentValue).toBeUndefined();
+    expect(atEnd("FOO=${PATH:-/u").assignmentValue).toBeUndefined();
+    expect(atEnd("FOO=$HO").assignmentValue).toBeUndefined();
+  });
+
   test("a keyword before a command does not belong to it", () => {
     expect(atEnd("for f in *; do ec")).toMatchObject({ position: "command", commandLine: "ec" });
     expect(atEnd("if gre")).toMatchObject({ position: "command", commandLine: "gre" });
