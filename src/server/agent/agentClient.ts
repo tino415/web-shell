@@ -31,6 +31,8 @@ export interface AgentClientOptions {
   graceMs?: number;
 }
 
+const goodbyeTimeoutMs = 2_000;
+
 export class AgentTimeoutError extends Error {}
 
 export class AgentFailure extends Error {}
@@ -207,6 +209,7 @@ class AgentConnection {
 
   async close(): Promise<void> {
     if (!this.#alive) return;
+    await this.exchange("goodbye", [], goodbyeTimeoutMs, goodbyeTimeoutMs).catch(() => undefined);
     this.process.input.end();
     const exitedInTime = await Promise.race([
       this.process.exited.then(() => true),

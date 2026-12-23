@@ -16,7 +16,7 @@ agent_main() {
   trap 'exit 143' TERM
   agent_write_scripts
   agent_serve
-  agent_remove_kept_sessions
+  if [[ -n ${agent_goodbye:-} ]]; then agent_remove_kept_sessions; fi
 }
 
 agent_take_streams() {
@@ -31,7 +31,8 @@ agent_make_runtime_directory() {
 }
 
 # Sessions kept for a client live beside the runtime directory, so that an agent killed after a
-# timeout leaves them to the next agent of the same client. Only a clean end of input removes them.
+# timeout, or cut off with its connection, leaves them to the next agent of the same client. Only
+# the client's goodbye removes them.
 agent_remove_kept_sessions() {
   [[ -L $agent_runtime/sessions ]] && rm -rf -- "$(readlink -- "$agent_runtime/sessions")"
 }
@@ -101,6 +102,11 @@ agent_answer() {
     printf -v value '%b' "${field//[%]/$escape}"
     arguments+=("$value")
   done
+  if [[ ${arguments[0]:-} == goodbye ]]; then
+    agent_goodbye=1
+    agent_send "$id" ok /dev/null
+    return
+  fi
   agent_run_worker "$deadline" "${arguments[@]}"
   agent_reply "$id" "$agent_worker_status"
 }

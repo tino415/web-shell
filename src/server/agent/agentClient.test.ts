@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, statSync } from "node:fs";
+import { appendFileSync, existsSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { startLocalAgent } from "../target/local";
@@ -110,6 +110,31 @@ describe("the agent started from its file", () => {
     await client.stop();
     expect(isRunning(agent)).toBe(false);
     expect(agentProcessesMentioning(hello.runtimeDirectory)).toEqual([]);
+  });
+});
+
+describe("kept sessions", () => {
+  it("outlive an agent whose input ended without a goodbye, as over a lost connection", async () => {
+    const started: AgentProcess[] = [];
+    const client = clientFor(() => {
+      const agent = startLocalAgent(process.env);
+      started.push(agent);
+      return agent;
+    });
+    await client.request("open-session", ["ab12"], 20_000);
+    const lost = started[0] as AgentProcess;
+    lost.input.end();
+    await lost.exited;
+
+    expect((await client.request("resume-session", ["ab12"], 20_000)).toString()).toBe("kept");
+  });
+
+  it("are removed once the client stops the agent", async () => {
+    const client = clientFor(() => startLocalAgent(process.env));
+    await client.start();
+    const sessions = realpathSync(join((await client.start()).runtimeDirectory, "sessions"));
+    await client.stop();
+    expect(existsSync(sessions)).toBe(false);
   });
 });
 
