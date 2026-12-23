@@ -103,7 +103,9 @@ async function heightOfItsText(element: Locator): Promise<number> {
     const range = document.createRange();
     range.selectNodeContents(button);
     const rects = [...range.getClientRects()].filter((rect) => rect.height > 0);
-    return Math.max(...rects.map((rect) => rect.bottom)) - Math.min(...rects.map((rect) => rect.top));
+    return (
+      Math.max(...rects.map((rect) => rect.bottom)) - Math.min(...rects.map((rect) => rect.top))
+    );
   });
 }
 
