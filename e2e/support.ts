@@ -1,0 +1,121 @@
+import { expect, test as base, type Locator, type Page } from "@playwright/test";
+import { execFileSync } from "node:child_process";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+
+export function issueEnrollCode(): string {
+  const printed = execFileSync("node", ["dist/server/main.js", "enroll"], {
+    env: {
+      ...process.env,
+      WEB_SHELL_HOME: process.env.WEB_SHELL_E2E_HOME,
+      WEB_SHELL_ORIGIN: process.env.WEB_SHELL_E2E_ORIGIN,
+    },
+    encoding: "utf8",
+  });
+  const code = /^ {2}(\S+)$/m.exec(printed)?.[1];
+  if (!code) throw new Error(`no enroll code in: ${printed}`);
+  return code;
+}
+
+export async function addVirtualAuthenticator(page: Page): Promise<void> {
+  const devtools = await page.context().newCDPSession(page);
+  await devtools.send("WebAuthn.enable");
+  await devtools.send("WebAuthn.addVirtualAuthenticator", {
+    options: {
+      protocol: "ctap2",
+      transport: "internal",
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+      automaticPresenceSimulation: true,
+    },
+  });
+}
+
+export async function enroll(page: Page): Promise<void> {
+  await page.goto(`/enroll?code=${issueEnrollCode()}`);
+  await page.getByRole("button", { name: "Create passkey" }).click();
+  await expect(page.getByRole("button", { name: "Menu" })).toBeVisible();
+  await expect(connectionStatus(page)).toHaveText("Connected");
+}
+
+export function connectionStatus(page: Page): Locator {
+  return page.getByRole("banner").getByRole("status");
+}
+
+export async function startFreshSession(page: Page): Promise<void> {
+  await page.getByRole("button", { name: "Menu" }).click();
+  const menu = page.getByRole("dialog", { name: "Menu" });
+  await menu
+    .getByRole("button", { name: /^New session on / })
+    .first()
+    .click();
+  await expect(menu).toBeHidden();
+  await expect(page.getByRole("article")).toHaveCount(0);
+  await expect(composer(page)).toBeVisible();
+}
+
+export function composer(page: Page): Locator {
+  return page.getByRole("region", { name: "Command composer" });
+}
+
+export async function runLine(page: Page, line: string): Promise<Locator> {
+  const commandLine = composer(page).getByRole("combobox", { name: "Command line" });
+  if (!(await commandLine.isVisible())) {
+    await composer(page).getByRole("button", { name: "Keyboard", pressed: false }).click();
+  }
+  await commandLine.fill(line);
+  const before = await blocksRunning(page, line).count();
+  await composer(page).getByRole("button", { name: "Run" }).click();
+  const runAnyway = composer(page).getByRole("button", { name: "Run anyway" });
+  if (await runAnyway.isVisible()) await runAnyway.click();
+  await expect(blocksRunning(page, line)).toHaveCount(before + 1);
+  return blocksRunning(page, line).last();
+}
+
+function blocksRunning(page: Page, line: string): Locator {
+  return page.getByRole("article", { name: line, exact: true });
+}
+
+export function block(page: Page, line: string): Locator {
+  return blocksRunning(page, line).last();
+}
+
+export function output(block: Locator): Locator {
+  return block.getByRole("region", { name: "Output" });
+}
+
+export function status(block: Locator): Locator {
+  return block.getByRole("status", { name: "Status" });
+}
+
+export async function screenshot(page: Page, name: string): Promise<void> {
+  const directory = process.env.WEB_SHELL_SCREENSHOTS;
+  if (!directory) return;
+  mkdirSync(directory, { recursive: true });
+  await page.screenshot({ path: join(directory, `${test.info().project.name}-${name}.png`) });
+}
+
+export const test = base.extend<{ shell: Page }>({
+  shell: async ({ page }, use) => {
+    await addVirtualAuthenticator(page);
+    await enroll(page);
+    await startFreshSession(page);
+    await use(page);
+    await closeCurrentSession(page);
+  },
+});
+
+async function closeCurrentSession(page: Page): Promise<void> {
+  const leaveFullScreen = page.getByRole("button", { name: "Leave full screen" });
+  if (await leaveFullScreen.isVisible()) await leaveFullScreen.click();
+  await page.getByRole("button", { name: "Menu" }).click();
+  const menu = page.getByRole("dialog", { name: "Menu" });
+  await menu
+    .getByRole("listitem")
+    .filter({ has: page.locator("[aria-current=true]") })
+    .getByRole("button", { name: /^Close session on / })
+    .click();
+}
+
+export { expect };

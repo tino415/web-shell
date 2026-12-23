@@ -219,6 +219,10 @@
     display: none;
   }
 
+  .fullscreen .head {
+    align-items: center;
+  }
+
   .fullscreen .line {
     white-space: nowrap;
     overflow: hidden;
