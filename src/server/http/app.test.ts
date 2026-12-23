@@ -1,3 +1,4 @@
+import { request as httpRequest } from "node:http";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { startTestServer, testOrigin, type TestServer } from "./test-support";
 
@@ -141,3 +142,42 @@ describe("the origin rule", () => {
     expect(response.status).toBe(200);
   });
 });
+
+describe("the host rule", () => {
+  test("a request naming another host is refused", async () => {
+    const response = await getWithHost("/api/health", `evil.test:${server.server.port}`);
+
+    expect(response).toEqual({ status: 403, body: JSON.stringify({ error: "unknown host" }) });
+  });
+
+  test.each(["shell.test:7482", "SHELL.test:7482"])(
+    "the configured origin's host %s passes",
+    async (host) => {
+      expect((await getWithHost("/api/health", host)).status).toBe(200);
+    },
+  );
+
+  test("the origin's host on another port is refused", async () => {
+    expect((await getWithHost("/api/health", "shell.test:7483")).status).toBe(403);
+  });
+
+  test.each(["localhost", "127.0.0.1"])("%s at the listening port passes", async (name) => {
+    expect((await getWithHost("/api/health", `${name}:${server.server.port}`)).status).toBe(200);
+  });
+});
+
+function getWithHost(path: string, host: string): Promise<{ status: number; body: string }> {
+  return new Promise((resolve, reject) => {
+    const request = httpRequest(
+      { host: "127.0.0.1", port: server.server.port, path, headers: { Host: host } },
+      (response) => {
+        let body = "";
+        response.setEncoding("utf8");
+        response.on("data", (chunk: string) => (body += chunk));
+        response.on("end", () => resolve({ status: response.statusCode ?? 0, body }));
+      },
+    );
+    request.on("error", reject);
+    request.end();
+  });
+}

@@ -5,11 +5,13 @@ import type { Auth } from "./auth/auth";
 import { authRoutes } from "./auth/auth-routes";
 import type { LoginCookie } from "./auth/login-cookie";
 import type { Login } from "./auth/logins";
+import type { KnownHosts } from "./known-hosts";
 import { securityHeaders } from "./security-headers";
 import { servePage } from "./static-files";
 
 export interface AppOptions {
   origin: string;
+  knownHosts: KnownHosts;
   auth: Auth;
   cookie: LoginCookie;
   webRoot: string;
@@ -27,6 +29,7 @@ export function createApp(options: AppOptions): Hono<AppEnv> {
   });
 
   app.use(securityHeaders({ https: options.origin.startsWith("https:") }));
+  app.use(refuseUnknownHost(options.knownHosts));
   app.use(refuseForeignOriginOnStateChange(options.origin));
   app.use("/api/*", noStore, bodyLimit({ maxSize: 64 * 1024 }));
 
@@ -38,6 +41,13 @@ export function createApp(options: AppOptions): Hono<AppEnv> {
 
   app.get("*", servePage(options.webRoot));
   return app;
+}
+
+function refuseUnknownHost(knownHosts: KnownHosts): MiddlewareHandler {
+  return async (c, next) => {
+    if (!knownHosts.allows(c.req.header("host"))) return c.json({ error: "unknown host" }, 403);
+    await next();
+  };
 }
 
 const safeMethods = new Set(["GET", "HEAD", "OPTIONS"]);

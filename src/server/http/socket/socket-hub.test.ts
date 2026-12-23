@@ -61,6 +61,16 @@ describe("the upgrade", () => {
     ).rejects.toThrow("upgrade refused with 401");
   });
 
+  test("is refused when it names another host", async () => {
+    await expect(
+      TestClient.open(socketUrl(), {
+        Host: `evil.test:${server.server.port}`,
+        Origin: testOrigin,
+        Cookie: cookie,
+      }),
+    ).rejects.toThrow("upgrade refused with 403");
+  });
+
   test("is refused on another path", async () => {
     await expect(
       TestClient.open(server.url.replace("http", "ws") + "/other", {

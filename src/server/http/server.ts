@@ -10,6 +10,7 @@ import { HistoryFile, historyPath, type History } from "../session/history";
 import { SessionManager } from "../session/session-manager";
 import type { Target } from "../target/target";
 import { createApp } from "./app";
+import { KnownHosts } from "./known-hosts";
 import { Auth } from "./auth/auth";
 import { webAuthnCeremony, type PasskeyCeremony } from "./auth/ceremony";
 import { loginCookieFor, loginTokenFrom, type LoginCookie } from "./auth/login-cookie";
@@ -62,8 +63,10 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     completionTimeoutMs: options.completionTimeoutMs,
   });
   const cookie = loginCookieFor(config.secureCookies);
+  const knownHosts = new KnownHosts(config.origin);
   const app = createApp({
     origin: config.origin,
+    knownHosts,
     auth,
     cookie,
     webRoot: options.webRoot,
@@ -72,17 +75,26 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
 
   const server = createAdaptorServer({ fetch: app.fetch }) as Server;
   server.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) => {
-    acceptUpgrade({ request, socket, head, origin: config.origin, auth, cookie, hub }).catch(
-      (error: unknown) => {
-        console.error("web-shell: upgrade failed:", error instanceof Error ? error.message : error);
-        refuseUpgrade(socket, 500);
-      },
-    );
+    acceptUpgrade({
+      request,
+      socket,
+      head,
+      origin: config.origin,
+      knownHosts,
+      auth,
+      cookie,
+      hub,
+    }).catch((error: unknown) => {
+      console.error("web-shell: upgrade failed:", error instanceof Error ? error.message : error);
+      refuseUpgrade(socket, 500);
+    });
   });
   await listen(server, config.listen.host, config.listen.port);
+  const port = (server.address() as AddressInfo).port;
+  knownHosts.listeningOn({ host: config.listen.host, port });
 
   return {
-    port: (server.address() as AddressInfo).port,
+    port,
     async close() {
       await hub.close();
       await new Promise<void>((resolve) => {
@@ -99,13 +111,16 @@ interface Upgrade {
   socket: Duplex;
   head: Buffer;
   origin: string;
+  knownHosts: KnownHosts;
   auth: Auth;
   cookie: LoginCookie;
   hub: SocketHub;
 }
 
-async function acceptUpgrade({ request, socket, head, origin, auth, cookie, hub }: Upgrade) {
+async function acceptUpgrade(upgrade: Upgrade) {
+  const { request, socket, head, origin, knownHosts, auth, cookie, hub } = upgrade;
   socket.on("error", () => socket.destroy());
+  if (!knownHosts.allows(request.headers.host)) return refuseUpgrade(socket, 403);
   if (pathOf(request.url) !== websocketPath) return refuseUpgrade(socket, 404);
   if (request.headers.origin !== origin) return refuseUpgrade(socket, 403);
   const login = await auth.findLogin(loginTokenFrom(request.headers.cookie, cookie));
