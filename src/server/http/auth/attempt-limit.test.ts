@@ -29,3 +29,12 @@ test("a long pause refills no more than the burst", () => {
 
   expect([1, 2, 3, 4].map(() => limit.take("10.0.0.1"))).toEqual([true, true, true, false]);
 });
+
+test("attempts given back are usable again, up to the burst", () => {
+  const limit = new AttemptLimit(budget, () => 0);
+  for (let attempt = 0; attempt < 3; attempt++) limit.take("10.0.0.1");
+  limit.giveBack("10.0.0.1", 2);
+  limit.giveBack("10.0.0.1", 2);
+
+  expect([1, 2, 3, 4].map(() => limit.take("10.0.0.1"))).toEqual([true, true, true, false]);
+});

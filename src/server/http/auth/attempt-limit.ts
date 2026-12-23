@@ -25,6 +25,11 @@ export class AttemptLimit {
     return true;
   }
 
+  giveBack(address: string, attempts: number): void {
+    const bucket = this.refilled(address);
+    bucket.attempts = Math.min(this.budget.burst, bucket.attempts + attempts);
+  }
+
   private refilled(address: string): Bucket {
     if (this.buckets.size > addressesKept) this.forgetFullBuckets();
     const now = this.now();

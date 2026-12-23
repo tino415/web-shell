@@ -105,6 +105,19 @@ describe("the enroll code", () => {
     expect((await wrongTry()).status).toBe(403);
   });
 
+  test("an enrollment that logs in gives its attempts back", async () => {
+    const strict = await startTestServer({
+      options: { authAttempts: { burst: 2, refillMs: 60 * minutes } },
+    });
+    const answers = [];
+    for (const device of ["phone", "tablet", "desktop"]) {
+      answers.push((await strict.enroll(await strict.issueCode(), device)).status);
+    }
+    await strict.close();
+
+    expect(answers).toEqual([200, 200, 200]);
+  });
+
   test("a code issued while the server runs is picked up", async () => {
     await server.enrolledLogin("phone");
     const second = await server.enroll(await server.issueCode(), "desktop");

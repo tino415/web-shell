@@ -17,6 +17,7 @@ export function authRoutes({ auth, cookie, attempts, onLogout }: AuthRoutesOptio
   const routes = new Hono();
   const tokenOf = (c: Context) => getCookie(c, cookie.name);
   const logIn = (c: Context, { token }: NewLogin) => {
+    attempts.giveBack(remoteAddress(c), attemptsOfOneCeremony);
     setLoginCookie(c, cookie, token);
     return c.json({ loggedIn: true });
   };
@@ -73,12 +74,17 @@ export function authRoutes({ auth, cookie, attempts, onLogout }: AuthRoutesOptio
 
 function limitedBy(attempts: AttemptLimit): MiddlewareHandler {
   return async (c, next) => {
-    const address = getConnInfo(c).remote.address ?? "unknown";
-    if (!attempts.take(address)) {
+    if (!attempts.take(remoteAddress(c))) {
       return c.json({ error: "too many attempts, wait a minute and try again" }, 429);
     }
     await next();
   };
+}
+
+const attemptsOfOneCeremony = 2;
+
+function remoteAddress(c: Context): string {
+  return getConnInfo(c).remote.address ?? "unknown";
 }
 
 class BadRequest extends Error {}
