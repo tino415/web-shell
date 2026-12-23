@@ -37,6 +37,7 @@ export class ShellState {
   startingOn = $state.raw<ReadonlySet<string>>(new Set());
   startFailures = $state.raw<ReadonlyMap<string, string>>(new Map());
   savedLines = $state.raw<string[]>([]);
+  composerLine = $state("");
   readonly blocks: BlockStore;
   private readonly connection: Connection;
   private readonly memory: SessionMemory;
@@ -124,13 +125,15 @@ export class ShellState {
   async startSession(targetId: string): Promise<boolean> {
     this.startingOn = new Set([...this.startingOn, targetId]);
     this.startFailures = withoutKey(this.startFailures, targetId);
+    const waitingFrom = this.waitingPoint();
     try {
       const { session } = await this.connection.request(
         { type: "createSession", targetId },
         createSessionTimeoutMs,
       );
       this.upsertSession(session);
-      await this.openSession(session.id);
+      if (this.hasMovedOnSince(waitingFrom)) this.tell(readyInTheMenu(this.targetOf(session)));
+      else await this.openSession(session.id);
       return true;
     } catch (error) {
       this.startFailures = new Map([...this.startFailures, [targetId, errorText(error)]]);
@@ -263,6 +266,15 @@ export class ShellState {
     void this.chooseSession();
   }
 
+  private waitingPoint(): WaitingPoint {
+    return { sessionId: this.sessionId, line: this.composerLine };
+  }
+
+  private hasMovedOnSince(point: WaitingPoint): boolean {
+    if (this.sessionId !== point.sessionId) return true;
+    return point.sessionId !== undefined && this.composerLine !== point.line;
+  }
+
   private upsertSession(session: SessionSummary): void {
     this.sessions = upsert(this.sessions, session);
   }
@@ -283,6 +295,15 @@ export class ShellState {
   private tell(notice: string): void {
     this.notice = notice;
   }
+}
+
+interface WaitingPoint {
+  sessionId: SessionId | undefined;
+  line: string;
+}
+
+function readyInTheMenu(target: TargetSummary | undefined): string {
+  return `The session on ${target?.label ?? "the machine"} is ready in the menu.`;
 }
 
 function upsert<T extends { id: string }>(items: T[], item: T): T[] {

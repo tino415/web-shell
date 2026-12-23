@@ -122,6 +122,45 @@ describe("ShellState", () => {
     expect(shell.session).toEqual(onFar);
   });
 
+  describe("a session that is slow to start", () => {
+    const onFar: SessionSummary = { id: "s-far", targetId: "far", cwd: "/home/u", createdAt: 9 };
+
+    async function startOnFarWhile(movingOn: (socket: FakeSocket) => void) {
+      const socket = await connect([older, newer]);
+      attachAnswer(socket, newer);
+      const started = shell.startSession("far");
+      const create = socket.lastSent();
+      movingOn(socket);
+      socket.receive({ type: "sessionCreated", requestId: requestIdOf(create), session: onFar });
+      await vi.advanceTimersByTimeAsync(0);
+      if (socket.lastSent().type === "attachSession") attachAnswer(socket, onFar);
+      expect(await started).toBe(true);
+      return socket;
+    }
+
+    it("opens once ready when the user still waits for it", async () => {
+      await startOnFarWhile(() => {});
+      expect(shell.sessionId).toBe("s-far");
+      expect(shell.notice).toBeUndefined();
+    });
+
+    it("stays in the list with a notice when the user has typed meanwhile", async () => {
+      await startOnFarWhile(() => (shell.composerLine = "git ch"));
+      expect(shell.sessionId).toBe("s-new");
+      expect(shell.sessions.map((session) => session.id)).toContain("s-far");
+      expect(shell.notice).toBe("The session on far is ready in the menu.");
+    });
+
+    it("stays in the list with a notice when the user has opened another session", async () => {
+      await startOnFarWhile((socket) => {
+        void shell.openSession("s-old");
+        attachAnswer(socket, older);
+      });
+      expect(shell.sessionId).toBe("s-old");
+      expect(shell.notice).toBe("The session on far is ready in the menu.");
+    });
+  });
+
   it("opens the session this browser had open before", async () => {
     memory.sessionId = "s-old";
     const socket = await connect([older, newer]);

@@ -44,7 +44,6 @@
 
   let root: HTMLDivElement;
   let look = $state.raw<TerminalLook | undefined>(undefined);
-  let composerLine = $state("");
   let menuOpen = $state(false);
   let dockHeight = $state(0);
   let now = $state(Date.now());
@@ -100,7 +99,7 @@
 
   function putBack(line: string) {
     if (focus.focused !== undefined) leaveBlock();
-    composerLine = line;
+    shell.composerLine = line;
   }
 
   async function copy(text: string, what: string) {
@@ -165,7 +164,7 @@
     {/if}
     <div class="composer-slot" hidden={focus.focused !== undefined}>
       <Composer
-        bind:line={composerLine}
+        bind:line={shell.composerLine}
         cwd={shell.session?.cwd ?? ""}
         home={shell.target?.facts?.home}
         disabled={!shell.canRun}
