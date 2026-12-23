@@ -1,4 +1,4 @@
-import { readFileSync, realpathSync } from "node:fs";
+import { readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
@@ -31,6 +31,29 @@ afterAll(async () => {
 function stateFile(sessionId: string, name: string): string {
   const key = createHash("sha256").update(sessionId).digest("hex");
   return join(target.agent.hello?.runtimeDirectory ?? "", "sessions", key, name);
+}
+
+function stateFileVersions(sessionId: string): string[] {
+  return ["cwd.bash", "exports.bash", "functions.bash", "aliases.bash"].map((name) => {
+    const stats = statSync(stateFile(sessionId, name));
+    return `${name} ${stats.ino} ${stats.mtimeMs}`;
+  });
+}
+
+async function startWaitingBlock(
+  sessionId: string,
+  line: string,
+): Promise<{ release(): Promise<void> }> {
+  const block = target.spawnBlock(sessionId, `echo ready; ${line}`, { cols: 200, rows: 40 });
+  const output = outputSoFar(block);
+  const done = finished(block);
+  await waitUntil(() => output().includes("ready"));
+  return {
+    release: async () => {
+      block.write("\r");
+      expect((await done).exit).toEqual({ exitCode: 0, signal: null });
+    },
+  };
 }
 
 describe("a block", () => {
@@ -198,7 +221,53 @@ describe("a block", () => {
     expect(output).not.toContain("__ws_");
   });
 
-  it("lets two blocks of one session run at once, the last to finish winning", async () => {
+  it("keeps what other blocks changed while a long block ran and changed nothing", async () => {
+    const session = await freshSession(target);
+    const project = directories.make();
+    const elsewhere = directories.make();
+    await runBlock(target, session, `cd ${project}`);
+    const long = await startWaitingBlock(session, "read -r");
+    await runBlock(
+      target,
+      session,
+      `cd ${elsewhere} && export FOO=1 && alias later='echo later' && later_function() { echo function; }`,
+    );
+    const written = stateFileVersions(session);
+    await long.release();
+    expect(stateFileVersions(session)).toEqual(written);
+    const { output } = await runBlock(target, session, 'pwd; echo "$FOO"; later; later_function');
+    expect(output).toBe(`${elsewhere}\r\n1\r\nlater\r\nfunction\r\n`);
+  });
+
+  it("keeps the changes of two overlapping blocks that change different things", async () => {
+    const session = await freshSession(target);
+    const slowDirectory = directories.make();
+    await runBlock(
+      target,
+      session,
+      "export GONE=1 KEPT=1; alias gone='echo gone'; gone_function() { :; }",
+    );
+    const slow = await startWaitingBlock(
+      session,
+      `read -r; cd ${slowDirectory}; export FROM_SLOW=1; unset GONE; unalias gone; slow_function() { echo slow; }`,
+    );
+    await runBlock(
+      target,
+      session,
+      "export FROM_QUICK=1; alias quick='echo quick'; unset -f gone_function",
+    );
+    await slow.release();
+    const { output } = await runBlock(
+      target,
+      session,
+      'pwd; echo "$FROM_SLOW $FROM_QUICK ${GONE-unset} $KEPT"; quick; slow_function; alias gone 2>/dev/null || echo no alias; declare -F gone_function || echo no function',
+    );
+    expect(output).toBe(
+      `${slowDirectory}\r\n1 1 unset 1\r\nquick\r\nslow\r\nno alias\r\nno function\r\n`,
+    );
+  });
+
+  it("lets two blocks of one session run at once, the last to set a variable winning", async () => {
     const session = await freshSession(target);
     const [slow, quick] = await Promise.all([
       runBlock(target, session, "sleep 0.6; export WINNER=slow"),

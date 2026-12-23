@@ -213,7 +213,7 @@ agent_dump_environment() {
     [[ -n ${!name+set} ]] && kept+=("$name=${!name}")
   done
   timeout -k 1 "$(agent_seconds_within_deadline 10000)" env -i "${kept[@]}" "$BASH" "$@" -c \
-    "$(declare -f __ws_state_print_exports)"$'\n''__ws_state_print_exports >"$1"' \
+    "$(declare -f __ws_state_print_exports __ws_state_exported_names)"$'\n''__ws_state_print_exports >"$1"' \
     web-shell-login "$draft" </dev/null >/dev/null 2>&1
 }
 
@@ -403,13 +403,134 @@ __ws_state_load() {
   builtin source "$1/cwd.bash" 2>/dev/null || builtin cd -- "${HOME:-/}"
 }
 
-__ws_state_save() {
+__ws_state_remember_commands() {
+  builtin hash mv mkdir rmdir sleep env 2>/dev/null
+  __ws_state_bash=$BASH
+  __ws_state_mv=${BASH_CMDS[mv]:-mv}
+  __ws_state_mkdir=${BASH_CMDS[mkdir]:-mkdir}
+  __ws_state_rmdir=${BASH_CMDS[rmdir]:-rmdir}
+  __ws_state_sleep=${BASH_CMDS[sleep]:-sleep}
+  __ws_state_env=${BASH_CMDS[env]:-env}
+}
+
+__ws_state_remember_loaded() {
+  local __ws_name IFS=$' \t\n'
+  __ws_state_loaded_cwd=$PWD
+  builtin declare -gA __ws_state_loaded_exports __ws_state_loaded_functions __ws_state_loaded_aliases
+  for __ws_name in $(__ws_state_exported_names); do
+    __ws_state_loaded_exports[$__ws_name]=${!__ws_name}
+  done
+  for __ws_name in $(__ws_state_function_names); do
+    __ws_state_loaded_functions[$__ws_name]=$(builtin declare -f -- "$__ws_name")
+  done
+  for __ws_name in "${!BASH_ALIASES[@]}"; do
+    __ws_state_loaded_aliases[$__ws_name]=${BASH_ALIASES[$__ws_name]}
+  done
+}
+
+__ws_state_save_changes() {
   builtin set +o errexit +o nounset +o xtrace +o verbose
-  local IFS=$' \t\n'
-  __ws_state_write "$1/cwd.bash" __ws_state_print_cwd
-  __ws_state_write "$1/exports.bash" __ws_state_print_exports
-  __ws_state_write "$1/functions.bash" __ws_state_print_functions
-  __ws_state_write "$1/aliases.bash" builtin alias -p
+  local IFS=$' \t\n' __ws_state=$1
+  [[ -d $__ws_state ]] || builtin return 0
+  __ws_state_collect_changes
+  [[ -n $__ws_state_changes || $PWD != "$__ws_state_loaded_cwd" ]] || builtin return 0
+  __ws_state_lock "$__ws_state"
+  if [[ $PWD != "$__ws_state_loaded_cwd" ]]; then
+    __ws_state_write "$__ws_state/cwd.bash" __ws_state_print_cwd
+  fi
+  if [[ -n $__ws_state_changes ]]; then
+    __ws_state_merge "$__ws_state"
+  fi
+  __ws_state_unlock "$__ws_state"
+}
+
+__ws_state_collect_changes() {
+  __ws_state_changes=
+  __ws_state_collect_export_changes
+  __ws_state_collect_function_changes
+  __ws_state_collect_alias_changes
+}
+
+__ws_state_collect_export_changes() {
+  local __ws_name
+  local -A __ws_present=()
+  for __ws_name in $(__ws_state_exported_names); do
+    __ws_present[$__ws_name]=1
+    [[ ${__ws_state_loaded_exports[$__ws_name]+set} &&
+      ${__ws_state_loaded_exports[$__ws_name]} == "${!__ws_name}" ]] ||
+      __ws_state_note_change 'builtin export %s=%q' "$__ws_name" "${!__ws_name}"
+  done
+  for __ws_name in "${!__ws_state_loaded_exports[@]}"; do
+    [[ ${__ws_present[$__ws_name]+set} ]] || __ws_state_note_change 'builtin unset -v -- %q' "$__ws_name"
+  done
+}
+
+__ws_state_collect_function_changes() {
+  local __ws_name __ws_definition
+  local -A __ws_present=()
+  for __ws_name in $(__ws_state_function_names); do
+    __ws_present[$__ws_name]=1
+    __ws_definition=$(builtin declare -f -- "$__ws_name")
+    [[ ${__ws_state_loaded_functions[$__ws_name]+set} &&
+      ${__ws_state_loaded_functions[$__ws_name]} == "$__ws_definition" ]] ||
+      __ws_state_note_change '%s' "$__ws_definition"
+  done
+  for __ws_name in "${!__ws_state_loaded_functions[@]}"; do
+    [[ ${__ws_present[$__ws_name]+set} ]] || __ws_state_note_change 'builtin unset -f -- %q' "$__ws_name"
+  done
+}
+
+__ws_state_collect_alias_changes() {
+  local __ws_name
+  for __ws_name in "${!BASH_ALIASES[@]}"; do
+    [[ ${__ws_state_loaded_aliases[$__ws_name]+set} &&
+      ${__ws_state_loaded_aliases[$__ws_name]} == "${BASH_ALIASES[$__ws_name]}" ]] ||
+      __ws_state_note_change 'builtin alias -- %q' "$__ws_name=${BASH_ALIASES[$__ws_name]}"
+  done
+  for __ws_name in "${!__ws_state_loaded_aliases[@]}"; do
+    [[ ${BASH_ALIASES[$__ws_name]+set} ]] || __ws_state_note_change 'builtin unalias -- %q' "$__ws_name"
+  done
+}
+
+__ws_state_note_change() {
+  local __ws_change
+  builtin printf -v __ws_change "$1" "${@:2}"
+  __ws_state_changes+=$__ws_change$'\n'
+}
+
+# Blocks of one session end in any order: the lock keeps one block's read, merge and write of the
+# state files apart from another's. A lock left by a killed block is taken over after a while.
+__ws_state_lock() {
+  local __ws_attempt
+  for ((__ws_attempt = 0; __ws_attempt < 100; __ws_attempt++)); do
+    "$__ws_state_mkdir" -- "$1/lock" 2>/dev/null && builtin return 0
+    "$__ws_state_sleep" 0.02
+  done
+}
+
+__ws_state_unlock() {
+  "$__ws_state_rmdir" -- "$1/lock" 2>/dev/null
+}
+
+# The merge runs in a clean bash so that nothing of the user's shell (readonly variables, options,
+# traps, functions named like builtins) bends how the state files are read back.
+__ws_state_merge() {
+  "$__ws_state_env" -i "$__ws_state_bash" --noprofile --norc -c \
+    "$(builtin declare -f $(builtin compgen -A function __ws_state_))"$'\n''__ws_state_apply_changes "$@"' \
+    web-shell-save "$1" "$__ws_state_mv" <<<"$__ws_state_changes" >/dev/null 2>&1
+}
+
+__ws_state_apply_changes() {
+  local __ws_state=$1 __ws_changes
+  __ws_state_mv=$2
+  IFS= builtin read -r -d '' __ws_changes
+  builtin source "$__ws_state/exports.bash"
+  builtin source "$__ws_state/functions.bash"
+  builtin source "$__ws_state/aliases.bash"
+  builtin eval "$__ws_changes"
+  __ws_state_write "$__ws_state/exports.bash" __ws_state_print_exports
+  __ws_state_write "$__ws_state/functions.bash" __ws_state_print_functions
+  __ws_state_write "$__ws_state/aliases.bash" builtin alias -p
 }
 
 __ws_state_write() {
@@ -425,6 +546,13 @@ __ws_state_print_cwd() {
 }
 
 __ws_state_print_exports() {
+  local __ws_name IFS=$' \t\n'
+  for __ws_name in $(__ws_state_exported_names); do
+    builtin printf 'export %s=%q\n' "$__ws_name" "${!__ws_name}"
+  done
+}
+
+__ws_state_exported_names() {
   local __ws_name __ws_line IFS=$' \t\n'
   local __ws_readonly_pattern='^declare -[[:alpha:]]+ ([[:alnum:]_]+)'
   local __ws_skipped=' BASHOPTS SHELLOPTS BASHPID BASH_ARGC BASH_ARGV BASH_ARGV0 BASH_COMMAND
@@ -437,15 +565,21 @@ __ws_state_print_exports() {
   done < <(builtin readonly -p)
   for __ws_name in $(builtin compgen -e); do
     [[ $__ws_skipped == *[[:space:]]"$__ws_name"[[:space:]]* || $__ws_name == __ws_* ]] && continue
-    builtin printf 'export %s=%q\n' "$__ws_name" "${!__ws_name}"
+    builtin printf '%s\n' "$__ws_name"
   done
 }
 
 __ws_state_print_functions() {
   local __ws_name IFS=$' \t\n'
-  for __ws_name in $(builtin compgen -A function); do
-    [[ $__ws_name == __ws_* || $__ws_name == compopt ]] && continue
+  for __ws_name in $(__ws_state_function_names); do
     builtin declare -f -- "$__ws_name"
+  done
+}
+
+__ws_state_function_names() {
+  local __ws_name IFS=$' \t\n'
+  for __ws_name in $(builtin compgen -A function); do
+    [[ $__ws_name == __ws_* || $__ws_name == compopt ]] || builtin printf '%s\n' "$__ws_name"
   done
 }
 
@@ -456,16 +590,16 @@ __ws_block_begin() {
     builtin printf 'web-shell: this session is gone\n' >&2
     builtin exit 1
   fi
-  builtin hash mv 2>/dev/null
-  __ws_state_mv=${BASH_CMDS[mv]:-mv}
+  __ws_state_remember_commands
   __ws_state_forget_inherited
   __ws_state_load "$__ws_block_state"
+  __ws_state_remember_loaded
   builtin shopt -s expand_aliases
   builtin trap '{ __ws_block_status=$?; builtin set +o xtrace +o verbose; } 2>/dev/null; __ws_block_end' EXIT
 }
 
 __ws_block_end() {
-  __ws_state_save "$__ws_block_state"
+  __ws_state_save_changes "$__ws_block_state"
   builtin exit "$__ws_block_status"
 }
 
