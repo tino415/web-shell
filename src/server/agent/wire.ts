@@ -8,6 +8,8 @@ export interface AgentReply {
 
 export class AgentProtocolError extends Error {}
 
+export class UnencodableRequestError extends Error {}
+
 export function encodeRequest(
   id: number,
   deadlineMs: number,
@@ -19,7 +21,9 @@ export function encodeRequest(
 }
 
 export function encodeField(value: string): string {
-  if (value.includes("\0")) throw new AgentProtocolError("a request field cannot hold a NUL byte");
+  if (value.includes("\0")) {
+    throw new UnencodableRequestError("a request field cannot hold a NUL byte");
+  }
   let encoded = "_";
   for (const byte of Buffer.from(value, "utf8")) {
     encoded += isSafeByte(byte)

@@ -148,6 +148,18 @@ describe("bashComplete", () => {
     await waitUntil(() => agentProcessesMentioning("sleep 61.5").length === 0);
     expect((await target.bashComplete(session, "wcmd a", 6)).words).toEqual(["alpha"]);
   });
+
+  it("answers nothing for a word that decodes to a NUL byte and keeps the session", async () => {
+    const line = "wcmd $'\\0'";
+    expect(await target.bashComplete(session, line, line.length)).toEqual({
+      words: [],
+      completionFunction: null,
+      filenames: false,
+      nospace: false,
+      fallBackToFiles: false,
+    });
+    expect((await target.bashComplete(session, "wcmd a", 6)).words).toEqual(["alpha"]);
+  });
 });
 
 describe("bashComplete without a bash-completion library", () => {

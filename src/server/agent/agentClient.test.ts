@@ -6,7 +6,7 @@ import { startLocalAgent } from "../target/local";
 import { AgentClient, AgentTimeoutError, type AgentProcess } from "./agentClient";
 import { agentShellArguments, feedAgentScript } from "./agentScript";
 import { agentProcessFrom } from "./childProcessAgent";
-import { splitFields } from "./wire";
+import { UnencodableRequestError, splitFields } from "./wire";
 import {
   TemporaryDirectories,
   agentProcessesMentioning,
@@ -88,6 +88,18 @@ describe("the agent started from its file", () => {
     expect(splitFields(await client.request("echo-fields", ["still here"]))).toEqual([
       "still here",
     ]);
+  });
+
+  it("fails a request it cannot encode alone and keeps the agent", async () => {
+    const client = clientFor(() => startLocalAgent(process.env));
+    const hello = await client.start();
+    const processId = client.processId;
+    const failure: unknown = await client.request("echo-fields", ["a\0b"]).catch((error) => error);
+    expect(client.processId).toBe(processId);
+    expect(existsSync(hello.runtimeDirectory)).toBe(true);
+    expect(failure).toBeInstanceOf(UnencodableRequestError);
+    expect(splitFields(await client.request("echo-fields", ["after"]))).toEqual(["after"]);
+    expect(client.generation).toBe(1);
   });
 
   it("leaves no process behind once stopped", async () => {

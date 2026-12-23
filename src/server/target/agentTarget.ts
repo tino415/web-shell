@@ -3,7 +3,7 @@ import type { MachineFacts, TargetKind, TargetStatus, TargetSummary } from "../.
 import type { SessionId, TerminalSize } from "../../shared/protocol";
 import { AgentClient, type AgentClientOptions, type AgentProcess } from "../agent/agentClient";
 import { agentShellArguments } from "../agent/agentScript";
-import { splitFields, takeFields } from "../agent/wire";
+import { UnencodableRequestError, splitFields, takeFields } from "../agent/wire";
 import { completionWords } from "./completionWords";
 import type {
   BashCompletionAnswer,
@@ -36,6 +36,14 @@ const answerWithoutSpec: BashCompletionAnswer = {
   filenames: false,
   nospace: false,
   fallBackToFiles: true,
+};
+
+const emptyAnswer: BashCompletionAnswer = {
+  words: [],
+  completionFunction: null,
+  filenames: false,
+  nospace: false,
+  fallBackToFiles: false,
 };
 
 export class AgentTarget implements Target {
@@ -132,21 +140,24 @@ export class AgentTarget implements Target {
   ): Promise<BashCompletionAnswer> {
     const words = completionWords(line, cursor);
     if (words.inCommandPosition) return answerWithoutSpec;
-    const payload = await this.#client.request(
-      "complete",
-      [
-        await this.#liveSession(sessionId),
-        words.before,
-        words.after,
-        String(words.cword),
-        words.commandName,
-        words.currentWord,
-        words.previousWord,
-        words.wordToMatch,
-        ...words.words,
-      ],
-      completionTimeoutMs,
-    );
+    const fields = [
+      await this.#liveSession(sessionId),
+      words.before,
+      words.after,
+      String(words.cword),
+      words.commandName,
+      words.currentWord,
+      words.previousWord,
+      words.wordToMatch,
+      ...words.words,
+    ];
+    let payload: Buffer;
+    try {
+      payload = await this.#client.request("complete", fields, completionTimeoutMs);
+    } catch (error) {
+      if (error instanceof UnencodableRequestError) return emptyAnswer;
+      throw error;
+    }
     const [completionFunction = "", filenames, nospace, fallBackToFiles, ...replies] =
       splitFields(payload);
     return {
