@@ -1,0 +1,206 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { TargetSummary } from "../../../shared/machine";
+import type { ClientMessage, SessionSummary } from "../../../shared/protocol";
+import { Connection } from "../connection/connection";
+import { FakeSockets, type FakeSocket } from "../connection/fake-socket";
+import { plainOutput } from "../output/rendered-output";
+import { ShellState, type SessionMemory } from "./shell-state.svelte";
+
+const local: TargetSummary = { id: "local", kind: "local", label: "box", status: "connected" };
+const remote: TargetSummary = { id: "far", kind: "ssh", label: "far", status: "disconnected" };
+const older: SessionSummary = { id: "s-old", targetId: "local", cwd: "/old", createdAt: 1 };
+const newer: SessionSummary = { id: "s-new", targetId: "local", cwd: "/new", createdAt: 2 };
+
+class MemoryInTest implements SessionMemory {
+  constructor(public sessionId: string | undefined = undefined) {}
+  recall() {
+    return this.sessionId;
+  }
+  remember(sessionId: string | undefined) {
+    this.sessionId = sessionId;
+  }
+}
+
+function requestIdOf(message: ClientMessage): string {
+  return "requestId" in message ? message.requestId : "";
+}
+
+describe("ShellState", () => {
+  let sockets: FakeSockets;
+  let connection: Connection;
+  let memory: MemoryInTest;
+  let shell: ShellState;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    sockets = new FakeSockets();
+    connection = new Connection({
+      url: "ws://shell/ws",
+      openSocket: sockets.openSocket,
+      isLoggedIn: async () => true,
+    });
+    memory = new MemoryInTest();
+    shell = new ShellState({
+      connection,
+      memory,
+      renderer: { render: async (data, size) => plainOutput(data, size.cols) },
+    });
+  });
+
+  afterEach(() => {
+    connection.stop();
+    vi.useRealTimers();
+  });
+
+  async function connect(sessions: SessionSummary[], targets = [remote, local]): Promise<FakeSocket> {
+    connection.start();
+    const socket = sockets.latest();
+    socket.open();
+    socket.receive({ type: "ready", user: "me", targets, sessions });
+    await vi.advanceTimersByTimeAsync(0);
+    return socket;
+  }
+
+  function attachAnswer(socket: FakeSocket, session: SessionSummary) {
+    const attach = socket.lastSent();
+    socket.receive({
+      type: "sessionAttached",
+      requestId: requestIdOf(attach),
+      session,
+      blocks: [],
+    });
+    socket.receive({ type: "sessionReplayed", sessionId: session.id });
+  }
+
+  it("creates a session on the local machine when there is none, without asking", async () => {
+    const socket = await connect([]);
+    const create = socket.lastSent();
+    expect(create).toMatchObject({ type: "createSession", targetId: "local" });
+
+    const created: SessionSummary = { id: "s1", targetId: "local", cwd: "/home/me", createdAt: 5 };
+    socket.receive({ type: "sessionCreated", requestId: requestIdOf(create), session: created });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(socket.lastSent()).toMatchObject({ type: "attachSession", sessionId: "s1" });
+    expect(shell.session).toEqual(created);
+    expect(memory.sessionId).toBe("s1");
+  });
+
+  it("opens the session this browser had open before", async () => {
+    memory.sessionId = "s-old";
+    const socket = await connect([older, newer]);
+    expect(socket.lastSent()).toMatchObject({ type: "attachSession", sessionId: "s-old" });
+  });
+
+  it("opens the newest session when it remembers none", async () => {
+    const socket = await connect([older, newer]);
+    expect(socket.lastSent()).toMatchObject({ type: "attachSession", sessionId: "s-new" });
+  });
+
+  it("runs a line in the open session with the size of the block list", async () => {
+    const socket = await connect([newer]);
+    attachAnswer(socket, newer);
+    shell.setTerminalSize({ cols: 42, rows: 17 }, new Set());
+
+    void shell.run("echo hi");
+
+    expect(socket.lastSent()).toMatchObject({
+      type: "run",
+      sessionId: "s-new",
+      line: "echo hi",
+      size: { cols: 42, rows: 17 },
+    });
+  });
+
+  it("resizes the running blocks when the block list changes width, except those kept", async () => {
+    const socket = await connect([newer]);
+    attachAnswer(socket, newer);
+    const block = (id: string) => ({
+      id,
+      sessionId: "s-new",
+      line: "top",
+      cwd: "/",
+      startedAt: 1,
+      size: { cols: 80, rows: 24 },
+      state: { status: "running" as const },
+    });
+    socket.receive({ type: "blockStarted", block: block("listed") });
+    socket.receive({ type: "blockStarted", block: block("full") });
+
+    shell.setTerminalSize({ cols: 50, rows: 20 }, new Set(["full"]));
+
+    expect(socket.sent.filter((message) => message.type === "resize")).toEqual([
+      { type: "resize", blockId: "listed", size: { cols: 50, rows: 20 } },
+    ]);
+  });
+
+  it("keeps blocks of other sessions out of the list", async () => {
+    const socket = await connect([newer]);
+    attachAnswer(socket, newer);
+    socket.receive({
+      type: "blockStarted",
+      block: {
+        id: "elsewhere",
+        sessionId: "s-old",
+        line: "ls",
+        cwd: "/",
+        startedAt: 1,
+        size: { cols: 80, rows: 24 },
+        state: { status: "running" },
+      },
+    });
+    expect(shell.blocks.blocks).toEqual([]);
+  });
+
+  it("follows the directory of the open session", async () => {
+    const socket = await connect([newer]);
+    attachAnswer(socket, newer);
+    socket.receive({ type: "sessionChanged", session: { ...newer, cwd: "/tmp" } });
+    expect(shell.session?.cwd).toBe("/tmp");
+  });
+
+  it("opens another session when the open one is closed", async () => {
+    const socket = await connect([older, newer]);
+    attachAnswer(socket, newer);
+    socket.receive({ type: "sessionClosed", sessionId: "s-new" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(socket.lastSent()).toMatchObject({ type: "attachSession", sessionId: "s-old" });
+  });
+
+  it("keeps its blocks across a reconnect and attaches the same session again", async () => {
+    const first = await connect([newer]);
+    attachAnswer(first, newer);
+    first.receive({
+      type: "blockStarted",
+      block: {
+        id: "b1",
+        sessionId: "s-new",
+        line: "sleep 100",
+        cwd: "/",
+        startedAt: 1,
+        size: { cols: 80, rows: 24 },
+        state: { status: "running" },
+      },
+    });
+    const block = shell.blocks.find("b1");
+
+    first.closeFromServer(1006);
+    await vi.advanceTimersByTimeAsync(1000);
+    const second = sockets.latest();
+    second.open();
+    second.receive({ type: "ready", user: "me", targets: [local], sessions: [newer] });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(second.sent.map((message) => message.type)).toEqual(["attachSession"]);
+    expect(shell.blocks.find("b1")).toBe(block);
+  });
+
+  it("says why a command could not run", async () => {
+    const socket = await connect([newer]);
+    attachAnswer(socket, newer);
+    const running = shell.run("ls");
+    socket.receive({ type: "failed", requestId: requestIdOf(socket.lastSent()), message: "no such session" });
+    await running;
+    expect(shell.notice).toBe("Could not run the command: no such session.");
+  });
+});

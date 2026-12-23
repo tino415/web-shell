@@ -1,0 +1,247 @@
+import type { CompletionRequest, CompletionResult } from "../../../shared/completion";
+import type { TargetSummary } from "../../../shared/machine";
+import type {
+  BlockId,
+  HistoryEntry,
+  ServerMessage,
+  SessionId,
+  SessionSummary,
+  TerminalSize,
+} from "../../../shared/protocol";
+import { BlockStore } from "../blocks/block-store.svelte";
+import type { Connection, ConnectionStatus } from "../connection/connection";
+import type { OutputRenderer } from "../output/output-renderer";
+
+export interface SessionMemory {
+  recall(): SessionId | undefined;
+  remember(sessionId: SessionId | undefined): void;
+}
+
+export interface ShellStateOptions {
+  connection: Connection;
+  renderer: OutputRenderer;
+  memory: SessionMemory;
+}
+
+const createSessionTimeoutMs = 60_000;
+const defaultTerminalSize: TerminalSize = { cols: 80, rows: 24 };
+
+export class ShellState {
+  status = $state.raw<ConnectionStatus>({ kind: "stopped" });
+  targets = $state.raw<TargetSummary[]>([]);
+  sessions = $state.raw<SessionSummary[]>([]);
+  sessionId = $state<SessionId | undefined>(undefined);
+  notice = $state<string | undefined>(undefined);
+  terminalSize = $state.raw<TerminalSize>(defaultTerminalSize);
+  readonly blocks: BlockStore;
+  private readonly connection: Connection;
+  private readonly memory: SessionMemory;
+
+  constructor(options: ShellStateOptions) {
+    this.connection = options.connection;
+    this.memory = options.memory;
+    this.blocks = new BlockStore(options.renderer);
+    this.connection.onStatus((status) => (this.status = status));
+    this.connection.onMessage((message) => this.receive(message));
+    this.status = this.connection.currentStatus;
+  }
+
+  get session(): SessionSummary | undefined {
+    return this.sessions.find((session) => session.id === this.sessionId);
+  }
+
+  get target(): TargetSummary | undefined {
+    const targetId = this.session?.targetId;
+    return this.targets.find((target) => target.id === targetId);
+  }
+
+  get isConnected(): boolean {
+    return this.status.kind === "open";
+  }
+
+  get canRun(): boolean {
+    return this.isConnected && this.session !== undefined;
+  }
+
+  targetOf(session: SessionSummary): TargetSummary | undefined {
+    return this.targets.find((target) => target.id === session.targetId);
+  }
+
+  async run(line: string): Promise<void> {
+    const sessionId = this.sessionId;
+    if (sessionId === undefined) return this.tell("No session is open yet.");
+    await this.attempt("Could not run the command", () =>
+      this.connection.request({ type: "run", sessionId, line, size: this.terminalSize }),
+    );
+  }
+
+  input(blockId: BlockId, data: string): void {
+    this.connection.send({ type: "input", blockId, data });
+  }
+
+  interrupt(blockId: BlockId): void {
+    this.connection.send({ type: "signal", blockId, signal: "INT" });
+  }
+
+  resizeBlock(blockId: BlockId, size: TerminalSize): void {
+    const block = this.blocks.find(blockId);
+    if (!block?.isRunning || sameSize(block.summary.size, size)) return;
+    this.blocks.resized(blockId, size);
+    this.connection.send({ type: "resize", blockId, size });
+  }
+
+  setTerminalSize(size: TerminalSize, keepAsTheyAre: ReadonlySet<BlockId>): void {
+    if (sameSize(this.terminalSize, size)) return;
+    this.terminalSize = size;
+    for (const block of this.blocks.running) {
+      if (!keepAsTheyAre.has(block.id)) this.resizeBlock(block.id, size);
+    }
+  }
+
+  async removeBlock(blockId: BlockId): Promise<void> {
+    await this.attempt("Could not remove the block", () =>
+      this.connection.request({ type: "removeBlock", blockId }),
+    );
+  }
+
+  async openSession(sessionId: SessionId): Promise<void> {
+    if (sessionId === this.sessionId && this.connection.attachedSessionId === sessionId) return;
+    this.blocks.clear();
+    this.sessionId = sessionId;
+    this.memory.remember(sessionId);
+    await this.attempt("Could not open the session", () => this.connection.attach(sessionId));
+  }
+
+  async newSession(targetId: string): Promise<void> {
+    await this.attempt("Could not start a session", async () => {
+      const { session } = await this.connection.request(
+        { type: "createSession", targetId },
+        createSessionTimeoutMs,
+      );
+      this.upsertSession(session);
+      await this.openSession(session.id);
+    });
+  }
+
+  async closeSession(sessionId: SessionId): Promise<void> {
+    await this.attempt("Could not close the session", () =>
+      this.connection.request({ type: "closeSession", sessionId }),
+    );
+  }
+
+  async complete(request: CompletionRequest): Promise<CompletionResult> {
+    const sessionId = this.requireSession();
+    const { result } = await this.connection.request({ type: "complete", sessionId, ...request });
+    return result;
+  }
+
+  async searchHistory(query: string, limit: number): Promise<HistoryEntry[]> {
+    const sessionId = this.requireSession();
+    const { entries } = await this.connection.request({ type: "history", sessionId, query, limit });
+    return entries;
+  }
+
+  dismissNotice(): void {
+    this.notice = undefined;
+  }
+
+  private receive(message: ServerMessage): void {
+    switch (message.type) {
+      case "ready":
+        this.targets = message.targets;
+        this.sessions = message.sessions;
+        if (this.connection.attachedSessionId === undefined) void this.chooseSession();
+        return;
+      case "targetChanged":
+        this.targets = upsert(this.targets, message.target);
+        return;
+      case "sessionCreated":
+      case "sessionChanged":
+        this.upsertSession(message.session);
+        return;
+      case "sessionClosed":
+        return this.sessionClosed(message.sessionId);
+      case "sessionAttached":
+        if (message.session.id !== this.sessionId) return;
+        this.upsertSession(message.session);
+        this.blocks.attached(message.blocks);
+        return;
+      case "sessionReplayed":
+        if (message.sessionId === this.sessionId) this.blocks.replayed();
+        return;
+      case "blockStarted":
+        if (message.block.sessionId === this.sessionId) this.blocks.started(message.block);
+        return;
+      case "blockOutput":
+        this.blocks.output(message.blockId, message);
+        return;
+      case "blockExited":
+        if (message.block.sessionId === this.sessionId) this.blocks.exited(message.block);
+        return;
+      case "blockRemoved":
+        this.blocks.removed(message.blockId);
+        return;
+    }
+  }
+
+  private async chooseSession(): Promise<void> {
+    const chosen = this.sessionToOpen();
+    if (chosen) return this.openSession(chosen.id);
+    this.blocks.clear();
+    this.sessionId = undefined;
+    const target = this.targets.find((target) => target.kind === "local") ?? this.targets[0];
+    if (target) await this.newSession(target.id);
+    else this.tell("The server has no machine to run commands on.");
+  }
+
+  private sessionToOpen(): SessionSummary | undefined {
+    const remembered = this.memory.recall();
+    const byNewest = [...this.sessions].sort((a, b) => b.createdAt - a.createdAt);
+    return (
+      byNewest.find((session) => session.id === this.sessionId) ??
+      byNewest.find((session) => session.id === remembered) ??
+      byNewest[0]
+    );
+  }
+
+  private sessionClosed(sessionId: SessionId): void {
+    this.sessions = this.sessions.filter((session) => session.id !== sessionId);
+    if (sessionId !== this.sessionId) return;
+    this.connection.detach();
+    this.blocks.clear();
+    this.sessionId = undefined;
+    this.memory.remember(undefined);
+    void this.chooseSession();
+  }
+
+  private upsertSession(session: SessionSummary): void {
+    this.sessions = upsert(this.sessions, session);
+  }
+
+  private requireSession(): SessionId {
+    if (this.sessionId === undefined || !this.isConnected) throw new Error("not connected");
+    return this.sessionId;
+  }
+
+  private async attempt(what: string, work: () => Promise<unknown>): Promise<void> {
+    try {
+      await work();
+    } catch (error) {
+      this.tell(`${what}: ${error instanceof Error ? error.message : String(error)}.`);
+    }
+  }
+
+  private tell(notice: string): void {
+    this.notice = notice;
+  }
+}
+
+function upsert<T extends { id: string }>(items: T[], item: T): T[] {
+  return items.some((known) => known.id === item.id)
+    ? items.map((known) => (known.id === item.id ? item : known))
+    : [...items, item];
+}
+
+function sameSize(a: TerminalSize, b: TerminalSize): boolean {
+  return a.cols === b.cols && a.rows === b.rows;
+}
