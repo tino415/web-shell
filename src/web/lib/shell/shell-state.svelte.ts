@@ -36,6 +36,7 @@ export class ShellState {
   terminalSize = $state.raw<TerminalSize>(defaultTerminalSize);
   startingOn = $state.raw<ReadonlySet<string>>(new Set());
   startFailures = $state.raw<ReadonlyMap<string, string>>(new Map());
+  savedLines = $state.raw<string[]>([]);
   readonly blocks: BlockStore;
   private readonly connection: Connection;
   private readonly memory: SessionMemory;
@@ -157,6 +158,18 @@ export class ShellState {
     return entries;
   }
 
+  async saveCommand(line: string): Promise<void> {
+    await this.attempt("Could not save the command", () =>
+      this.connection.request({ type: "saveCommand", line }),
+    );
+  }
+
+  async forgetCommand(line: string): Promise<void> {
+    await this.attempt("Could not remove the saved command", () =>
+      this.connection.request({ type: "forgetCommand", line }),
+    );
+  }
+
   async logOut(endLogin: () => Promise<void>): Promise<boolean> {
     try {
       await endLogin();
@@ -210,6 +223,9 @@ export class ShellState {
         return;
       case "blockExited":
         if (message.block.sessionId === this.sessionId) this.blocks.exited(message.block);
+        return;
+      case "savedCommands":
+        this.savedLines = message.commands.map((command) => command.line);
         return;
       case "blockRemoved":
         this.blocks.removed(message.blockId);

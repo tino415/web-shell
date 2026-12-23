@@ -244,6 +244,33 @@ describe("ShellState", () => {
     expect(shell.notice).toBe("Could not run the command: no such session.");
   });
 
+  it("follows the saved commands the server announces, and asks it to save and forget", async () => {
+    const socket = await connect([newer]);
+    attachAnswer(socket, newer);
+    socket.receive({ type: "savedCommands", commands: [{ line: "make test", savedAt: 4 }] });
+    expect(shell.savedLines).toEqual(["make test"]);
+
+    void shell.saveCommand("git status");
+    expect(socket.lastSent()).toMatchObject({ type: "saveCommand", line: "git status" });
+    void shell.forgetCommand("make test");
+    expect(socket.lastSent()).toMatchObject({ type: "forgetCommand", line: "make test" });
+  });
+
+  it("says why a command could not be saved", async () => {
+    const socket = await connect([newer]);
+    attachAnswer(socket, newer);
+    const saving = shell.saveCommand("ls");
+    socket.receive({
+      type: "failed",
+      requestId: requestIdOf(socket.lastSent()),
+      message: "200 commands are saved already. Remove one first.",
+    });
+    await saving;
+    expect(shell.notice).toBe(
+      "Could not save the command: 200 commands are saved already. Remove one first.",
+    );
+  });
+
   it("stays connected and says so when the logout does not reach the server", async () => {
     const socket = await connect([newer]);
     attachAnswer(socket, newer);

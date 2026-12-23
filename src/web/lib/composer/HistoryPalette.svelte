@@ -5,6 +5,10 @@
   let { composer }: { composer: ComposerState } = $props();
 
   const palette = $derived(composer.history);
+  const savedMatching = $derived(
+    composer.savedLines.filter((line) => line.includes(palette.query)),
+  );
+  const savedTitleId = $props.id();
   let search: HTMLInputElement;
 
   $effect(() => {
@@ -18,6 +22,20 @@
     }
   }
 </script>
+
+{#snippet lineRow(line: string)}
+  <button type="button" class="line" onclick={() => composer.pickFromHistory(line)}>
+    {line}
+  </button>
+  <button
+    type="button"
+    class="keep"
+    aria-label={composer.isSaved(line) ? `Remove ${line} from saved` : `Save ${line}`}
+    onclick={() => composer.toggleSaved(line)}
+  >
+    <span aria-hidden="true">{composer.isSaved(line) ? "★" : "☆"}</span>
+  </button>
+{/snippet}
 
 <div class="backdrop" aria-hidden="true" onclick={() => palette.close()}></div>
 <div
@@ -34,13 +52,19 @@
       ✕
     </button>
   </header>
+  {#if savedMatching.length > 0}
+    <section class="saved" aria-labelledby={savedTitleId}>
+      <h3 class="saved-title" id={savedTitleId}>Saved</h3>
+      <ul class="saved-lines">
+        {#each savedMatching as line (line)}
+          <li class="row">{@render lineRow(line)}</li>
+        {/each}
+      </ul>
+    </section>
+  {/if}
   <ul class="lines" aria-label="Matching lines">
     {#each palette.lines as line (line)}
-      <li>
-        <button type="button" class="line" onclick={() => composer.pickFromHistory(line)}>
-          {line}
-        </button>
-      </li>
+      <li class="row">{@render lineRow(line)}</li>
     {/each}
   </ul>
   <PanelNotice
@@ -109,6 +133,36 @@
     background: none;
   }
 
+  .saved {
+    flex: none;
+    max-block-size: 35dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border-block-end: 1px solid var(--color-border);
+  }
+
+  .saved-title {
+    margin: 0;
+    padding-block: var(--space-1);
+    color: var(--color-muted);
+    font-size: 0.75em;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  .saved-lines {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .row {
+    display: flex;
+    align-items: stretch;
+    border-block-start: 1px solid color-mix(in srgb, var(--color-border) 50%, transparent);
+  }
+
   .lines {
     display: flex;
     flex-direction: column-reverse;
@@ -122,24 +176,34 @@
   }
 
   .line {
-    box-sizing: border-box;
-    inline-size: 100%;
+    flex: 1 1 auto;
+    min-inline-size: 0;
     min-block-size: var(--size-tap);
     padding: var(--space-1) var(--space-2);
     border: 0;
-    border-block-start: 1px solid color-mix(in srgb, var(--color-border) 50%, transparent);
     background: none;
     font-family: var(--font-mono);
     text-align: start;
     overflow-wrap: anywhere;
   }
 
-  .line:active {
+  .keep {
+    flex: none;
+    inline-size: var(--size-tap);
+    min-block-size: var(--size-tap);
+    border: 0;
+    background: none;
+    color: var(--color-warn);
+  }
+
+  .line:active,
+  .keep:active {
     background: var(--color-raised);
   }
 
   @media (hover: hover) {
-    .line:hover {
+    .line:hover,
+    .keep:hover {
       background: var(--color-raised);
     }
   }

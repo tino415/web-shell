@@ -169,9 +169,12 @@
         cwd={shell.session?.cwd ?? ""}
         home={shell.target?.facts?.home}
         disabled={!shell.canRun}
+        savedLines={shell.savedLines}
         complete={(request) => shell.complete(request)}
         searchHistory={(query, limit) => shell.searchHistory(query, limit)}
         onRun={(line) => void shell.run(line)}
+        onSave={(line) => void shell.saveCommand(line)}
+        onForget={(line) => void shell.forgetCommand(line)}
       />
     </div>
   </div>

@@ -9,6 +9,7 @@
 
   let line = $state("");
   let ran: string[] = $state([]);
+  let saved: string[] = $state([]);
 </script>
 
 <main class="page">
@@ -25,9 +26,12 @@
       cwd={machine.cwd}
       home={machine.home}
       disabled={false}
+      savedLines={saved}
       complete={machine.complete}
       searchHistory={machine.searchHistory}
       onRun={(run) => (ran = [...ran, run])}
+      onSave={(line) => (saved = [line, ...saved])}
+      onForget={(line) => (saved = saved.filter((each) => each !== line))}
     />
   </div>
 </main>

@@ -12,7 +12,10 @@ function composerWith(options: ComposerOptions = {}) {
   const searchHistory = vi.fn((query: string, limit: number) =>
     machine.searchHistory(query, limit),
   );
-  const composer = new ComposerState({ complete, searchHistory, onRun }, { timing, ...options });
+  const composer = new ComposerState(
+    { complete, searchHistory, onRun, onSave: vi.fn(), onForget: vi.fn() },
+    { timing, ...options },
+  );
   return { composer, onRun, complete, searchHistory };
 }
 
@@ -53,7 +56,10 @@ describe("the empty line", () => {
     const searchHistory = vi.fn((query: string, limit: number) =>
       sessionReady ? machine.searchHistory(query, limit) : Promise.reject(new Error("no session")),
     );
-    const composer = new ComposerState({ complete, searchHistory, onRun: vi.fn() }, { timing });
+    const composer = new ComposerState(
+      { complete, searchHistory, onRun: vi.fn(), onSave: vi.fn(), onForget: vi.fn() },
+      { timing },
+    );
     composer.disabled = true;
     await settle();
     expect(composer.completions.status).toBe("failed");
@@ -165,7 +171,13 @@ describe("answers", () => {
         else pending.push({ request, resolve });
       });
     const composer = new ComposerState(
-      { complete, searchHistory: async () => [], onRun: () => {} },
+      {
+        complete,
+        searchHistory: async () => [],
+        onRun: () => {},
+        onSave: () => {},
+        onForget: () => {},
+      },
       { timing },
     );
     return { composer, pending, failNext };

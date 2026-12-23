@@ -143,6 +143,11 @@
       putBack: () => onPutBack(block.summary.line),
       copy: onCopy,
       remove: () => void shell.removeBlock(id),
+      toggleSaved: () => {
+        const line = block.summary.line;
+        if (shell.savedLines.includes(line)) void shell.forgetCommand(line);
+        else void shell.saveCommand(line);
+      },
       toggleFullScreen: () => {
         const leaving = focus.isFullScreen(id);
         focus.toggleFullScreen(id);
@@ -191,6 +196,7 @@
           {now}
           focused={focus.focused === block.id}
           fullScreen={focus.isFullScreen(block.id)}
+          saved={shell.savedLines.includes(block.summary.line)}
           handlers={handlersFor(block)}
         />
       {/each}

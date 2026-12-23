@@ -45,6 +45,8 @@ export interface ComposerServices {
   complete(request: CompletionRequest): Promise<CompletionResult>;
   searchHistory(query: string, limit: number): Promise<HistoryEntry[]>;
   onRun(line: string): void;
+  onSave(line: string): void;
+  onForget(line: string): void;
 }
 
 export interface ComposerOptions {
@@ -77,6 +79,7 @@ export class ComposerState {
   expanded = $state.raw<ReadonlySet<CandidateKind>>(new Set());
   showingAll = $state.raw<ReadonlySet<CandidateKind>>(new Set());
   recent = $state.raw<string[]>([]);
+  savedLines = $state.raw<string[]>([]);
   tabCycle = $state.raw<TabCycle | null>(null);
   tabIndex = $state(-1);
 
@@ -347,6 +350,15 @@ export class ComposerState {
 
   openHistory(): void {
     this.history.open();
+  }
+
+  isSaved(line: string): boolean {
+    return this.savedLines.includes(line);
+  }
+
+  toggleSaved(line: string): void {
+    if (this.isSaved(line)) this.#services.onForget(line);
+    else this.#services.onSave(line);
   }
 
   pickFromHistory(line: string): void {

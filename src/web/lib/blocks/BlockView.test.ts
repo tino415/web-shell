@@ -37,8 +37,12 @@ function lessBlock(): ClientBlock {
   return block;
 }
 
-function renderBlock(block: ClientBlock, { fullScreen = false, focused = false } = {}) {
+function renderBlock(
+  block: ClientBlock,
+  { fullScreen = false, focused = false, saved = false } = {},
+) {
   const pagerKey = vi.fn<(key: PagerKey) => void>();
+  const toggleSaved = vi.fn();
   const handlers = {
     interrupt: () => {},
     runAgain: () => {},
@@ -52,6 +56,7 @@ function renderBlock(block: ClientBlock, { fullScreen = false, focused = false }
     fitted: () => {},
     terminalReady: () => {},
     pagerKey,
+    toggleSaved,
   };
   render(BlockView, {
     props: {
@@ -61,10 +66,11 @@ function renderBlock(block: ClientBlock, { fullScreen = false, focused = false }
       now: 2,
       focused,
       fullScreen,
+      saved,
       handlers,
     },
   });
-  return { pagerKey };
+  return { pagerKey, toggleSaved };
 }
 
 const pagerKeys = () => screen.queryByRole("toolbar", { name: "Pager keys" });
@@ -107,5 +113,44 @@ describe("BlockView pager keys", () => {
     renderBlock(lessBlock(), { focused: true });
     await vi.advanceTimersByTimeAsync(1000);
     expect(pagerKeys()).toBeNull();
+  });
+});
+
+function finishedBlock(): ClientBlock {
+  return new ClientBlock({
+    id: "done",
+    sessionId: "s",
+    line: "make test",
+    cwd: "/",
+    startedAt: 1,
+    size: { cols: 20, rows: 5 },
+    state: { status: "exited", exitCode: 0, signal: null, endedAt: 2 },
+  });
+}
+
+async function openActions() {
+  await fireEvent.click(screen.getByRole("button", { name: "Block actions" }));
+  return screen.getByRole("menu");
+}
+
+describe("BlockView saving the command", () => {
+  it("offers to save the command of a finished block", async () => {
+    const { toggleSaved } = renderBlock(finishedBlock());
+    await openActions();
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Save command" }));
+    expect(toggleSaved).toHaveBeenCalledOnce();
+  });
+
+  it("offers to remove a saved command instead", async () => {
+    renderBlock(finishedBlock(), { saved: true });
+    await openActions();
+    expect(screen.queryByRole("menuitem", { name: "Save command" })).toBeNull();
+    expect(screen.getByRole("menuitem", { name: "Remove from saved" })).toBeTruthy();
+  });
+
+  it("does not offer it while the block runs", async () => {
+    renderBlock(lessBlock());
+    await openActions();
+    expect(screen.queryByRole("menuitem", { name: "Save command" })).toBeNull();
   });
 });

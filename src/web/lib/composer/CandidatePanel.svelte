@@ -3,7 +3,7 @@
   import type { ComposerState } from "./composer-state.svelte";
   import LiteralWord from "./LiteralWord.svelte";
   import PanelNotice from "./PanelNotice.svelte";
-  import RecentLines from "./RecentLines.svelte";
+  import ReadyLines from "./ReadyLines.svelte";
 
   let { composer }: { composer: ComposerState } = $props();
 
@@ -51,8 +51,11 @@
   </div>
   <div class="progress" data-status={composer.completions.status} aria-hidden="true"></div>
   <div class="scroll" bind:this={list}>
+    {#if composer.line === "" && composer.savedLines.length > 0}
+      <ReadyLines {composer} title="Saved" lines={composer.savedLines} />
+    {/if}
     {#if composer.line === "" && composer.recent.length > 0}
-      <RecentLines {composer} />
+      <ReadyLines {composer} title="Recent" lines={composer.recent} />
     {/if}
     <CandidateGroups
       groups={composer.groups}

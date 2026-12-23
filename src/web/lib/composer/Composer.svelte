@@ -12,9 +12,12 @@
     cwd,
     home,
     disabled,
+    savedLines,
     complete,
     searchHistory,
     onRun,
+    onSave,
+    onForget,
   }: ComposerProps = $props();
 
   const composer = new ComposerState(
@@ -22,6 +25,8 @@
       complete: (request) => complete(request),
       searchHistory: (query, limit) => searchHistory(query, limit),
       onRun: (ran) => onRun(ran),
+      onSave: (line) => onSave(line),
+      onForget: (line) => onForget(line),
     },
     {
       line: untrack(() => line),
@@ -44,6 +49,11 @@
   $effect.pre(() => {
     const fromOutside = disabled;
     untrack(() => (composer.disabled = fromOutside));
+  });
+
+  $effect.pre(() => {
+    const fromOutside = savedLines;
+    untrack(() => (composer.savedLines = fromOutside));
   });
 
   onDestroy(() => composer.dispose());

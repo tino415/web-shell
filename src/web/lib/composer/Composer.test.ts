@@ -18,21 +18,26 @@ function onDevice(...matching: string[]) {
   vi.stubGlobal("matchMedia", (query: string) => ({ matches: matching.includes(query) }));
 }
 
-function renderComposer(line = "") {
+function renderComposer(line = "", savedLines: string[] = []) {
   const machine = fakeMachine();
   const onRun = vi.fn<(line: string) => void>();
+  const onSave = vi.fn<(line: string) => void>();
+  const onForget = vi.fn<(line: string) => void>();
   render(Composer, {
     props: {
       line,
       cwd: machine.cwd,
       home: machine.home,
       disabled: false,
+      savedLines,
       complete: machine.complete,
       searchHistory: machine.searchHistory,
       onRun,
+      onSave,
+      onForget,
     },
   });
-  return { onRun };
+  return { onRun, onSave, onForget };
 }
 
 const chipNames = () =>
@@ -79,6 +84,49 @@ describe("tap mode", () => {
     await fireEvent.click(within(recent).getByRole("button", { name: "ls -la src" }));
     expect(chipNames()).toEqual(["ls, command", "-la, flag", "src, argument"]);
     expect(onRun).toHaveBeenCalledTimes(1);
+  });
+
+  test("the empty line lists saved lines above the recent ones", async () => {
+    const { onRun } = renderComposer("", ["make test", "docker compose up -d"]);
+    const saved = await screen.findByRole("region", { name: /^Saved/ });
+    const recent = await screen.findByRole("region", { name: /^Recent/ });
+    expect(saved.compareDocumentPosition(recent) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(saved).getByRole("heading").textContent).toMatch(/^\s*Saved\s+2\s*$/);
+
+    await fireEvent.click(within(saved).getByRole("button", { name: "make test" }));
+    expect(chipNames()).toEqual(["make, command", "test, argument"]);
+    expect(onRun).not.toHaveBeenCalled();
+  });
+
+  test("the history palette lists saved lines first, and saves or removes a line", async () => {
+    const { onSave, onForget } = renderComposer("", ["make test"]);
+    await tap("History");
+    const palette = screen.getByRole("dialog", { name: "History" });
+    const saved = within(palette).getByRole("region", { name: "Saved" });
+    expect(within(saved).getByRole("button", { name: "make test" })).toBeTruthy();
+
+    await fireEvent.click(await within(palette).findByRole("button", { name: "Save docker ps" }));
+    expect(onSave).toHaveBeenCalledWith("docker ps");
+    await fireEvent.click(
+      within(saved).getByRole("button", { name: "Remove make test from saved" }),
+    );
+    expect(onForget).toHaveBeenCalledWith("make test");
+
+    await fireEvent.click(within(saved).getByRole("button", { name: "make test" }));
+    expect(screen.queryByRole("dialog", { name: "History" })).toBeNull();
+    expect(chipNames()).toEqual(["make, command", "test, argument"]);
+  });
+
+  test("the history palette filters the saved lines with its search", async () => {
+    renderComposer("", ["make test", "git log --oneline"]);
+    await tap("History");
+    const palette = screen.getByRole("dialog", { name: "History" });
+    await fireEvent.input(within(palette).getByRole("searchbox", { name: "Search history" }), {
+      target: { value: "git" },
+    });
+    const saved = within(palette).getByRole("region", { name: "Saved" });
+    expect(within(saved).queryByRole("button", { name: "make test" })).toBeNull();
+    expect(within(saved).getByRole("button", { name: "git log --oneline" })).toBeTruthy();
   });
 
   test("Run is disabled for an empty line and held back once for an unfinished one", async () => {

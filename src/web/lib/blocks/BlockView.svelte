@@ -16,6 +16,7 @@
     fitted(size: TerminalSize): void;
     terminalReady(terminal: Terminal | undefined): void;
     pagerKey(key: PagerKey): void;
+    toggleSaved(): void;
   }
 </script>
 
@@ -37,10 +38,11 @@
     now: number;
     focused: boolean;
     fullScreen: boolean;
+    saved: boolean;
     handlers: BlockHandlers;
   }
 
-  let { block, look, home, now, focused, fullScreen, handlers }: Props = $props();
+  let { block, look, home, now, focused, fullScreen, saved, handlers }: Props = $props();
 
   const summary = $derived(block.summary);
   const mark = $derived(exitMark(summary.state));
@@ -81,7 +83,10 @@
             run: handlers.toggleFullScreen,
           },
         ]
-      : [{ label: "Remove", run: handlers.remove }]),
+      : [
+          { label: saved ? "Remove from saved" : "Save command", run: handlers.toggleSaved },
+          { label: "Remove", run: handlers.remove },
+        ]),
   ]);
 
   function terminalReady(terminal: Terminal | undefined) {

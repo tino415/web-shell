@@ -1,16 +1,17 @@
 <script lang="ts">
   import type { ComposerState } from "./composer-state.svelte";
 
-  let { composer }: { composer: ComposerState } = $props();
+  let { composer, title, lines }: { composer: ComposerState; title: string; lines: string[] } =
+    $props();
   const titleId = $props.id();
 </script>
 
-<section class="recent" aria-labelledby={titleId}>
+<section class="ready-lines" aria-labelledby={titleId}>
   <h3 class="title" id={titleId}>
-    Recent <span class="count">{composer.recent.length}</span>
+    {title} <span class="count">{lines.length}</span>
   </h3>
   <ul class="rows">
-    {#each composer.recent as line (line)}
+    {#each lines as line (line)}
       <li class="row">
         <button type="button" class="put" onclick={() => composer.putLine(line)}>{line}</button>
         <button
@@ -28,7 +29,7 @@
 </section>
 
 <style>
-  .recent {
+  .ready-lines {
     padding-inline: var(--space-3);
   }
 
