@@ -8,11 +8,21 @@ services:
     volumes:
       - .:/workspace:z
       - node_modules:/workspace/node_modules
+      - test-ssh:/test-ssh
     ports:
       - "127.0.0.1:7482:7482"
       - "127.0.0.1:5192:5192"
     init: true
     pids_limit: -1
 
+  remote:
+    build:
+      context: .
+      dockerfile: Dockerfile.remote
+    volumes:
+      - test-ssh:/test-ssh
+    init: true
+
 volumes:
   node_modules:
+  test-ssh:

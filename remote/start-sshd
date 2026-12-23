@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+shared=/test-ssh
+client_key=$shared/id_ed25519
+
+main() {
+  ssh-keygen -A
+  create_client_key_once
+  authorize_client_key
+  write_client_files
+  exec /usr/sbin/sshd -D -e \
+    -o PasswordAuthentication=no \
+    -o PermitRootLogin=no \
+    -o AllowUsers=demo
+}
+
+create_client_key_once() {
+  [[ -f $client_key ]] || ssh-keygen -q -t ed25519 -N '' -C web-shell-test -f "$client_key"
+}
+
+authorize_client_key() {
+  install -d -m 700 -o demo -g demo /home/demo/.ssh
+  install -m 600 -o demo -g demo "$client_key.pub" /home/demo/.ssh/authorized_keys
+}
+
+write_client_files() {
+  printf 'remote %s\n' "$(cat /etc/ssh/ssh_host_ed25519_key.pub)" >"$shared/known_hosts"
+  cat >"$shared/config" <<CONFIG
+Host remote
+  HostName remote
+  User demo
+  IdentityFile $client_key
+  IdentitiesOnly yes
+  UserKnownHostsFile $shared/known_hosts
+  StrictHostKeyChecking yes
+CONFIG
+}
+
+main
