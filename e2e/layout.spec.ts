@@ -1,0 +1,73 @@
+import type { Locator, Page } from "@playwright/test";
+import { composer, expect, output, runLine, screenshot, test } from "./support";
+
+test.describe("the page fits the screen it is on", () => {
+  test.skip(({ isMobile }) => !isMobile, "the phone's sizes");
+
+  test("Run stays on screen with the keyboard up, in landscape and with large text", async ({
+    shell,
+  }) => {
+    await runLine(shell, "seq 1 40");
+    await composer(shell).getByRole("button", { name: "Keyboard", pressed: true }).click();
+    await filterField(shell).fill("git");
+
+    await shell.setViewportSize({ width: 360, height: 380 });
+    await expectComposerOnScreen(shell);
+    await screenshot(shell, "layout-keyboard-up");
+
+    await shell.setViewportSize({ width: 800, height: 360 });
+    await expectComposerOnScreen(shell);
+    await screenshot(shell, "layout-landscape");
+
+    await shell.setViewportSize({ width: 360, height: 640 });
+    await doubleTheTextSize(shell);
+    await expectComposerOnScreen(shell);
+    await screenshot(shell, "layout-large-text");
+  });
+
+  test("the list keeps the latest output in view when the screen changes", async ({ shell }) => {
+    const long = await runLine(shell, "seq 1 60");
+    const lastLine = output(long).getByText("60", { exact: true });
+    await expect(lastLine).toBeInViewport();
+    await doubleTheTextSize(shell);
+    await expect(lastLine).toBeInViewport();
+    await shell.setViewportSize({ width: 800, height: 360 });
+    await expect(lastLine).toBeInViewport();
+    await shell.setViewportSize({ width: 1280, height: 800 });
+    await expect(lastLine).toBeInViewport();
+    await expect(shell.getByRole("button", { name: "Jump to the latest" })).toBeHidden();
+  });
+
+  test("the last block's menu opens whole above the composer", async ({ shell }) => {
+    await shell.setViewportSize({ width: 360, height: 640 });
+    await runLine(shell, "seq 1 3");
+    const last = await runLine(shell, "echo last");
+    await expect(output(last)).toHaveText("last");
+    await composer(shell).getByRole("button", { name: "Keyboard", pressed: true }).click();
+
+    await last.getByRole("button", { name: "Block actions" }).click();
+    const menu = shell.getByRole("menu", { name: "Actions for echo last" });
+    for (const item of await menu.getByRole("menuitem").all()) {
+      await expect(item).toBeInViewport({ ratio: 1 });
+    }
+    await screenshot(shell, "layout-block-menu");
+    await menu.getByRole("menuitem", { name: "Remove" }).click();
+    await expect(shell.getByRole("article", { name: "echo last" })).toHaveCount(0);
+  });
+});
+
+async function expectComposerOnScreen(page: Page): Promise<void> {
+  await expect(composer(page).getByRole("button", { name: "Run" })).toBeInViewport({ ratio: 1 });
+  await expect(filterField(page)).toBeInViewport({ ratio: 1 });
+  await expect(composer(page).getByRole("button", { name: "History" })).toBeInViewport({
+    ratio: 1,
+  });
+}
+
+async function doubleTheTextSize(page: Page): Promise<void> {
+  await page.addStyleTag({ content: "html { font-size: 200%; }" });
+}
+
+function filterField(page: Page): Locator {
+  return composer(page).getByRole("textbox", { name: "Filter or type a word" });
+}

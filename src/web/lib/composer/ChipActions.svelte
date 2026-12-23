@@ -87,8 +87,11 @@
 <style>
   .panel {
     display: flex;
+    flex: 0 1 auto;
     flex-direction: column;
     block-size: clamp(12rem, 46dvh, 36rem);
+    min-block-size: calc(2 * var(--size-tap) + 3 * var(--space-2));
+    overflow: hidden;
     border-block: 1px solid var(--color-border);
     background: var(--color-bg);
   }

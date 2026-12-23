@@ -12,6 +12,39 @@
   let root: HTMLDivElement;
   const menuId = $props.id();
 
+  const gapPx = 4;
+
+  function keepInView(menu: HTMLElement) {
+    const place = () => placeBesideToggle(menu);
+    place();
+    addEventListener("scroll", place, { capture: true, passive: true });
+    addEventListener("resize", place);
+    return {
+      destroy() {
+        removeEventListener("scroll", place, { capture: true });
+        removeEventListener("resize", place);
+      },
+    };
+  }
+
+  function placeBesideToggle(menu: HTMLElement) {
+    const toggle = root.getBoundingClientRect();
+    const visible = visibleBounds();
+    const roomBelow = visible.bottom - toggle.bottom - 2 * gapPx;
+    const roomAbove = toggle.top - visible.top - 2 * gapPx;
+    const below = menu.scrollHeight <= roomBelow || roomBelow >= roomAbove;
+    menu.style.insetInlineEnd = `${document.documentElement.clientWidth - toggle.right}px`;
+    menu.style.insetBlockStart = below ? `${toggle.bottom + gapPx}px` : "auto";
+    menu.style.insetBlockEnd = below ? "auto" : `${innerHeight - toggle.top + gapPx}px`;
+    menu.style.maxBlockSize = `${below ? roomBelow : roomAbove}px`;
+  }
+
+  function visibleBounds(): { top: number; bottom: number } {
+    const viewport = window.visualViewport;
+    if (!viewport) return { top: 0, bottom: innerHeight };
+    return { top: viewport.offsetTop, bottom: viewport.offsetTop + viewport.height };
+  }
+
   function choose(action: BlockAction) {
     open = false;
     action.run();
@@ -41,7 +74,7 @@
     <span aria-hidden="true">⋯</span>
   </button>
   {#if open}
-    <div class="menu" id={menuId} role="menu" aria-label="Actions for {line}">
+    <div class="menu" id={menuId} role="menu" aria-label="Actions for {line}" use:keepInView>
       {#each actions as action (action.label)}
         <button type="button" role="menuitem" onclick={() => choose(action)}>{action.label}</button>
       {/each}
@@ -72,13 +105,13 @@
   }
 
   .menu {
-    position: absolute;
-    inset-inline-end: 0;
-    inset-block-start: calc(100% + var(--space-1));
-    z-index: 5;
+    position: fixed;
+    z-index: 40;
     display: flex;
     flex-direction: column;
-    min-inline-size: 13rem;
+    min-inline-size: min(13rem, calc(100vw - 2 * var(--space-2)));
+    overflow-y: auto;
+    overscroll-behavior: contain;
     padding: var(--space-1);
     border: 1px solid var(--color-border);
     border-radius: var(--radius);
@@ -87,6 +120,7 @@
   }
 
   .menu button {
+    flex: none;
     min-block-size: var(--size-tap);
     padding: 0 var(--space-3);
     border: 0;

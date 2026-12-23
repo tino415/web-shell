@@ -64,7 +64,9 @@
   .composer {
     position: relative;
     display: flex;
+    flex: 0 1 auto;
     flex-direction: column;
+    min-block-size: 0;
     inline-size: 100%;
     max-inline-size: 100vw;
     box-sizing: border-box;

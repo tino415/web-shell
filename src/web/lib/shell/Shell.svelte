@@ -186,7 +186,7 @@
     inset-block-start: var(--viewport-top, 0px);
     block-size: var(--viewport-height, 100dvh);
     display: grid;
-    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-rows: auto minmax(var(--size-tap), 1fr) minmax(0, auto);
     overflow: hidden;
     background: var(--color-bg);
   }
@@ -199,7 +199,17 @@
   .dock {
     position: relative;
     z-index: 30;
+    display: flex;
+    flex-direction: column;
     min-inline-size: 0;
+    min-block-size: 0;
+  }
+
+  .composer-slot {
+    display: flex;
+    flex-direction: column;
+    flex: 0 1 auto;
+    min-block-size: 0;
   }
 
   .composer-slot[hidden] {

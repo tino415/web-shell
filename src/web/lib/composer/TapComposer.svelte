@@ -35,11 +35,15 @@
 <style>
   .tap {
     display: flex;
+    flex: 0 1 auto;
     flex-direction: column;
+    min-block-size: 0;
   }
 
   .line-area {
+    flex: 0 1 auto;
     padding: var(--space-2) var(--space-3) var(--space-1);
+    min-block-size: calc(var(--size-tap) + var(--space-3));
     max-block-size: 30dvh;
     overflow-y: auto;
   }
