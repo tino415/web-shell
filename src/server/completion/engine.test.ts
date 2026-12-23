@@ -36,16 +36,16 @@ describe("command position", () => {
 
   test("a supplied ranking orders the names", async () => {
     const target = new FakeCompletionTarget();
-    target.commandNames = ["cat", "ls", "make"];
-    const ranking = { ...unranked, timesRun: async () => new Map([["make", 4]]) };
-    expect(inserted(await completeAt(target, "", { ranking }))).toEqual(["make", "cat", "ls"]);
+    target.commandNames = ["cat", "make", "zip"];
+    const ranking = { ...unranked, timesRun: async () => new Map([["zip", 4]]) };
+    expect(inserted(await completeAt(target, "", { ranking }))).toEqual(["zip", "cat", "make"]);
   });
 
   test("a failing ranking falls back to alphabetical order", async () => {
     const target = new FakeCompletionTarget();
-    target.commandNames = ["cat", "ls"];
+    target.commandNames = ["make", "cat"];
     const ranking = { ...unranked, timesRun: () => Promise.reject(new Error("unreadable")) };
-    expect(inserted(await completeAt(target, "", { ranking }))).toEqual(["cat", "ls"]);
+    expect(inserted(await completeAt(target, "", { ranking }))).toEqual(["cat", "make"]);
   });
 
   test("a word with a slash completes a path", async () => {

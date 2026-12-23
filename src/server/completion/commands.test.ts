@@ -29,23 +29,37 @@ describe("rankCommandNames", () => {
     ]);
   });
 
-  test("an empty prefix gives every command, ranked first", () => {
+  test("an empty prefix gives every command, ranked first, then the everyday ones", () => {
     expect(rankCommandNames(names, "", new Map([["ls", 2]]))).toEqual([
       "ls",
+      "git",
       "agit",
       "gimp",
-      "git",
       "git-lfs",
       "gitk",
       "legit",
     ]);
   });
 
+  test("on a fresh machine the everyday commands open the list, in their own order", () => {
+    const machine = ["aarch64-linux-gnu-addr2line", "awk", "cat", "cd", "git", "ls", "zip"];
+    expect(rankCommandNames(machine, "", new Map())).toEqual([
+      "cd",
+      "ls",
+      "cat",
+      "git",
+      "aarch64-linux-gnu-addr2line",
+      "awk",
+      "zip",
+    ]);
+    expect(rankCommandNames(machine, "", new Map([["zip", 1]]))[0]).toBe("zip");
+  });
+
   test("names that start with a letter come before keywords made of signs, whatever their case", () => {
     const shellNames = ["!", ".", ":", "Xvfb", "[", "[[", "]]", "cat", "ls", "{"];
     expect(rankCommandNames(shellNames, "", new Map())).toEqual([
-      "cat",
       "ls",
+      "cat",
       "Xvfb",
       "!",
       ".",

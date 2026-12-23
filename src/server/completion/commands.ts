@@ -31,6 +31,7 @@ export function rankCommandNames(
 ): string[] {
   const byUse = (a: string, b: string) =>
     (timesRun.get(b) ?? 0) - (timesRun.get(a) ?? 0) ||
+    everydayRank(a) - everydayRank(b) ||
     Number(madeOfSigns(a)) - Number(madeOfSigns(b)) ||
     alphabetical(a.toLowerCase(), b.toLowerCase()) ||
     alphabetical(a, b);
@@ -39,6 +40,47 @@ export function rankCommandNames(
     .filter((name) => !name.startsWith(typed) && name.includes(typed))
     .sort(byUse);
   return [...prefixed, ...containing];
+}
+
+const everydayCommands = [
+  "cd",
+  "ls",
+  "cat",
+  "less",
+  "git",
+  "grep",
+  "find",
+  "cp",
+  "mv",
+  "rm",
+  "mkdir",
+  "echo",
+  "tail",
+  "head",
+  "touch",
+  "vim",
+  "nano",
+  "man",
+  "ps",
+  "top",
+  "kill",
+  "df",
+  "du",
+  "tar",
+  "ssh",
+  "curl",
+  "chmod",
+  "diff",
+  "sed",
+  "wc",
+  "sort",
+  "systemctl",
+  "journalctl",
+];
+
+function everydayRank(name: string): number {
+  const index = everydayCommands.indexOf(name);
+  return index < 0 ? everydayCommands.length : index;
 }
 
 function madeOfSigns(name: string): boolean {
