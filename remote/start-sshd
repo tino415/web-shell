@@ -3,6 +3,7 @@ set -euo pipefail
 
 shared=/test-ssh
 client_key=$shared/id_ed25519
+accounts=(demo demo-fish demo-csh)
 
 main() {
   ssh-keygen -A
@@ -12,7 +13,7 @@ main() {
   exec /usr/sbin/sshd -D -e \
     -o PasswordAuthentication=no \
     -o PermitRootLogin=no \
-    -o AllowUsers=demo
+    -o AllowUsers="${accounts[*]}"
 }
 
 create_client_key_once() {
@@ -20,8 +21,11 @@ create_client_key_once() {
 }
 
 authorize_client_key() {
-  install -d -m 700 -o demo -g demo /home/demo/.ssh
-  install -m 600 -o demo -g demo "$client_key.pub" /home/demo/.ssh/authorized_keys
+  local account
+  for account in "${accounts[@]}"; do
+    install -d -m 700 -o "$account" -g "$account" "/home/$account/.ssh"
+    install -m 600 -o "$account" -g "$account" "$client_key.pub" "/home/$account/.ssh/authorized_keys"
+  done
 }
 
 write_client_files() {
@@ -33,6 +37,21 @@ Host remote
   IdentityFile $client_key
   IdentitiesOnly yes
   UserKnownHostsFile $shared/known_hosts
+  StrictHostKeyChecking yes
+CONFIG
+  cat >"$shared/config-other-shells" <<CONFIG
+Host remote-fish
+  User demo-fish
+
+Host remote-csh
+  User demo-csh
+
+Host remote-*
+  HostName remote
+  IdentityFile $client_key
+  IdentitiesOnly yes
+  UserKnownHostsFile $shared/known_hosts
+  HostKeyAlias remote
   StrictHostKeyChecking yes
 CONFIG
 }

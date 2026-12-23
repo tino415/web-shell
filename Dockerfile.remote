@@ -1,11 +1,15 @@
 FROM docker.io/library/ubuntu:24.04
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      openssh-server bash-completion git less procps \
+      openssh-server bash-completion git less procps fish tcsh \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /run/sshd \
     && useradd --create-home --shell /bin/bash demo \
-    && passwd -d demo
+    && useradd --create-home --shell /usr/bin/fish demo-fish \
+    && useradd --create-home --shell /usr/bin/tcsh demo-csh \
+    && passwd -d demo \
+    && passwd -d demo-fish \
+    && passwd -d demo-csh
 
 COPY remote/start-sshd /usr/local/bin/start-sshd
 CMD ["/usr/local/bin/start-sshd"]

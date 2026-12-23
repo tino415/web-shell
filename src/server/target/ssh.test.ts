@@ -1,5 +1,5 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { BlockSignal } from "../../shared/protocol";
@@ -58,6 +58,35 @@ function masterProcessId(sockets: ControlSockets): number {
   );
   return Number(/pid=(\d+)/.exec(check.stderr)?.[1]);
 }
+
+const otherShellsConfig = "/test-ssh/config-other-shells";
+
+const describeWithOtherShells = existsSync(otherShellsConfig)
+  ? describe
+  : describe.skip.bind(describe);
+
+describeWithOtherShells(
+  `accounts whose login shell is fish or tcsh${existsSync(otherShellsConfig) ? "" : `: skipped, ${otherShellsConfig} is absent until the remote container is rebuilt`}`,
+  () => {
+    it.each([
+      ["remote-fish", "demo-fish"],
+      ["remote-csh", "demo-csh"],
+    ])("%s starts the agent and runs a block", async (alias, user) => {
+      const target = sshTarget(alias, otherShellsConfig);
+      try {
+        await target.connect();
+        expect(target.summary()).toMatchObject({ status: "connected", facts: { user } });
+        const session = await freshSession(target);
+        expect(await runBlock(target, session, 'echo "$USER"; exit 3')).toEqual({
+          output: `${user}\r\n`,
+          exit: { exitCode: 3, signal: null },
+        });
+      } finally {
+        await target.disconnect();
+      }
+    });
+  },
+);
 
 describeOnTestMachine("over ssh to the test machine of the compose stack", () => {
   let target: AgentTarget;
