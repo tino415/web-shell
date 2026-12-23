@@ -423,6 +423,29 @@ describe("liveness", () => {
     await pinging.close();
   });
 
+  test("a socket is closed as logged out once its login expires", async () => {
+    const checking = await startTestServer({ options: { loginCheckIntervalMs: 50 } });
+    const client = await checking.connect(await checking.enrolledLogin());
+    clients.push(client);
+    await client.waitFor("ready");
+
+    checking.clock.advance(31 * 24 * 60 * 60_000);
+
+    expect(await client.waitForClose()).toBe(loggedOutCloseCode);
+    await checking.close();
+  });
+
+  test("a run after the login expired closes the socket and runs nothing", async () => {
+    const client = await connect();
+    const session = await createSession(client);
+    server.clock.advance(31 * 24 * 60 * 60_000);
+
+    client.send({ type: "run", requestId: "run", sessionId: session.id, line: "ls", size });
+
+    expect(await client.waitForClose()).toBe(loggedOutCloseCode);
+    expect(server.target.blocks).toEqual([]);
+  });
+
   test("closing the server closes the sockets and disconnects the targets", async () => {
     const client = await connect();
     await server.close();

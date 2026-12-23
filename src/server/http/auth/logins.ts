@@ -53,6 +53,10 @@ export class Logins {
     return login;
   }
 
+  isCurrent(hash: string): boolean {
+    return this.logins.some((login) => login.hash === hash && login.expiresAt > this.now());
+  }
+
   async revoke(login: Login): Promise<void> {
     this.logins = this.logins.filter((candidate) => candidate !== login);
     await this.save();

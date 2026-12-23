@@ -12,6 +12,8 @@ export interface SocketHubOptions {
   sessions: SessionManager;
   completer: Completer;
   user: string;
+  isLoginCurrent: (loginId: string) => boolean;
+  loginCheckIntervalMs?: number;
   completionTimeoutMs?: number;
   pingIntervalMs?: number;
   maxBufferedBytes?: number;
@@ -34,6 +36,7 @@ export class SocketHub {
   private readonly server = new WebSocketServer({ noServer: true, maxPayload: maxMessageBytes });
   private readonly clients = new Set<Client>();
   private readonly pingTimer: ReturnType<typeof setInterval>;
+  private readonly loginTimer: ReturnType<typeof setInterval>;
   private readonly stopListening: () => void;
   private readonly completionTimeoutMs: number;
   private readonly maxBufferedBytes: number;
@@ -44,6 +47,11 @@ export class SocketHub {
     this.stopListening = options.sessions.onEvent((event) => this.deliver(event));
     this.pingTimer = setInterval(() => this.pingClients(), options.pingIntervalMs ?? 30_000);
     this.pingTimer.unref();
+    this.loginTimer = setInterval(
+      () => this.closeEndedLogins(),
+      options.loginCheckIntervalMs ?? 60_000,
+    );
+    this.loginTimer.unref();
   }
 
   accept(request: IncomingMessage, socket: Duplex, head: Buffer, loginId: string): void {
@@ -54,12 +62,13 @@ export class SocketHub {
 
   closeLogin(loginId: string): void {
     for (const client of this.clients) {
-      if (client.loginId === loginId) client.socket.close(loggedOutCloseCode, "logged out");
+      if (client.loginId === loginId) closeAsLoggedOut(client);
     }
   }
 
   async close(): Promise<void> {
     clearInterval(this.pingTimer);
+    clearInterval(this.loginTimer);
     this.stopListening();
     const closed = [...this.clients].map(
       (client) =>
@@ -119,6 +128,7 @@ export class SocketHub {
       case "attachSession":
         return this.attach(client, message);
       case "run":
+        if (!this.options.isLoginCurrent(client.loginId)) return closeAsLoggedOut(client);
         sessions.targetOfSession(message.sessionId);
         client.attachedSession = message.sessionId;
         sessions.run(message.sessionId, message.line, message.size, {
@@ -218,6 +228,12 @@ export class SocketHub {
     client.socket.send(text);
   }
 
+  private closeEndedLogins(): void {
+    for (const client of this.clients) {
+      if (!this.options.isLoginCurrent(client.loginId)) closeAsLoggedOut(client);
+    }
+  }
+
   private pingClients(): void {
     for (const client of this.clients) {
       if (!client.alive) {
@@ -228,6 +244,10 @@ export class SocketHub {
       client.socket.ping();
     }
   }
+}
+
+function closeAsLoggedOut(client: Client): void {
+  client.socket.close(loggedOutCloseCode, "logged out");
 }
 
 async function withTimeout<T>(work: Promise<T>, timeoutMs: number, fallback: () => T): Promise<T> {

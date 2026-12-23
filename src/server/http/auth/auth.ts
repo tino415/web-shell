@@ -49,6 +49,10 @@ export class Auth {
     return this.logins.find(token);
   }
 
+  isLoginCurrent(hash: string): boolean {
+    return this.logins.isCurrent(hash);
+  }
+
   async enrollOptions(code: string): Promise<unknown> {
     const grant = await this.codes.check(code);
     if (!grant) throw new AuthRefusal("the enroll code is wrong or expired");

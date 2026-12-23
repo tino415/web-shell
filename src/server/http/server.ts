@@ -25,6 +25,7 @@ export interface ServerOptions {
   user?: string;
   now?: () => number;
   pingIntervalMs?: number;
+  loginCheckIntervalMs?: number;
   completionTimeoutMs?: number;
 }
 
@@ -55,6 +56,8 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     sessions,
     completer: options.completer,
     user,
+    isLoginCurrent: (loginId) => auth.isLoginCurrent(loginId),
+    loginCheckIntervalMs: options.loginCheckIntervalMs,
     pingIntervalMs: options.pingIntervalMs,
     completionTimeoutMs: options.completionTimeoutMs,
   });
