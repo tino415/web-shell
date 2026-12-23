@@ -461,13 +461,12 @@ __ws_block_begin() {
   __ws_state_forget_inherited
   __ws_state_load "$__ws_block_state"
   builtin shopt -s expand_aliases
-  builtin trap __ws_block_end EXIT
+  builtin trap '{ __ws_block_status=$?; builtin set +o xtrace +o verbose; } 2>/dev/null; __ws_block_end' EXIT
 }
 
 __ws_block_end() {
-  local __ws_status=$?
   __ws_state_save "$__ws_block_state"
-  builtin exit "$__ws_status"
+  builtin exit "$__ws_block_status"
 }
 
 __ws_session_main() {
@@ -525,6 +524,13 @@ __ws_complete_prepare() {
   COMP_TYPE=9
   COMP_KEY=9
   COMP_WORDBREAKS=$' \t\n"\'><=;|&(:'
+  __ws_complete_dequote_like_readline
+}
+
+# compgen dequotes a word such as '' or a\ b only once readline is set up, which an
+# interactive shell does at start and `bind` does here.
+__ws_complete_dequote_like_readline() {
+  builtin bind -V >/dev/null 2>&1
 }
 
 __ws_complete_answer() {
@@ -567,7 +573,7 @@ __ws_complete_load_spec() {
 } </dev/null >/dev/null 2>&1
 
 __ws_complete_parse_spec() {
-  local __ws_rest=${1#complete } __ws_value
+  local __ws_rest=${1#complete } __ws_flag __ws_value
   local __ws_with_value="^-([oAFCGWXPS]) ('([^']|'\\\\'')*'|[^ ]+) (.*)\$"
   local __ws_without_value='^-([[:alpha:]]+) (.*)$'
   __ws_complete_function=
@@ -580,9 +586,11 @@ __ws_complete_parse_spec() {
   __ws_complete_option_dirnames=0
   while :; do
     if [[ $__ws_rest =~ $__ws_with_value ]]; then
+      __ws_flag=${BASH_REMATCH[1]}
+      __ws_value=${BASH_REMATCH[2]}
       __ws_rest=${BASH_REMATCH[4]}
-      __ws_complete_unquote_into __ws_value "${BASH_REMATCH[2]}"
-      __ws_complete_take_option "${BASH_REMATCH[1]}" "$__ws_value"
+      __ws_complete_unquote "$__ws_value"
+      __ws_complete_take_option "$__ws_flag" "$__ws_complete_unquoted"
     elif [[ $__ws_rest =~ $__ws_without_value ]]; then
       __ws_rest=${BASH_REMATCH[2]}
       __ws_complete_compgen+=("-${BASH_REMATCH[1]}")
@@ -592,13 +600,12 @@ __ws_complete_parse_spec() {
   done
 }
 
-__ws_complete_unquote_into() {
-  local __ws_value=$2
-  if [[ $__ws_value == \'*\' ]]; then
-    __ws_value=${__ws_value:1:${#__ws_value}-2}
-    __ws_value=${__ws_value//"'\\''"/"'"}
+__ws_complete_unquote() {
+  __ws_complete_unquoted=$1
+  if [[ $1 == \'*\' ]]; then
+    __ws_complete_unquoted=${1:1:${#1}-2}
+    __ws_complete_unquoted=${__ws_complete_unquoted//"'\\''"/"'"}
   fi
-  builtin printf -v "$1" '%s' "$__ws_value"
 }
 
 __ws_complete_take_option() {
