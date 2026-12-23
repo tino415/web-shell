@@ -33,10 +33,21 @@ export function rankCommandNames(
   timesRun: ReadonlyMap<string, number>,
 ): string[] {
   const byUse = (a: string, b: string) =>
-    (timesRun.get(b) ?? 0) - (timesRun.get(a) ?? 0) || (a < b ? -1 : a > b ? 1 : 0);
+    (timesRun.get(b) ?? 0) - (timesRun.get(a) ?? 0) ||
+    Number(madeOfSigns(a)) - Number(madeOfSigns(b)) ||
+    alphabetical(a.toLowerCase(), b.toLowerCase()) ||
+    alphabetical(a, b);
   const prefixed = names.filter((name) => name.startsWith(typed)).sort(byUse);
   const containing = names
     .filter((name) => !name.startsWith(typed) && name.includes(typed))
     .sort(byUse);
   return [...prefixed, ...containing];
+}
+
+function madeOfSigns(name: string): boolean {
+  return !/^[\p{L}\p{N}]/u.test(name);
+}
+
+function alphabetical(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
 }

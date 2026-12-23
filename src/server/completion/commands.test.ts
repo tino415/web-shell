@@ -40,4 +40,20 @@ describe("rankCommandNames", () => {
       "legit",
     ]);
   });
+
+  test("names that start with a letter come before keywords made of signs, whatever their case", () => {
+    const shellNames = ["!", ".", ":", "Xvfb", "[", "[[", "]]", "cat", "ls", "{"];
+    expect(rankCommandNames(shellNames, "", new Map())).toEqual([
+      "cat",
+      "ls",
+      "Xvfb",
+      "!",
+      ".",
+      ":",
+      "[",
+      "[[",
+      "]]",
+      "{",
+    ]);
+  });
 });
