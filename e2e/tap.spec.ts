@@ -24,6 +24,23 @@ test.describe("tap mode against the machine's own completions", () => {
     await screenshot(shell, "tap-git-status-ran");
   });
 
+  test("all the commands, then a letter, start again from the top of the list", async ({
+    shell,
+  }) => {
+    await prepare(shell, "true");
+    const commands = candidates(shell, "Commands");
+    const shownBefore = await commands.count();
+    await moreOf(shell, "commands").click();
+    await expect(commands.nth(shownBefore).getByRole("button")).toBeFocused();
+    await commands.last().scrollIntoViewIfNeeded();
+    await screenshot(shell, "tap-all-commands");
+
+    await filterField(shell).fill("g");
+    await expect(commands.first().getByRole("button")).toHaveAccessibleName(/^g/);
+    await expect(commands.first()).toBeInViewport();
+    await expect(moreOf(shell, "commands")).toHaveCount(0);
+  });
+
   test("git checkout offers the repository's branches", async ({ shell }) => {
     await prepare(shell, `cd "$(mktemp -d)" && ${gitWithOneCommit} && git branch feature`);
     await pickCommand(shell, "git");

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import type { Candidate, CandidateKind } from "../../../shared/completion";
   import type { CandidateGroup } from "./candidate-groups";
 
@@ -18,6 +19,14 @@
 
   const id = $props.id();
   const descriptionId = (group: CandidateGroup, index: number) => `${id}-${group.kind}-${index}`;
+
+  async function showAll(group: CandidateGroup, event: { currentTarget: HTMLElement }) {
+    const section = event.currentTarget.closest("section");
+    const firstRevealed = group.shown.length;
+    onMore(group.kind);
+    await tick();
+    section?.querySelectorAll<HTMLElement>(".row")[firstRevealed]?.focus();
+  }
 </script>
 
 {#each groups as group (group.kind)}
@@ -61,7 +70,7 @@
         {/each}
       </ul>
       {#if group.hiddenCount > 0}
-        <button type="button" class="more" onclick={() => onMore(group.kind)}>
+        <button type="button" class="more" onclick={(event) => showAll(group, event)}>
           {group.hiddenCount} more {group.title.toLowerCase()}
         </button>
       {/if}
@@ -186,12 +195,15 @@
   }
 
   .description {
+    display: -webkit-box;
     max-inline-size: 100%;
     overflow: hidden;
     color: var(--color-muted);
     font-size: 0.8125em;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
   }
 
   .more {

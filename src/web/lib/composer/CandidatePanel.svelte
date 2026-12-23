@@ -7,6 +7,13 @@
 
   let { composer }: { composer: ComposerState } = $props();
 
+  let list = $state<HTMLElement>();
+  $effect(() => startAtTheTop(composer.filterText));
+
+  function startAtTheTop(_forFilter: string) {
+    if (list) list.scrollTop = 0;
+  }
+
   function filter(event: Event & { currentTarget: HTMLInputElement }) {
     composer.typeInFilter(event.currentTarget.value);
     event.currentTarget.value = composer.filterText;
@@ -43,7 +50,7 @@
     {/if}
   </div>
   <div class="progress" data-status={composer.completions.status} aria-hidden="true"></div>
-  <div class="scroll">
+  <div class="scroll" bind:this={list}>
     {#if composer.line === "" && composer.recent.length > 0}
       <RecentLines {composer} />
     {/if}

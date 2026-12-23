@@ -54,7 +54,36 @@ test.describe("the page fits the screen it is on", () => {
     await menu.getByRole("menuitem", { name: "Remove" }).click();
     await expect(shell.getByRole("article", { name: "echo last" })).toHaveCount(0);
   });
+
+  test("a candidate's description goes on to a second line instead of being cut", async ({
+    shell,
+  }) => {
+    await shell.setViewportSize({ width: 360, height: 640 });
+    await doubleTheTextSize(shell);
+    await filterField(shell).fill("ls");
+    await composer(shell)
+      .getByRole("listitem")
+      .getByRole("button", { name: "ls", exact: true })
+      .click();
+    await filterField(shell).fill("--esc");
+
+    const row = composer(shell).getByRole("button", { name: "--escape" });
+    await expect(row).toHaveAccessibleDescription(/\w+ \w+ \w+/);
+    await expect(row).toBeInViewport({ ratio: 1 });
+    expect(await partsCutShort(row)).toEqual([]);
+    await screenshot(shell, "layout-candidate-description");
+  });
 });
+
+async function partsCutShort(row: Locator): Promise<string[]> {
+  return row.evaluate((element) =>
+    [...element.children]
+      .filter(
+        (part) => part.scrollWidth > part.clientWidth || part.scrollHeight > part.clientHeight,
+      )
+      .map((part) => part.textContent ?? ""),
+  );
+}
 
 async function expectComposerOnScreen(page: Page): Promise<void> {
   await expect(composer(page).getByRole("button", { name: "Run" })).toBeInViewport({ ratio: 1 });
