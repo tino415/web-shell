@@ -11,6 +11,8 @@ export type BarKey =
   | "PageDown"
   | "Enter";
 
+export type PagerKey = "q" | "Space" | "ArrowUp" | "ArrowDown" | "Enter";
+
 export interface Modifiers {
   ctrl: boolean;
   alt: boolean;
@@ -45,6 +47,12 @@ export function sequenceForKey(
       return applicationCursor ? `\x1bO${final}` : `\x1b[${final}`;
     }
   }
+}
+
+export function sequenceForPagerKey(key: PagerKey, applicationCursor: boolean): string {
+  if (key === "q") return "q";
+  if (key === "Space") return " ";
+  return sequenceForKey(key, noModifiers, applicationCursor);
 }
 
 const cursorFinals = {

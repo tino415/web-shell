@@ -1,6 +1,7 @@
 <script lang="ts" module>
   import type { Terminal } from "@xterm/xterm";
   import type { TerminalSize } from "../../../shared/protocol";
+  import type { PagerKey } from "../keys/key-sequences";
 
   export interface BlockHandlers {
     interrupt(): void;
@@ -14,11 +15,13 @@
     alternateScreen(active: boolean): void;
     fitted(size: TerminalSize): void;
     terminalReady(terminal: Terminal | undefined): void;
+    pagerKey(key: PagerKey): void;
   }
 </script>
 
 <script lang="ts">
   import { untrack } from "svelte";
+  import PagerKeys from "../keys/PagerKeys.svelte";
   import LiveTerminal from "../terminal/LiveTerminal.svelte";
   import type { TerminalLook } from "../terminal/terminal-look";
   import BlockActions, { type BlockAction } from "./BlockActions.svelte";
@@ -53,6 +56,16 @@
 
   let liveText = $state<() => string>(() => "");
 
+  const quietBeforePagerKeysMs = 1000;
+  const running = $derived(block.isRunning);
+  let quiet = $state(false);
+  const offersPagerKeys = $derived(running && quiet && !fullScreen && !focused);
+
+  $effect(() => {
+    if (!running) return;
+    return watchForQuiet(block, quietBeforePagerKeysMs, (isQuiet) => (quiet = isQuiet));
+  });
+
   const actions = $derived<BlockAction[]>([
     { label: "Run again", run: handlers.runAgain },
     { label: "Edit in the composer", run: handlers.putBack },
@@ -74,6 +87,24 @@
   function terminalReady(terminal: Terminal | undefined) {
     liveText = terminal ? () => textOf(terminal) : () => "";
     handlers.terminalReady(terminal);
+  }
+
+  function watchForQuiet(
+    watched: ClientBlock,
+    quietMs: number,
+    onQuiet: (quiet: boolean) => void,
+  ): () => void {
+    let timer = setTimeout(() => onQuiet(true), quietMs);
+    const stopListening = watched.onOutput(() => {
+      clearTimeout(timer);
+      onQuiet(false);
+      timer = setTimeout(() => onQuiet(true), quietMs);
+    });
+    return () => {
+      clearTimeout(timer);
+      stopListening();
+      onQuiet(false);
+    };
   }
 
   function textOf(terminal: Terminal): string {
@@ -153,6 +184,9 @@
       <StaticOutput output={block.rendered} />
     {/if}
   </section>
+  {#if offersPagerKeys}
+    <PagerKeys onKey={handlers.pagerKey} />
+  {/if}
 </article>
 
 <style>

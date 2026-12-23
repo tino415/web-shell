@@ -1,0 +1,111 @@
+import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { BlockSummary } from "../../../shared/protocol";
+import type { PagerKey } from "../keys/key-sequences";
+import { ClientBlock } from "./block-store.svelte";
+import BlockView from "./BlockView.svelte";
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+function lessBlock(): ClientBlock {
+  const summary: BlockSummary = {
+    id: "b",
+    sessionId: "s",
+    line: "git log",
+    cwd: "/",
+    startedAt: 1,
+    size: { cols: 20, rows: 5 },
+    state: { status: "running" },
+  };
+  const block = new ClientBlock(summary);
+  block.receive({ offset: 0, data: "commit 1\r\n:" });
+  return block;
+}
+
+function renderBlock(block: ClientBlock, { fullScreen = false, focused = false } = {}) {
+  const pagerKey = vi.fn<(key: PagerKey) => void>();
+  const handlers = {
+    interrupt: () => {},
+    runAgain: () => {},
+    putBack: () => {},
+    copy: () => {},
+    remove: () => {},
+    toggleFullScreen: () => {},
+    typed: () => {},
+    focus: () => {},
+    alternateScreen: () => {},
+    fitted: () => {},
+    terminalReady: () => {},
+    pagerKey,
+  };
+  render(BlockView, {
+    props: {
+      block,
+      look: { theme: {}, fontFamily: "monospace", fontSize: 12 },
+      home: undefined,
+      now: 2,
+      focused,
+      fullScreen,
+      handlers,
+    },
+  });
+  return { pagerKey };
+}
+
+const pagerKeys = () => screen.queryByRole("toolbar", { name: "Pager keys" });
+
+describe("BlockView pager keys", () => {
+  it("shows once a running block has been quiet for a moment, and sends the key tapped", async () => {
+    const { pagerKey } = renderBlock(lessBlock());
+    expect(pagerKeys()).toBeNull();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(pagerKeys()).not.toBeNull();
+    for (const name of ["q", "Space", "Up", "Down", "Enter"]) {
+      await fireEvent.click(screen.getByRole("button", { name }));
+    }
+    expect(pagerKey.mock.calls.map(([key]) => key)).toEqual([
+      "q",
+      "Space",
+      "ArrowUp",
+      "ArrowDown",
+      "Enter",
+    ]);
+  });
+
+  it("goes away when new output arrives", async () => {
+    const block = lessBlock();
+    renderBlock(block);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(pagerKeys()).not.toBeNull();
+    block.receive({ offset: 11, data: "\rcommit 2" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(pagerKeys()).toBeNull();
+  });
+
+  it("is not shown in full screen", async () => {
+    renderBlock(lessBlock(), { fullScreen: true });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(pagerKeys()).toBeNull();
+  });
+
+  it("is not shown while the block has the keyboard and its key bar", async () => {
+    renderBlock(lessBlock(), { focused: true });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(pagerKeys()).toBeNull();
+  });
+});

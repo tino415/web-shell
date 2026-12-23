@@ -3,6 +3,7 @@
   import { untrack } from "svelte";
   import type { BlockId } from "../../../shared/protocol";
   import type { BlockFocus } from "../keys/block-focus.svelte";
+  import { sequenceForPagerKey } from "../keys/key-sequences";
   import type { ShellState } from "../shell/shell-state.svelte";
   import type { TerminalLook } from "../terminal/terminal-look";
   import { terminalSizeFor } from "../terminal/terminal-size";
@@ -119,6 +120,10 @@
       terminalReady: (terminal) => {
         if (terminal) terminals.set(id, terminal);
         else terminals.delete(id);
+      },
+      pagerKey: (key) => {
+        const applicationCursor = terminals.get(id)?.modes.applicationCursorKeysMode ?? false;
+        shell.input(id, sequenceForPagerKey(key, applicationCursor));
       },
     };
   }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyModifiers, noModifiers, sequenceForKey } from "./key-sequences";
+import { applyModifiers, noModifiers, sequenceForKey, sequenceForPagerKey } from "./key-sequences";
 
 const ctrl = { ctrl: true, alt: false };
 const alt = { ctrl: false, alt: true };
@@ -48,5 +48,15 @@ describe("applyModifiers", () => {
   it("prefixes Escape for Alt", () => {
     expect(applyModifiers("b", alt)).toBe("\x1bb");
     expect(applyModifiers("x", { ctrl: true, alt: true })).toBe("\x1b\x18");
+  });
+});
+
+describe("sequenceForPagerKey", () => {
+  it("sends q and Space as typed and the rest as the key bar does", () => {
+    expect(sequenceForPagerKey("q", false)).toBe("q");
+    expect(sequenceForPagerKey("Space", false)).toBe(" ");
+    expect(sequenceForPagerKey("ArrowUp", false)).toBe("\x1b[A");
+    expect(sequenceForPagerKey("ArrowDown", true)).toBe("\x1bOB");
+    expect(sequenceForPagerKey("Enter", false)).toBe("\r");
   });
 });
