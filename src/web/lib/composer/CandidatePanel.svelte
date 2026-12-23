@@ -8,8 +8,8 @@
   let { composer }: { composer: ComposerState } = $props();
 
   function filter(event: Event & { currentTarget: HTMLInputElement }) {
-    composer.typeWord(event.currentTarget.value);
-    event.currentTarget.value = composer.wordBeingBuilt;
+    composer.typeInFilter(event.currentTarget.value);
+    event.currentTarget.value = composer.filterText;
   }
 
   function acceptOnEnter(event: KeyboardEvent) {
@@ -33,7 +33,7 @@
         autocomplete="off"
         spellcheck="false"
         enterkeyhint="next"
-        value={composer.wordBeingBuilt}
+        value={composer.filterText}
         oninput={filter}
         onkeydown={acceptOnEnter}
       />

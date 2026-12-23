@@ -101,6 +101,15 @@ describe("tap mode", () => {
     await tap("Add");
     expect(chipNames().at(-1)).toBe("'fix the build', argument");
   });
+
+  test("the filter edits a quoted word without its quotes", async () => {
+    renderComposer("cat 'old files/'");
+    const field = screen.getByRole("textbox", { name: "Filter or type a word" });
+    expect((field as HTMLInputElement).value).toBe("old files/");
+    await fireEvent.input(field, { target: { value: "old files/a b" } });
+    expect((field as HTMLInputElement).value).toBe("old files/a b");
+    expect(chipNames().at(-1)).toBe("'old files/a b', argument");
+  });
 });
 
 describe("type mode", () => {

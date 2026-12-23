@@ -86,6 +86,28 @@ describe("the nested menu", () => {
     expect(composer.line).toBe("git ");
   });
 
+  test("the filter shows a quoted word unquoted and the line keeps it quoted", () => {
+    const { composer } = composerWith({ line: "cat 'old files/'" });
+    expect(composer.filterText).toBe("old files/");
+    composer.typeInFilter("old files/a");
+    expect(composer.line).toBe("cat 'old files/a'");
+    composer.typeInFilter("old files/a b.txt ");
+    expect(composer.line).toBe("cat 'old files/a b.txt' ");
+  });
+
+  test("a bare word in the filter lands in the line as typed", () => {
+    const { composer } = composerWith({ line: "ls *.t" });
+    expect(composer.filterText).toBe("*.t");
+    composer.typeInFilter("*.txt");
+    expect(composer.line).toBe("ls *.txt");
+  });
+
+  test("emptying the filter on a quoted word empties the word", () => {
+    const { composer } = composerWith({ line: "cat 'a b'" });
+    composer.typeInFilter("");
+    expect(composer.line).toBe("cat ");
+  });
+
   test("Enter in the filter takes the first candidate shown", async () => {
     const { composer } = composerWith({ line: "git stat" });
     await settle();

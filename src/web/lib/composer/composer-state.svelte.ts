@@ -5,7 +5,14 @@ import type {
   CompletionResult,
 } from "../../../shared/completion";
 import type { HistoryEntry } from "../../../shared/protocol";
-import { applyCandidate, parseLine, unquoteWord, type LineEdit } from "../../../shared/shell";
+import {
+  applyCandidate,
+  isPlainLiteral,
+  parseLine,
+  quoteWord,
+  unquoteWord,
+  type LineEdit,
+} from "../../../shared/shell";
 import {
   distinctCandidates,
   groupCandidates,
@@ -85,6 +92,7 @@ export class ComposerState {
     this.chips === null ? -1 : indexOfChipBeingBuilt(this.chips, this.cursor),
   );
   readonly wordBeingBuilt = $derived(wordAtCursor(this.#edit).raw);
+  readonly filterText = $derived(filterTextOf(this.wordBeingBuilt));
   readonly offer: Offer | null = $derived(this.#currentOffer());
   readonly groups: CandidateGroup[] = $derived(
     groupCandidates(this.offer?.candidates ?? [], {
@@ -166,6 +174,10 @@ export class ComposerState {
     const onlySpacesOnAnEmptyWord = raw.trim() === "" && this.wordBeingBuilt === "";
     if (onlySpacesOnAnEmptyWord) return;
     this.#commit(replaceWordAtCursor(this.#edit, raw), { immediate: /\s$/.test(raw) });
+  }
+
+  typeInFilter(text: string): void {
+    this.typeWord(rawWordFromFilter(text, this.wordBeingBuilt));
   }
 
   acceptWordBeingBuilt(): void {
@@ -457,4 +469,19 @@ function toggled<T>(set: ReadonlySet<T>, item: T): ReadonlySet<T> {
   if (next.has(item)) next.delete(item);
   else next.add(item);
   return next;
+}
+
+function filterTextOf(raw: string): string {
+  return isQuotedLiteral(raw) ? unquoteWord(raw) : raw;
+}
+
+function rawWordFromFilter(text: string, shownRaw: string): string {
+  if (!isQuotedLiteral(shownRaw)) return text;
+  const word = text.trimEnd();
+  const endingSpace = text.slice(word.length);
+  return word === "" ? endingSpace : quoteWord(word) + endingSpace;
+}
+
+function isQuotedLiteral(raw: string): boolean {
+  return isPlainLiteral(raw) && unquoteWord(raw) !== raw;
 }
