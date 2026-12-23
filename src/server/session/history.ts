@@ -1,16 +1,35 @@
 import { appendFile, readFile } from "node:fs/promises";
+import { join } from "node:path";
 import type { HistoryEntry } from "../../shared/protocol";
+
+export function historyPath(home: string): string {
+  return join(home, "history.jsonl");
+}
 
 export interface History {
   append(entry: HistoryEntry): Promise<void>;
   query(query: string, limit: number): Promise<HistoryEntry[]>;
+  newest(limit: number): Promise<HistoryEntry[]>;
+  onAppend(listener: () => void): () => void;
 }
 
 export class HistoryFile implements History {
+  private readonly appendListeners = new Set<() => void>();
+
   constructor(private readonly path: string) {}
+
+  onAppend(listener: () => void): () => void {
+    this.appendListeners.add(listener);
+    return () => this.appendListeners.delete(listener);
+  }
 
   async append(entry: HistoryEntry): Promise<void> {
     await appendFile(this.path, JSON.stringify(entry) + "\n", { mode: 0o600 });
+    for (const listener of this.appendListeners) listener();
+  }
+
+  async newest(limit: number): Promise<HistoryEntry[]> {
+    return (await this.readAll()).slice(-limit);
   }
 
   async query(query: string, limit: number): Promise<HistoryEntry[]> {

@@ -120,9 +120,20 @@ export class FakeTarget implements Target {
 
 export class MemoryHistory implements History {
   readonly entries: HistoryEntry[] = [];
+  private readonly appendListeners = new Set<() => void>();
+
+  onAppend(listener: () => void): () => void {
+    this.appendListeners.add(listener);
+    return () => this.appendListeners.delete(listener);
+  }
 
   async append(entry: HistoryEntry): Promise<void> {
     this.entries.push(entry);
+    for (const listener of this.appendListeners) listener();
+  }
+
+  async newest(limit: number): Promise<HistoryEntry[]> {
+    return this.entries.slice(-limit);
   }
 
   async query(query: string, limit: number): Promise<HistoryEntry[]> {

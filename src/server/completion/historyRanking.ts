@@ -3,24 +3,30 @@ import type { History } from "../session/history";
 import type { CommandRanking } from "./commands";
 
 export interface HistoryRankingOptions {
-  linesRead?: number;
+  entriesRead?: number;
   lifetimeMs?: number;
   now?: () => number;
 }
 
+type CountsByTarget = Map<string, Map<string, number>>;
+
 export function historyRanking(
-  history: Pick<History, "query">,
+  history: Pick<History, "newest" | "onAppend">,
   options: HistoryRankingOptions = {},
 ): CommandRanking {
-  const linesRead = options.linesRead ?? 5_000;
+  const entriesRead = options.entriesRead ?? 5_000;
   const lifetimeMs = options.lifetimeMs ?? 30_000;
   const now = options.now ?? Date.now;
-  let counted: { at: number; byTarget: Promise<Map<string, Map<string, number>>> } | null = null;
+  let counted: { at: number; byTarget: Promise<CountsByTarget> } | null = null;
+  history.onAppend(() => (counted = null));
   return {
     async timesRun(targetId) {
       if (counted === null || now() - counted.at > lifetimeMs) {
-        counted = { at: now(), byTarget: countCommandsByTarget(history, linesRead) };
-        counted.byTarget.catch(() => (counted = null));
+        const byTarget = countCommandsByTarget(history, entriesRead);
+        counted = { at: now(), byTarget };
+        byTarget.catch(() => {
+          if (counted?.byTarget === byTarget) counted = null;
+        });
       }
       return (await counted.byTarget).get(targetId) ?? new Map();
     },
@@ -28,11 +34,11 @@ export function historyRanking(
 }
 
 async function countCommandsByTarget(
-  history: Pick<History, "query">,
-  linesRead: number,
-): Promise<Map<string, Map<string, number>>> {
-  const byTarget = new Map<string, Map<string, number>>();
-  for (const entry of await history.query("", linesRead)) {
+  history: Pick<History, "newest">,
+  entriesRead: number,
+): Promise<CountsByTarget> {
+  const byTarget: CountsByTarget = new Map();
+  for (const entry of await history.newest(entriesRead)) {
     const counts = byTarget.get(entry.targetId) ?? new Map<string, number>();
     byTarget.set(entry.targetId, counts);
     for (const name of commandNamesIn(entry.line)) counts.set(name, (counts.get(name) ?? 0) + 1);

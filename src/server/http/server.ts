@@ -2,12 +2,11 @@ import { createAdaptorServer } from "@hono/node-server";
 import { STATUS_CODES, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { userInfo } from "node:os";
-import { join } from "node:path";
 import type { Duplex } from "node:stream";
 import { websocketPath } from "../../shared/protocol";
 import type { Completer } from "../completion/completer";
 import { preparePrivateHome, type Config } from "../config";
-import { HistoryFile } from "../session/history";
+import { HistoryFile, historyPath, type History } from "../session/history";
 import { SessionManager } from "../session/session-manager";
 import type { Target } from "../target/target";
 import { createApp } from "./app";
@@ -20,6 +19,7 @@ export interface ServerOptions {
   config: Config;
   targets: Target[];
   completer: Completer;
+  history?: History;
   webRoot: string;
   ceremony?: PasskeyCeremony;
   user?: string;
@@ -48,7 +48,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   });
   const sessions = new SessionManager({
     targets: options.targets,
-    history: new HistoryFile(join(config.home, "history.jsonl")),
+    history: options.history ?? new HistoryFile(historyPath(config.home)),
     now,
   });
   const hub = new SocketHub({
