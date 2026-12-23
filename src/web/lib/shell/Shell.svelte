@@ -145,6 +145,7 @@
       <Composer
         bind:line={composerLine}
         cwd={shell.session?.cwd ?? ""}
+        home={shell.target?.facts?.home}
         disabled={!shell.canRun}
         complete={(request) => shell.complete(request)}
         searchHistory={(query, limit) => shell.searchHistory(query, limit)}

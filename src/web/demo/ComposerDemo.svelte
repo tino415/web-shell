@@ -23,6 +23,7 @@
     <Composer
       bind:line
       cwd={machine.cwd}
+      home={machine.home}
       disabled={false}
       complete={machine.complete}
       searchHistory={machine.searchHistory}

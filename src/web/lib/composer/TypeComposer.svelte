@@ -1,11 +1,12 @@
 <script lang="ts">
+  import { shortPath } from "../paths/short-path";
   import type { ComposerState } from "./composer-state.svelte";
   import ModeSwitch from "./ModeSwitch.svelte";
-  import { shortDirectory } from "./prompt";
   import RunButton from "./RunButton.svelte";
   import { keyAction } from "./type-keys";
 
-  let { composer, cwd }: { composer: ComposerState; cwd: string } = $props();
+  let { composer, cwd, home }: { composer: ComposerState; cwd: string; home: string | undefined } =
+    $props();
 
   const menuId = $props.id();
   const optionId = (index: number) => `${menuId}-${index}`;
@@ -81,7 +82,7 @@
     </div>
   {/if}
   <div class="row">
-    <label class="cwd" for="{menuId}-field" title={cwd}>{shortDirectory(cwd)} $</label>
+    <label class="cwd" for="{menuId}-field" title={cwd}>{shortPath(cwd, home, 40)} $</label>
     <input
       bind:this={field}
       id="{menuId}-field"

@@ -14,6 +14,7 @@ export interface FakeMachineOptions {
 
 export interface FakeMachine {
   cwd: string;
+  home: string;
   complete(request: CompletionRequest): Promise<CompletionResult>;
   searchHistory(query: string, limit: number): Promise<HistoryEntry[]>;
 }
@@ -23,6 +24,7 @@ export const instantMachine: FakeMachineOptions = { delayFor: () => 0, failsFor:
 export function fakeMachine(options: FakeMachineOptions = instantMachine): FakeMachine {
   return {
     cwd: home + "/src/web-shell",
+    home,
     async complete(request) {
       const context = completionContext(request.line, request.cursor);
       const words = [...context.commandWords, context.word.unquoted];

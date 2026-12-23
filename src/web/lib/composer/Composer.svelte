@@ -10,6 +10,7 @@
   let {
     line = $bindable(""),
     cwd,
+    home,
     disabled,
     complete,
     searchHistory,
@@ -50,9 +51,9 @@
 
 <section class="composer" data-mode={composer.mode} aria-label="Command composer">
   {#if composer.mode === "tap"}
-    <TapComposer {composer} {cwd} />
+    <TapComposer {composer} {cwd} {home} />
   {:else}
-    <TypeComposer {composer} {cwd} />
+    <TypeComposer {composer} {cwd} {home} />
   {/if}
   {#if composer.history.isOpen}
     <HistoryPalette {composer} />

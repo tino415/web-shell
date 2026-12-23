@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { exitMark, formatDuration, homeShortened, shortenMiddle } from "./block-format";
+import { exitMark, formatDuration } from "./block-format";
 
 describe("formatDuration", () => {
   it("shows tenths under ten seconds and whole units above", () => {
@@ -32,30 +32,5 @@ describe("exitMark", () => {
       text: "SIGINT",
       spoken: "killed by SIGINT",
     });
-  });
-});
-
-describe("homeShortened", () => {
-  it("writes the home directory as a tilde", () => {
-    expect(homeShortened("/home/me/src", "/home/me")).toBe("~/src");
-    expect(homeShortened("/home/me", "/home/me")).toBe("~");
-    expect(homeShortened("/home/meow", "/home/me")).toBe("/home/meow");
-  });
-});
-
-describe("shortenMiddle", () => {
-  it("leaves a short path alone", () => {
-    expect(shortenMiddle("~/src", 20)).toBe("~/src");
-  });
-
-  it("keeps the first and the last parts of a long path", () => {
-    expect(shortenMiddle("~/src/web-shell/src/web/lib/blocks", 24)).toBe("~/…/src/web/lib/blocks");
-    expect(shortenMiddle("/usr/local/share/very/deep/folder", 22)).toBe("/usr/…/deep/folder");
-  });
-
-  it("cuts inside a single long name", () => {
-    const shortened = shortenMiddle("/" + "a".repeat(40), 11);
-    expect(shortened).toHaveLength(11);
-    expect(shortened).toContain("…");
   });
 });

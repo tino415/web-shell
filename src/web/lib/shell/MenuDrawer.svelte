@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { homeShortened, shortenMiddle } from "../blocks/block-format";
+  import { shortPath } from "../paths/short-path";
   import type { ShellState } from "./shell-state.svelte";
 
   interface Props {
@@ -32,7 +32,7 @@
 
   function directoryOf(cwd: string, targetId: string): string {
     const home = shell.targets.find((target) => target.id === targetId)?.facts?.home;
-    return shortenMiddle(homeShortened(cwd, home), 40);
+    return shortPath(cwd, home, 40);
   }
 
   async function openSession(sessionId: string) {

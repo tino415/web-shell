@@ -25,6 +25,7 @@ function renderComposer(line = "") {
     props: {
       line,
       cwd: machine.cwd,
+      home: machine.home,
       disabled: false,
       complete: machine.complete,
       searchHistory: machine.searchHistory,
@@ -100,6 +101,11 @@ describe("tap mode", () => {
     await fireEvent.input(field, { target: { value: "fix the build" } });
     await tap("Add");
     expect(chipNames().at(-1)).toBe("'fix the build', argument");
+  });
+
+  test("the line above the menu names the folder from the home, as the header does", () => {
+    renderComposer();
+    expect(screen.getByText("~/src/web-shell")).toBeTruthy();
   });
 
   test("the filter edits a quoted word without its quotes", async () => {

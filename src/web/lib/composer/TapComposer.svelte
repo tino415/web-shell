@@ -1,19 +1,20 @@
 <script lang="ts">
+  import { shortPath } from "../paths/short-path";
   import CandidatePanel from "./CandidatePanel.svelte";
   import ChipActions from "./ChipActions.svelte";
   import ChipLine from "./ChipLine.svelte";
   import type { ComposerState } from "./composer-state.svelte";
   import ModeSwitch from "./ModeSwitch.svelte";
   import OperatorBar from "./OperatorBar.svelte";
-  import { shortDirectory } from "./prompt";
   import RunButton from "./RunButton.svelte";
 
-  let { composer, cwd }: { composer: ComposerState; cwd: string } = $props();
+  let { composer, cwd, home }: { composer: ComposerState; cwd: string; home: string | undefined } =
+    $props();
 </script>
 
 <div class="tap">
   <div class="line-area">
-    <p class="cwd" title={cwd}>{shortDirectory(cwd)}</p>
+    <p class="cwd" title={cwd}>{shortPath(cwd, home, 40)}</p>
     <ChipLine {composer} />
   </div>
   {#if composer.selectedChip !== null}

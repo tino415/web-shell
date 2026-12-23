@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { homeShortened, shortenMiddle } from "../blocks/block-format";
+  import { shortPath } from "../paths/short-path";
   import { connectionLabel } from "./connection-label";
   import type { ShellState } from "./shell-state.svelte";
 
@@ -15,7 +15,7 @@
 
   const machine = $derived(shell.target?.label ?? "web-shell");
   const cwd = $derived(shell.session?.cwd);
-  const directory = $derived(cwd ? homeShortened(cwd, shell.target?.facts?.home) : "");
+  const home = $derived(shell.target?.facts?.home);
   const connection = $derived(connectionLabel(shell.status, now));
 </script>
 
@@ -32,10 +32,10 @@
   </button>
   <div class="where">
     <h1 class="machine">{machine}</h1>
-    {#if directory}
+    {#if cwd}
       <p class="cwd" title={cwd} aria-label="Directory {cwd}">
-        <span class="narrow">{shortenMiddle(directory, 28)}</span>
-        <span class="wide">{shortenMiddle(directory, 64)}</span>
+        <span class="narrow">{shortPath(cwd, home, 28)}</span>
+        <span class="wide">{shortPath(cwd, home, 64)}</span>
       </p>
     {/if}
   </div>

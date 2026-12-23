@@ -25,7 +25,8 @@
   import LiveTerminal from "../terminal/LiveTerminal.svelte";
   import type { TerminalLook } from "../terminal/terminal-look";
   import BlockActions, { type BlockAction } from "./BlockActions.svelte";
-  import { exitMark, formatDuration, homeShortened, shortenMiddle } from "./block-format";
+  import { shortPath } from "../paths/short-path";
+  import { exitMark, formatDuration } from "./block-format";
   import type { ClientBlock } from "./block-store.svelte";
   import StaticOutput from "./StaticOutput.svelte";
 
@@ -48,7 +49,6 @@
       ? formatDuration(now - summary.startedAt)
       : formatDuration(summary.state.endedAt - summary.startedAt),
   );
-  const directory = $derived(homeShortened(summary.cwd, home));
   const startedRunning = untrack(() => block.isRunning);
   const showsLiveTerminal = $derived(
     block.rendered === undefined && (block.isRunning || startedRunning),
@@ -130,7 +130,7 @@
 >
   <header class="head">
     <div class="what">
-      <p class="cwd" title={summary.cwd}>{shortenMiddle(directory, 48)}</p>
+      <p class="cwd" title={summary.cwd}>{shortPath(summary.cwd, home, 48)}</p>
       <p class="line"><span class="prompt" aria-hidden="true">$</span> {summary.line}</p>
     </div>
     <div class="status" role="status" aria-label="Status">
