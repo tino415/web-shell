@@ -1,5 +1,6 @@
 import { emptyCompletion } from "../shared/completion";
 import type { Completer } from "./completion/completer";
+import { createLocalTarget } from "./target/local";
 import type { Target } from "./target/target";
 
 export interface ServerParts {
@@ -9,7 +10,7 @@ export interface ServerParts {
 
 export function composeServerParts(): ServerParts {
   return {
-    targets: [],
+    targets: [createLocalTarget()],
     completer: {
       complete: async (_target, _sessionId, request) => emptyCompletion(request.cursor),
     },
