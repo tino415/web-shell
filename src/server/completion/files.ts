@@ -2,7 +2,7 @@ import type { Candidate, CompletionSource } from "../../shared/completion";
 import { quoteWord } from "../../shared/shell";
 import type { DirectoryEntry } from "../target/target";
 import type { LayerRequest } from "./layer";
-import { isShownFor, spellPath, splitPath } from "./paths";
+import { byName, isShownFor, spellPath, splitPath } from "./paths";
 
 export interface FileFilter {
   directoriesOnly?: boolean;
@@ -25,6 +25,7 @@ export async function fileCandidates(
   return entries
     .filter((entry) => entry.name.startsWith(base) && isShownFor(entry.name, base))
     .filter((entry) => passes(entry, filter))
+    .sort(byName((entry) => entry.name))
     .map((entry) =>
       pathCandidate(directory + entry.name, entry.isDirectory, "files", typed.insertPrefix),
     );

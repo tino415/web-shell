@@ -24,3 +24,10 @@ export function splitAtWordbreak(value: string): { prefix: string; rest: string 
   const afterBreak = Math.max(value.lastIndexOf("="), value.lastIndexOf(":")) + 1;
   return { prefix: value.slice(0, afterBreak), rest: value.slice(afterBreak) };
 }
+
+export function byName<T>(nameOf: (item: T) => string): (a: T, b: T) => number {
+  return (a, b) => {
+    const [first, second] = [nameOf(a), nameOf(b)];
+    return first < second ? -1 : first > second ? 1 : 0;
+  };
+}

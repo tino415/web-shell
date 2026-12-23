@@ -45,7 +45,7 @@ describe("command position", () => {
   test("a word with a slash completes a path", async () => {
     const target = new FakeCompletionTarget();
     target.directories["./"] = entries("build.sh bin/ .hidden");
-    expect(inserted(await completeAt(target, "./b"))).toEqual(["./build.sh", "./bin/"]);
+    expect(inserted(await completeAt(target, "./b"))).toEqual(["./bin/", "./build.sh"]);
   });
 
   test("more than 500 names are cut and marked truncated", async () => {
@@ -96,11 +96,11 @@ describe("arguments from bash-completion", () => {
     const result = await completeAt(target, "cat ");
     expect(result.candidates).toEqual([
       {
-        insertText: "sub/",
-        label: "sub/",
-        kind: "directory",
+        insertText: "./-dash",
+        label: "-dash",
+        kind: "file",
         source: "bash-completion",
-        appendSpace: false,
+        appendSpace: true,
       },
       {
         insertText: "file.txt",
@@ -110,11 +110,11 @@ describe("arguments from bash-completion", () => {
         appendSpace: true,
       },
       {
-        insertText: "./-dash",
-        label: "-dash",
-        kind: "file",
+        insertText: "sub/",
+        label: "sub/",
+        kind: "directory",
         source: "bash-completion",
-        appendSpace: true,
+        appendSpace: false,
       },
     ]);
   });
@@ -123,7 +123,7 @@ describe("arguments from bash-completion", () => {
     const target = new FakeCompletionTarget();
     target.directories["src/"] = entries("main.ts lib/ .cache/");
     target.bashAnswer = async () => ({ ...noBashAnswer, fallBackToFiles: true });
-    expect(inserted(await completeAt(target, "tool src/"))).toEqual(["src/main.ts", "src/lib/"]);
+    expect(inserted(await completeAt(target, "tool src/"))).toEqual(["src/lib/", "src/main.ts"]);
     expect(inserted(await completeAt(target, "tool src/.c"))).toEqual(["src/.cache/"]);
   });
 
@@ -239,6 +239,20 @@ describe("files", () => {
     const assignment = await completeAt(target, "FOO=/us");
     expect(assignment).toMatchObject({ replaceStart: 4, replaceEnd: 7 });
     expect(inserted(assignment)).toEqual(["/usr/"]);
+  });
+
+  test("paths come sorted by name, whichever layer listed them", async () => {
+    const target = new FakeCompletionTarget();
+    target.directories["src/"] = entries("util.c main.c lib/ Makefile");
+    target.bashAnswer = async () => ({ ...noBashAnswer, fallBackToFiles: true });
+    const sorted = ["src/Makefile", "src/lib/", "src/main.c", "src/util.c"];
+    expect(inserted(await completeAt(target, "tool src/"))).toEqual(sorted);
+    target.bashAnswer = async () => ({
+      ...noBashAnswer,
+      filenames: true,
+      words: ["src/util.c", "src/main.c", "src/lib", "src/Makefile"],
+    });
+    expect(inserted(await completeAt(target, "ls src/"))).toEqual(sorted);
   });
 
   test("no position gives nothing", async () => {

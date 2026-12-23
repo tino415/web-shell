@@ -3,7 +3,7 @@ import { quoteWord, type CursorWord } from "../../shared/shell";
 import type { BashCompletionAnswer } from "../target/target";
 import { listDirectory, pathCandidate } from "./files";
 import type { LayerRequest } from "./layer";
-import { isShownFor, splitPath } from "./paths";
+import { byName, isShownFor, splitPath } from "./paths";
 
 export interface BashWord {
   text: string;
@@ -24,7 +24,9 @@ export async function bashCompletionCandidates(
   request: LayerRequest,
   answer: BashCompletionAnswer,
 ): Promise<Candidate[]> {
-  const words = bashWords(answer);
+  const words = answer.filenames
+    ? bashWords(answer).sort(byName((word) => word.text))
+    : bashWords(answer);
   const pathKinds = answer.filenames ? await listedPathKinds(request, words) : new Map();
   const typedBase = splitPath(request.context.word.unquoted).base;
   return words.flatMap((word) => {
