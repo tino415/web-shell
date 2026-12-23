@@ -171,3 +171,18 @@ test("the list follows new blocks after a pager has waited", async ({ shell }) =
   await shell.getByRole("button", { name: "Jump to the latest" }).click();
   await expect(output(next).getByText("20", { exact: true })).toBeInViewport();
 });
+
+test("Page Up from a block's button stops the list following new output", async ({ shell }) => {
+  await runLine(shell, "seq 1 80");
+  const ticking = await runLine(shell, "for i in $(seq 1 600); do echo tick $i; sleep 0.05; done");
+  await expect(output(ticking)).toContainText("tick 60");
+
+  await ticking.getByRole("button", { name: "Interrupt" }).focus();
+  await shell.keyboard.press("PageUp");
+  await expect(shell.getByRole("button", { name: "Jump to the latest" })).toBeVisible();
+  await expect(output(ticking)).toContainText("tick 100");
+  await expect(shell.getByRole("button", { name: "Jump to the latest" })).toBeVisible();
+
+  await ticking.getByRole("button", { name: "Interrupt" }).click();
+  await expect(status(ticking)).not.toContainText("Running");
+});
