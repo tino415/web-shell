@@ -210,4 +210,23 @@ describe("ShellState", () => {
     await running;
     expect(shell.notice).toBe("Could not run the command: no such session.");
   });
+
+  it("stays connected and says so when the logout does not reach the server", async () => {
+    const socket = await connect([newer]);
+    attachAnswer(socket, newer);
+    const loggedOut = await shell.logOut(async () => {
+      throw new Error("offline");
+    });
+    expect(loggedOut).toBe(false);
+    expect(shell.status.kind).toBe("open");
+    expect(shell.notice).toBe("The logout did not reach the server. Try again.");
+  });
+
+  it("stops the connection once the server has ended the login", async () => {
+    const socket = await connect([newer]);
+    attachAnswer(socket, newer);
+    const loggedOut = await shell.logOut(async () => {});
+    expect(loggedOut).toBe(true);
+    expect(shell.status.kind).toBe("stopped");
+  });
 });

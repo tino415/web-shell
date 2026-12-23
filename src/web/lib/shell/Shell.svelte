@@ -109,12 +109,7 @@
 
   async function logOutHere() {
     menuOpen = false;
-    try {
-      await logOut();
-    } finally {
-      connection.stop();
-      onLoggedOut();
-    }
+    if (await shell.logOut(logOut)) onLoggedOut();
   }
 </script>
 

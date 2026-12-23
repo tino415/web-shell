@@ -141,6 +141,17 @@ export class ShellState {
     return entries;
   }
 
+  async logOut(endLogin: () => Promise<void>): Promise<boolean> {
+    try {
+      await endLogin();
+    } catch {
+      this.tell("The logout did not reach the server. Try again.");
+      return false;
+    }
+    this.connection.stop();
+    return true;
+  }
+
   dismissNotice(): void {
     this.notice = undefined;
   }
