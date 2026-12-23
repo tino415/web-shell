@@ -6,6 +6,7 @@ export interface ComposerProps {
   cwd: string;
   home: string | undefined;
   disabled: boolean;
+  session?: string;
   savedLines: string[];
   complete(request: CompletionRequest): Promise<CompletionResult>;
   searchHistory(query: string, limit: number): Promise<HistoryEntry[]>;

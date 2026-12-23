@@ -68,6 +68,32 @@ test.describe("a remote machine over ssh", () => {
     await closeSessionsOn(shell, "remote");
   });
 
+  test("each session keeps its half-built line and offers its own machine's recent lines", async ({
+    shell,
+  }) => {
+    const localName = (await machineInHeader(shell).textContent())?.trim() ?? "";
+    const near = await runLine(shell, "cd /usr/lib && echo ran-near");
+    await expect(status(near).getByLabel("exit 0")).toBeVisible();
+    await commandLine(shell).fill("echo half-built");
+
+    await newSessionOn(shell, "remote");
+    await expect(commandLine(shell)).toHaveValue("");
+    const far = await runLine(shell, "echo ran-far");
+    await expect(status(far).getByLabel("exit 0")).toBeVisible();
+
+    await openSessionIn(shell, localName, "/usr/lib");
+    await expect(commandLine(shell)).toHaveValue("echo half-built");
+
+    await openSessionIn(shell, "remote", "~");
+    await expect(commandLine(shell)).toHaveValue("");
+    await composer(shell).getByRole("button", { name: "Keyboard", pressed: true }).click();
+    const recent = suggestions(shell).getByRole("region", { name: /^Recent/ });
+    await expect(recent.getByRole("button", { name: "echo ran-far", exact: true })).toBeVisible();
+    await expect(recent.getByText("ran-near")).toHaveCount(0);
+    await screenshot(shell, "remote-recent-lines");
+    await closeSessionsOn(shell, "remote");
+  });
+
   test("a machine that cannot be reached says why in the menu and can be tried again", async ({
     shell,
   }) => {
@@ -140,6 +166,20 @@ async function closeSessionsOn(page: Page, machine: string): Promise<void> {
     await expect(closers).toHaveCount(before - 1);
   }
   if (await menu.isVisible()) await closeMenu(page);
+}
+
+async function openSessionIn(page: Page, machine: string, directory: string): Promise<void> {
+  await openMenu(page);
+  await page
+    .getByRole("dialog", { name: "Menu" })
+    .getByRole("button", { name: `Open session on ${machine} in ${directory}` })
+    .first()
+    .click();
+  await expect(machineInHeader(page)).toHaveText(machine);
+}
+
+function commandLine(page: Page): Locator {
+  return composer(page).getByRole("combobox", { name: "Command line" });
 }
 
 async function openMenu(page: Page): Promise<void> {

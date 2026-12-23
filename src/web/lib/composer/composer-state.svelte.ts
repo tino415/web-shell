@@ -135,6 +135,8 @@ export class ComposerState {
   #alternativesQuery = $state.raw<CompletionRequest | null>(null);
   #walk: Promise<HistoryWalk | null> | null = null;
   #recentTicket = 0;
+  #session: string | undefined;
+  readonly #drafts = new Map<string, LineEdit>();
 
   constructor(services: ComposerServices, options: ComposerOptions = {}) {
     const timing = options.timing ?? defaultTiming;
@@ -160,6 +162,19 @@ export class ComposerState {
     const enabled = this.#disabled && !disabled;
     this.#disabled = disabled;
     if (enabled) this.#askAgain();
+  }
+
+  get session(): string | undefined {
+    return this.#session;
+  }
+
+  set session(session: string | undefined) {
+    if (session === undefined || session === this.#session) return;
+    const left = this.#session;
+    this.#session = session;
+    if (left === undefined) return;
+    this.#drafts.set(left, this.#edit);
+    this.#switchTo(this.#drafts.get(session) ?? emptyEdit);
   }
 
   get #edit(): LineEdit {
@@ -410,6 +425,18 @@ export class ComposerState {
   #askAgain(): void {
     this.#refresh(true);
     if (this.line === "") void this.#loadRecent();
+  }
+
+  #switchTo(draft: LineEdit): void {
+    this.history.closeAndForget();
+    this.completions.forget();
+    this.recent = [];
+    this.literalOpen = false;
+    this.menuDismissed = false;
+    this.expanded = new Set();
+    this.showingAll = new Set();
+    this.#commit(draft, { immediate: true });
+    void this.#loadRecent();
   }
 
   #refresh(immediate: boolean): void {

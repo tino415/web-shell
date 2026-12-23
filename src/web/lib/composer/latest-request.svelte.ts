@@ -44,6 +44,11 @@ export class LatestRequest<Query, Result> {
     this.status = "idle";
   }
 
+  forget(): void {
+    this.cancel();
+    this.answer = null;
+  }
+
   async #send(query: Query, ticket: number): Promise<Answered<Query, Result> | null> {
     this.#slowTimer = setTimeout(() => {
       if (ticket === this.#ticket) this.status = "slow";

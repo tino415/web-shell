@@ -73,6 +73,87 @@ describe("the empty line", () => {
   });
 });
 
+describe("switching sessions", () => {
+  function twoMachines() {
+    let machine = "alpha";
+    const candidate = (label: string) => ({
+      insertText: label,
+      label,
+      kind: "value" as const,
+      source: "files" as const,
+      appendSpace: true,
+    });
+    const complete = vi.fn(async (request: CompletionRequest): Promise<CompletionResult> => ({
+      replaceStart: request.cursor,
+      replaceEnd: request.cursor,
+      candidates: [candidate(`${machine}-file`)],
+      truncated: false,
+    }));
+    const searchHistory = vi.fn(async () => [
+      { line: `ls ${machine}`, cwd: "/", targetId: machine, ranAt: 1, exitCode: 0 },
+    ]);
+    const composer = new ComposerState(
+      { complete, searchHistory, onRun: vi.fn(), onSave: vi.fn(), onForget: vi.fn() },
+      { timing },
+    );
+    return { composer, moveTo: (next: string) => (machine = next) };
+  }
+
+  test("asks the new session for its candidates and recent lines at once", async () => {
+    const { composer, moveTo } = twoMachines();
+    composer.session = "on-alpha";
+    await settle();
+    expect(labels(composer)).toEqual(["alpha-file"]);
+    expect(composer.recent).toEqual(["ls alpha"]);
+    composer.openHistory();
+    await settle();
+    expect(composer.history.lines).toEqual(["ls alpha"]);
+
+    moveTo("beta");
+    composer.session = "on-beta";
+    expect(labels(composer)).toBeUndefined();
+    expect(composer.recent).toEqual([]);
+    expect(composer.history.isOpen).toBe(false);
+    expect(composer.history.lines).toEqual([]);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(labels(composer)).toEqual(["beta-file"]);
+    expect(composer.recent).toEqual(["ls beta"]);
+  });
+
+  test("keeps the half-built line of each session for its return", async () => {
+    const { composer, moveTo } = twoMachines();
+    composer.session = "on-alpha";
+    composer.typed("git ch", 6);
+
+    moveTo("beta");
+    composer.session = "on-beta";
+    expect(composer.line).toBe("");
+    composer.typed("ls ", 3);
+
+    moveTo("alpha");
+    composer.session = "on-alpha";
+    expect(composer.line).toBe("git ch");
+    expect(composer.cursor).toBe(6);
+  });
+
+  test("keeps the line typed before the first session opened", () => {
+    const { composer } = twoMachines();
+    composer.typed("make", 4);
+    composer.session = "on-alpha";
+    expect(composer.line).toBe("make");
+  });
+
+  test("keeps the line while a closed session gives way to the next one", () => {
+    const { composer } = twoMachines();
+    composer.session = "on-alpha";
+    composer.typed("make", 4);
+    composer.session = undefined;
+    composer.session = "on-alpha";
+    expect(composer.line).toBe("make");
+  });
+});
+
 describe("the nested menu", () => {
   test("three taps build git checkout main", async () => {
     const { composer } = composerWith();

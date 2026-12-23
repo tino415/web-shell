@@ -12,6 +12,7 @@
     cwd,
     home,
     disabled,
+    session,
     savedLines,
     complete,
     searchHistory,
@@ -49,6 +50,11 @@
   $effect.pre(() => {
     const fromOutside = disabled;
     untrack(() => (composer.disabled = fromOutside));
+  });
+
+  $effect.pre(() => {
+    const fromOutside = session;
+    untrack(() => (composer.session = fromOutside));
   });
 
   $effect.pre(() => {

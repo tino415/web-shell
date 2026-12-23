@@ -33,6 +33,12 @@ export class HistoryPalette {
     this.results.cancel();
   }
 
+  closeAndForget(): void {
+    this.close();
+    this.query = "";
+    this.results.forget();
+  }
+
   #linesMatchingQuery(): string[] {
     const found = this.results.answer?.result ?? [];
     return distinctLines(found).filter((line) => line.includes(this.query));
