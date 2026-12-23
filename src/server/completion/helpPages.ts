@@ -94,7 +94,7 @@ export function mayRunHelpOf(file: CommandFile, machineHome: string | undefined)
   const places = [file.path, file.realPath];
   return places.every(
     (place) =>
-      isInSystemDirectory(place) &&
+      isInstalledByPackageManager(place) &&
       !homes.some((home) => isWithin(place, home)) &&
       !isWithin(place, file.cwd) &&
       !refusedCommands.has(place.slice(place.lastIndexOf("/") + 1)),
@@ -109,18 +109,15 @@ const resolveScript = [
   'printf "%s\\n" "$path" "$real" "$PWD" "$HOME"',
 ].join("\n");
 
-const systemDirectories = [
-  "/usr/",
-  "/bin/",
-  "/sbin/",
-  "/lib/",
-  "/lib64/",
-  "/opt/",
-  "/nix/store/",
-  "/run/current-system/",
-  "/etc/profiles/",
-  "/snap/",
+const directoriesPackageManagersOwn = [
+  "/usr/bin",
+  "/usr/sbin",
+  "/bin",
+  "/sbin",
+  "/run/current-system/sw/bin",
 ];
+
+const nixStore = "/nix/store/";
 
 const refusedCommands = new Set([
   "halt",
@@ -157,8 +154,10 @@ async function isSessionAlias(request: LayerRequest, program: string): Promise<b
   return answer === null || answer.words.includes(program);
 }
 
-function isInSystemDirectory(path: string): boolean {
-  return systemDirectories.some((directory) => path.startsWith(directory));
+function isInstalledByPackageManager(path: string): boolean {
+  if (path.split("/").some((segment) => segment === ".." || segment === ".")) return false;
+  if (path.startsWith(nixStore)) return true;
+  return directoriesPackageManagersOwn.includes(path.slice(0, path.lastIndexOf("/")));
 }
 
 function isWithin(path: string, directory: string): boolean {

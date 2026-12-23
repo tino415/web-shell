@@ -105,28 +105,43 @@ describe("mayRunHelpOf", () => {
 
   test.each([
     ["/usr/bin/tar", file("/usr/bin/tar")],
-    ["/usr/local/bin/tool", file("/usr/local/bin/tool")],
+    ["/usr/sbin/ip", file("/usr/sbin/ip")],
+    ["/bin/ls, a link into /usr/bin", file("/bin/ls", "/usr/bin/ls")],
+    ["/sbin/ip", file("/sbin/ip")],
+    ["a link through the alternatives", file("/usr/bin/editor", "/usr/bin/vim.basic")],
+    ["a link into the store", file("/usr/bin/jq", "/nix/store/x-jq/bin/jq")],
     [
-      "a link into the store",
-      file("/etc/profiles/per-user/owner/bin/jq", "/nix/store/x-jq/bin/jq"),
+      "the system profile of NixOS",
+      file("/run/current-system/sw/bin/jq", "/nix/store/x-jq/bin/jq"),
     ],
+    ["a file in the store", file("/nix/store/x-jq/bin/jq")],
   ])("runs %s", (_, command) => {
     expect(mayRunHelpOf(command, "/home/owner")).toBe(true);
   });
 
   test.each([
+    ["a site script in /usr/local/bin", file("/usr/local/bin/tool")],
+    ["a program under /opt", file("/opt/app/bin/tool")],
+    ["a snap", file("/snap/bin/tool")],
+    ["a file under /usr outside its bin folders", file("/usr/lib/tool/run")],
+    ["a link from /usr/bin into /usr/local", file("/usr/bin/tool", "/usr/local/bin/tool")],
+    ["a link from /usr/bin into /opt", file("/usr/bin/tool", "/opt/app/bin/tool")],
+    ["a link from /usr/bin into the home", file("/usr/bin/tool", "/home/owner/src/tool")],
     ["a file under the home", file("/home/owner/.local/bin/tool")],
     ["a link from the home into the system", file("/home/owner/bin/tar", "/usr/bin/tar")],
-    ["a system link to a file in the home", file("/usr/local/bin/tool", "/home/owner/src/tool")],
-    ["a file in the current directory", file("/opt/app/run", "/opt/app/run", "/opt/app")],
     [
-      "a file under the current directory",
-      file("/opt/app/bin/run", "/opt/app/bin/run", "/opt/app"),
+      "a user profile linking into the store",
+      file("/etc/profiles/per-user/owner/bin/jq", "/nix/store/x-jq/bin/jq"),
     ],
+    [
+      "a path that climbs out of /usr/bin",
+      file("/usr/bin/../local/bin/tool", "/usr/local/bin/tool"),
+    ],
+    ["a file in the current directory", file("/usr/bin/run", "/usr/bin/run", "/usr/bin")],
     ["a file outside the system directories", file("/srv/tools/run")],
-    ["a file under the machine's home", { ...file("/usr/x/home/tool"), home: "" }],
+    ["a file under the machine's home", { ...file("/nix/store/home/tool"), home: "" }],
     ["reboot", file("/usr/sbin/reboot")],
   ])("refuses %s", (_, command) => {
-    expect(mayRunHelpOf(command, "/usr/x/home")).toBe(false);
+    expect(mayRunHelpOf(command, "/nix/store/home")).toBe(false);
   });
 });
