@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { nothingReceived, receiveChunk, type ReceivedOutput } from "./received-output";
+import {
+  keptOutputLength,
+  nothingReceived,
+  receiveChunk,
+  type ReceivedOutput,
+} from "./received-output";
 
 function receiveAll(chunks: [number, string][]): ReceivedOutput {
   return chunks.reduce(
@@ -54,5 +59,37 @@ describe("receiveChunk", () => {
       end: 13,
       cut: true,
     });
+  });
+});
+
+describe("receiveChunk beyond what it keeps", () => {
+  it("keeps the server's capacity of output and no more", () => {
+    expect(keptOutputLength).toBe(1024 * 1024);
+  });
+
+  it("keeps only the tail and marks the output cut", () => {
+    const received = receiveChunk(
+      { data: "one two ", end: 8, cut: false },
+      { offset: 8, data: "three" },
+      6,
+    );
+    expect(received).toEqual({
+      output: { data: " three", end: 13, cut: true },
+      appended: "three",
+    });
+  });
+
+  it("moves the cut past an escape sequence it would split", () => {
+    const received = receiveChunk(
+      { data: "plain\x1b[1;31", end: 11, cut: false },
+      { offset: 11, data: "mred\x1b[0m" },
+      12,
+    );
+    expect(received.output.data).toBe("red\x1b[0m");
+  });
+
+  it("cuts where it lands when the escape sequence before it has ended", () => {
+    const received = receiveChunk(nothingReceived, { offset: 0, data: "\x1b[1mbold text" }, 6);
+    expect(received.output.data).toBe("d text");
   });
 });

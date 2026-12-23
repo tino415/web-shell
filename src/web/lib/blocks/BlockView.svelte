@@ -135,7 +135,7 @@
 
   <section class="body" aria-label="Output">
     {#if block.outputIsCut}
-      <p class="cut">Output cut: the server kept only the end.</p>
+      <p class="cut">Output cut: only the end was kept.</p>
     {/if}
     {#if showsLiveTerminal}
       <LiveTerminal
