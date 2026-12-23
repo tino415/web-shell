@@ -1,24 +1,92 @@
 <script lang="ts">
+  import { onDestroy, untrack } from "svelte";
+  import { ComposerState } from "./composer-state.svelte";
   import type { ComposerProps } from "./contract";
+  import HistoryPalette from "./HistoryPalette.svelte";
+  import { defaultInputMode } from "./input-mode";
+  import TapComposer from "./TapComposer.svelte";
+  import TypeComposer from "./TypeComposer.svelte";
 
-  let { line = $bindable(""), disabled, onRun }: ComposerProps = $props();
+  let {
+    line = $bindable(""),
+    cwd,
+    disabled,
+    complete,
+    searchHistory,
+    onRun,
+  }: ComposerProps = $props();
 
-  function run(event: SubmitEvent) {
-    event.preventDefault();
-    if (line.trim() === "") return;
-    onRun(line);
-    line = "";
-  }
+  const composer = new ComposerState(
+    {
+      complete: (request) => complete(request),
+      searchHistory: (query, limit) => searchHistory(query, limit),
+      onRun: (ran) => onRun(ran),
+    },
+    {
+      line: untrack(() => line),
+      mode: defaultInputMode(globalThis.matchMedia?.bind(globalThis)),
+    },
+  );
+
+  $effect.pre(() => {
+    const fromOutside = line;
+    untrack(() => composer.adoptLine(fromOutside));
+  });
+
+  $effect.pre(() => {
+    const own = composer.line;
+    untrack(() => {
+      if (line !== own) line = own;
+    });
+  });
+
+  $effect.pre(() => {
+    composer.disabled = disabled;
+  });
+
+  onDestroy(() => composer.dispose());
 </script>
 
-<form class="composer" onsubmit={run}>
-  <input
-    bind:value={line}
-    {disabled}
-    autocapitalize="off"
-    autocomplete="off"
-    spellcheck="false"
-    aria-label="Command line"
-  />
-  <button type="submit" {disabled}>Run</button>
-</form>
+<section class="composer" data-mode={composer.mode} aria-label="Command composer">
+  {#if composer.mode === "tap"}
+    <TapComposer {composer} {cwd} />
+  {:else}
+    <TypeComposer {composer} {cwd} />
+  {/if}
+  {#if composer.history.isOpen}
+    <HistoryPalette {composer} />
+  {/if}
+</section>
+
+<style>
+  .composer {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    inline-size: 100%;
+    max-inline-size: 100vw;
+    box-sizing: border-box;
+    padding-block-end: env(safe-area-inset-bottom);
+    background: var(--color-surface);
+    border-block-start: 1px solid var(--color-border);
+    color: var(--color-text);
+    font-family: var(--font-ui);
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  :where(.composer) :global(button) {
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+
+  :where(.composer) :global(button:disabled) {
+    cursor: default;
+  }
+
+  .composer :global(:focus-visible) {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+</style>

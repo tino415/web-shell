@@ -413,6 +413,18 @@ describe("run", () => {
     expect(composer.line).toBe("");
   });
 
+  test("the gap left after the last tap does not run", () => {
+    const { composer, onRun } = composerWith({ line: "git checkout main " });
+    composer.run();
+    expect(onRun).toHaveBeenCalledWith("git checkout main");
+  });
+
+  test("spaces typed into an empty filter are ignored", () => {
+    const { composer } = composerWith({ line: "git " });
+    composer.typeWord("  ");
+    expect(composer.line).toBe("git ");
+  });
+
   test("an empty line is refused", () => {
     const { composer, onRun } = composerWith({ line: "   " });
     expect(composer.canRun).toBe(false);

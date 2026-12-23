@@ -7,6 +7,7 @@ import {
   replaceTokenKeepingCursor,
   replaceWordAtCursor,
   withGapAtCursor,
+  withoutTrailingGap,
   wordAtCursor,
 } from "./line-edits";
 
@@ -163,5 +164,17 @@ describe("withGapAtCursor", () => {
 
   test("opens a gap between two joined tokens", () => {
     expect(withGapAtCursor({ line: "ls|wc", cursor: 2 })).toEqual({ line: "ls |wc", cursor: 3 });
+  });
+});
+
+describe("withoutTrailingGap", () => {
+  test.each([
+    ["git checkout main ", "git checkout main"],
+    ["ls  \t", "ls"],
+    ["touch a\\ ", "touch a\\ "],
+    ["touch a\\  ", "touch a\\ "],
+    ["", ""],
+  ])("%j runs as %j", (line, ran) => {
+    expect(withoutTrailingGap(line)).toBe(ran);
   });
 });

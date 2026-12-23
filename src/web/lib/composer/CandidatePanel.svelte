@@ -1,0 +1,134 @@
+<script lang="ts">
+  import CandidateGroups from "./CandidateGroups.svelte";
+  import type { ComposerState } from "./composer-state.svelte";
+  import LiteralWord from "./LiteralWord.svelte";
+  import PanelNotice from "./PanelNotice.svelte";
+  import RecentLines from "./RecentLines.svelte";
+
+  let { composer }: { composer: ComposerState } = $props();
+
+  function filter(event: Event & { currentTarget: HTMLInputElement }) {
+    composer.typeWord(event.currentTarget.value);
+    event.currentTarget.value = composer.wordBeingBuilt;
+  }
+
+  function acceptOnEnter(event: KeyboardEvent) {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    composer.acceptWordBeingBuilt();
+  }
+</script>
+
+<div class="panel" role="region" aria-label="Suggestions">
+  <div class="head">
+    {#if composer.literalOpen}
+      <LiteralWord {composer} />
+    {:else}
+      <input
+        class="filter"
+        type="text"
+        aria-label="Filter or type a word"
+        placeholder="Filter or type a word"
+        autocapitalize="off"
+        autocomplete="off"
+        spellcheck="false"
+        enterkeyhint="next"
+        value={composer.wordBeingBuilt}
+        oninput={filter}
+        onkeydown={acceptOnEnter}
+      />
+      <button type="button" class="literal" onclick={() => composer.openLiteral()}>
+        <span aria-hidden="true">“…”</span> Text
+      </button>
+    {/if}
+  </div>
+  <div class="progress" data-status={composer.completions.status} aria-hidden="true"></div>
+  <div class="scroll">
+    {#if composer.line === "" && composer.recent.length > 0}
+      <RecentLines {composer} />
+    {/if}
+    <CandidateGroups
+      groups={composer.groups}
+      onChoose={(candidate) => composer.choose(candidate)}
+      onToggle={(kind) => composer.toggleGroup(kind)}
+      onMore={(kind) => composer.showAllOf(kind)}
+    />
+    <PanelNotice
+      status={composer.completions.status}
+      offered={composer.offer}
+      onRetry={() => composer.retry()}
+    />
+  </div>
+</div>
+
+<style>
+  .panel {
+    display: flex;
+    flex-direction: column;
+    block-size: clamp(12rem, 46dvh, 36rem);
+    border-block: 1px solid var(--color-border);
+    background: var(--color-bg);
+  }
+
+  .head {
+    display: flex;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .filter {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    min-block-size: var(--size-tap);
+    box-sizing: border-box;
+    padding: 0 var(--space-3);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius);
+    background: var(--color-surface);
+    color: var(--color-text);
+    font-family: var(--font-mono);
+    font-size: 1em;
+  }
+
+  .literal {
+    flex: none;
+    min-block-size: var(--size-tap);
+    padding: 0 var(--space-3);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius);
+    background: var(--color-raised);
+  }
+
+  .progress {
+    block-size: 2px;
+    background: transparent;
+  }
+
+  .progress[data-status="waiting"],
+  .progress[data-status="slow"] {
+    background: linear-gradient(90deg, transparent, var(--color-accent), transparent) 0 0 / 40% 100%
+      no-repeat;
+    animation: sweep 1s linear infinite;
+    animation-delay: 150ms;
+    opacity: 0;
+    animation-fill-mode: both;
+  }
+
+  @keyframes sweep {
+    from {
+      background-position: -40% 0;
+      opacity: 1;
+    }
+    to {
+      background-position: 140% 0;
+      opacity: 1;
+    }
+  }
+
+  .scroll {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-block-end: var(--space-3);
+  }
+</style>

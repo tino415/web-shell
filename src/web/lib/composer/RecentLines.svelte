@@ -1,0 +1,101 @@
+<script lang="ts">
+  import type { ComposerState } from "./composer-state.svelte";
+
+  let { composer }: { composer: ComposerState } = $props();
+  const titleId = $props.id();
+</script>
+
+<section class="recent" aria-labelledby={titleId}>
+  <h3 class="title" id={titleId}>
+    Recent <span class="count">{composer.recent.length}</span>
+  </h3>
+  <ul class="rows">
+    {#each composer.recent as line (line)}
+      <li class="row">
+        <button type="button" class="put" onclick={() => composer.putLine(line)}>{line}</button>
+        <button
+          type="button"
+          class="run-now"
+          aria-label="Run {line}"
+          disabled={composer.disabled}
+          onclick={() => composer.runAtOnce(line)}
+        >
+          <span aria-hidden="true">▶</span>
+        </button>
+      </li>
+    {/each}
+  </ul>
+</section>
+
+<style>
+  .recent {
+    padding-inline: var(--space-3);
+  }
+
+  .title {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin: 0;
+    padding-block: var(--space-2) var(--space-1);
+    background: var(--color-bg);
+    color: var(--color-muted);
+    font-size: 0.75em;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  .count {
+    padding: 0 var(--space-2);
+    border-radius: 999px;
+    background: var(--color-raised);
+    letter-spacing: 0;
+  }
+
+  .rows {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .row {
+    display: flex;
+    align-items: stretch;
+    border-block-end: 1px solid color-mix(in srgb, var(--color-border) 50%, transparent);
+  }
+
+  .put {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    min-block-size: var(--size-tap);
+    padding: var(--space-1) var(--space-2);
+    border: 0;
+    background: none;
+    font-family: var(--font-mono);
+    text-align: start;
+    overflow-wrap: anywhere;
+  }
+
+  .run-now {
+    flex: none;
+    inline-size: var(--size-tap);
+    min-block-size: var(--size-tap);
+    border: 0;
+    border-inline-start: 1px solid color-mix(in srgb, var(--color-border) 50%, transparent);
+    background: none;
+    color: var(--color-ok);
+  }
+
+  .run-now:disabled {
+    color: var(--color-muted);
+  }
+
+  .put:active,
+  .run-now:active {
+    background: var(--color-raised);
+  }
+</style>

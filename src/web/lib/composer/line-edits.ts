@@ -52,6 +52,10 @@ export function withGapAtCursor(edit: LineEdit): LineEdit {
   return splice(edit.line, edit.cursor, edit.cursor, " ");
 }
 
+export function withoutTrailingGap(line: string): string {
+  return line.replace(/(?<!\\)[ \t]+$/, "");
+}
+
 export function lineAtEnd(line: string): LineEdit {
   return { line, cursor: line.length };
 }

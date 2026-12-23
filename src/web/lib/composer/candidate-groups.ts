@@ -30,6 +30,7 @@ export interface CandidateGroup {
   count: number;
   shown: Candidate[];
   hiddenCount: number;
+  collapsible: boolean;
   collapsed: boolean;
 }
 
@@ -47,7 +48,8 @@ export function groupCandidates(
     .map((kind) => ({ kind, members: candidates.filter((candidate) => candidate.kind === kind) }))
     .filter(({ members }) => members.length > 0);
   return present.map(({ kind, members }) => {
-    const collapsed = kind === "flag" && present.length > 1 && !flagsWanted(choices);
+    const collapsible = kind === "flag" && present.length > 1;
+    const collapsed = collapsible && !flagsWanted(choices);
     const limit = collapsed ? 0 : choices.showingAll.has(kind) ? Infinity : shownBeforeMore;
     const shown = members.slice(0, limit);
     return {
@@ -56,6 +58,7 @@ export function groupCandidates(
       count: members.length,
       shown,
       hiddenCount: collapsed ? 0 : members.length - shown.length,
+      collapsible,
       collapsed,
     };
   });

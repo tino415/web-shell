@@ -23,6 +23,7 @@ import {
   insertLiteralWord,
   insertOperator,
   lineAtEnd,
+  withoutTrailingGap,
   removeTokenBeforeCursor,
   replaceTokenKeepingCursor,
   replaceWordAtCursor,
@@ -75,6 +76,7 @@ export class ComposerState {
   readonly completions: LatestRequest<CompletionRequest, CompletionResult>;
   readonly alternatives: LatestRequest<CompletionRequest, CompletionResult>;
   readonly history: HistoryPalette;
+  readonly #kinds = new KindMemory();
 
   readonly parsed = $derived(parseLine(this.line));
   readonly chips = $derived(this.parsed.structured ? chipsOf(this.parsed, this.#kinds) : null);
@@ -83,7 +85,7 @@ export class ComposerState {
     this.chips === null ? -1 : indexOfChipBeingBuilt(this.chips, this.cursor),
   );
   readonly wordBeingBuilt = $derived(wordAtCursor(this.#edit).raw);
-  readonly offer: Offer | null = $derived(offerFor(this.completions.answer, this.#edit));
+  readonly offer: Offer | null = $derived(this.#currentOffer());
   readonly groups: CandidateGroup[] = $derived(
     groupCandidates(this.offer?.candidates ?? [], {
       expanded: this.expanded,
@@ -103,7 +105,7 @@ export class ComposerState {
   readonly alternativeCandidates: Candidate[] | null = $derived(this.#alternativesForChip());
   readonly alternativeGroups: CandidateGroup[] = $derived(
     groupCandidates(this.alternativeCandidates ?? [], {
-      expanded: new Set(),
+      expanded: this.expanded,
       showingAll: this.showingAll,
       typed: this.selectedChip?.token.text ?? "",
     }),
@@ -118,7 +120,6 @@ export class ComposerState {
   readonly looksUnfinished = $derived(this.parsed.unfinished);
 
   readonly #services: ComposerServices;
-  readonly #kinds = new KindMemory();
   #alternativesQuery = $state.raw<CompletionRequest | null>(null);
   #walk: Promise<HistoryWalk | null> | null = null;
   #recentTicket = 0;
@@ -161,6 +162,8 @@ export class ComposerState {
   }
 
   typeWord(raw: string): void {
+    const onlySpacesOnAnEmptyWord = raw.trim() === "" && this.wordBeingBuilt === "";
+    if (onlySpacesOnAnEmptyWord) return;
     this.#commit(replaceWordAtCursor(this.#edit, raw), { immediate: /\s$/.test(raw) });
   }
 
@@ -226,6 +229,12 @@ export class ComposerState {
     this.#alternativesQuery = query;
     if (swapsFor(chip.role, chip.token.text).length > 0) this.alternatives.cancel();
     else void this.alternatives.ask(query, { now: true });
+  }
+
+  retryAlternatives(): void {
+    if (this.#alternativesQuery !== null) {
+      void this.alternatives.ask(this.#alternativesQuery, { now: true });
+    }
   }
 
   deselectChip(): void {
@@ -328,7 +337,7 @@ export class ComposerState {
       this.runHeld = true;
       return "held";
     }
-    this.#runLine(this.line);
+    this.#runLine(withoutTrailingGap(this.line));
     this.#commit(emptyEdit, { immediate: true });
     return "ran";
   }
@@ -418,6 +427,10 @@ export class ComposerState {
 
   #tapGap(edit: LineEdit): LineEdit {
     return this.mode === "tap" ? withGapAtCursor(edit) : edit;
+  }
+
+  #currentOffer(): Offer | null {
+    return offerFor(this.completions.answer, this.#edit);
   }
 
   #alternativesForChip(): Candidate[] | null {

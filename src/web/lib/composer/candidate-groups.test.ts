@@ -83,8 +83,14 @@ describe("groupCandidates", () => {
     ]);
   });
 
-  test("flags alone are open", () => {
-    expect(summary(noChoices, [candidate("-a", "flag")])[0]!.collapsed).toBe(false);
+  test("flags alone are open and cannot be folded", () => {
+    const [flags] = groupCandidates([candidate("-a", "flag")], noChoices);
+    expect([flags!.collapsed, flags!.collapsible]).toEqual([false, false]);
+  });
+
+  test("flags beside another group can be folded", () => {
+    const groups = groupCandidates([candidate("-a", "flag"), candidate("f", "file")], noChoices);
+    expect(groups.map((group) => group.collapsible)).toEqual([true, false]);
   });
 
   test("flags open when expanded or when the word being built starts with a dash", () => {

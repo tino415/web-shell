@@ -1,0 +1,170 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
+import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
+import { fakeMachine } from "../../demo/fake-machine";
+import Composer from "./Composer.svelte";
+
+beforeAll(() => {
+  Element.prototype.scrollIntoView = vi.fn();
+});
+
+beforeEach(() => onDevice("(pointer: coarse)"));
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+function onDevice(...matching: string[]) {
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: matching.includes(query) }));
+}
+
+function renderComposer(line = "") {
+  const machine = fakeMachine();
+  const onRun = vi.fn<(line: string) => void>();
+  render(Composer, {
+    props: {
+      line,
+      cwd: machine.cwd,
+      disabled: false,
+      complete: machine.complete,
+      searchHistory: machine.searchHistory,
+      onRun,
+    },
+  });
+  return { onRun };
+}
+
+const chipNames = () =>
+  within(screen.getByRole("group", { name: "Command line" }))
+    .getAllByRole("button", { pressed: false })
+    .map((chip) => chip.getAttribute("aria-label"));
+
+const tap = async (name: string) => fireEvent.click(await screen.findByRole("button", { name }));
+
+describe("tap mode", () => {
+  test("three taps build git checkout main, and Run runs it", async () => {
+    const { onRun } = renderComposer();
+    await tap("git");
+    await tap("checkout");
+    await tap("main");
+    expect(chipNames()).toEqual(["git, command", "checkout, subcommand", "main, value"]);
+    await fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    expect(onRun).toHaveBeenCalledWith("git checkout main");
+  });
+
+  test("tapping a chip lists its siblings and a tap swaps it", async () => {
+    renderComposer("git checkout main");
+    await tap("checkout, argument");
+    expect(screen.getByRole("region", { name: "checkout, argument" })).toBeTruthy();
+    await tap("7 more subcommands");
+    await tap("switch");
+    await waitFor(() =>
+      expect(chipNames()).toEqual(["git, command", "switch, subcommand", "main, argument"]),
+    );
+  });
+
+  test("a chip can be deleted", async () => {
+    renderComposer("ls -la src");
+    await tap("-la, flag");
+    await tap("Delete");
+    expect(chipNames()).toEqual(["ls, command", "src, argument"]);
+  });
+
+  test("the empty line lists recent lines to put in the composer or run at once", async () => {
+    const { onRun } = renderComposer();
+    const recent = await screen.findByRole("region", { name: /^Recent/ });
+    await fireEvent.click(within(recent).getByRole("button", { name: "Run git status" }));
+    expect(onRun).toHaveBeenCalledWith("git status");
+    await fireEvent.click(within(recent).getByRole("button", { name: "ls -la src" }));
+    expect(chipNames()).toEqual(["ls, command", "-la, flag", "src, argument"]);
+    expect(onRun).toHaveBeenCalledTimes(1);
+  });
+
+  test("Run is disabled for an empty line and held back once for an unfinished one", async () => {
+    const { onRun } = renderComposer();
+    const run = screen.getByRole("button", { name: "Run" });
+    expect((run as HTMLButtonElement).disabled).toBe(true);
+    await tap("git");
+    await fireEvent.click(screen.getByRole("button", { name: "Pipe" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    expect(onRun).not.toHaveBeenCalled();
+    expect(screen.getByText(/looks unfinished/)).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: "Run anyway" }));
+    expect(onRun).toHaveBeenCalledWith("git |");
+  });
+
+  test("a literal word goes in quoted", async () => {
+    renderComposer("git commit -m ");
+    await tap("Text");
+    const field = screen.getByRole("textbox", { name: "Text" });
+    await fireEvent.input(field, { target: { value: "fix the build" } });
+    await tap("Add");
+    expect(chipNames().at(-1)).toBe("'fix the build', argument");
+  });
+});
+
+describe("type mode", () => {
+  test("Tab completes the common prefix, then cycles through the menu", async () => {
+    renderComposer();
+    await tap("Keyboard");
+    const field = screen.getByRole("combobox", { name: "Command line" }) as HTMLInputElement;
+    await fireEvent.input(field, { target: { value: "git ch" } });
+    await fireEvent.keyDown(field, { key: "Tab" });
+    await waitFor(() => expect(field.value).toBe("git che"));
+    await fireEvent.keyDown(field, { key: "Tab" });
+    await waitFor(() => expect(field.value).toBe("git checkout"));
+    const menu = screen.getByRole("listbox", { name: "Suggestions" });
+    expect(within(menu).getByRole("option", { selected: true }).textContent).toContain("checkout");
+    await fireEvent.keyDown(field, { key: "Tab" });
+    await waitFor(() => expect(field.value).toBe("git cherry-pick"));
+  });
+
+  test("Enter runs and Up brings the last line back", async () => {
+    const { onRun } = renderComposer();
+    await tap("Keyboard");
+    const field = screen.getByRole("combobox", { name: "Command line" }) as HTMLInputElement;
+    await fireEvent.input(field, { target: { value: "uptime" } });
+    await fireEvent.keyDown(field, { key: "Enter" });
+    expect(onRun).toHaveBeenCalledWith("uptime");
+    await waitFor(() => expect(field.value).toBe(""));
+    await fireEvent.keyDown(field, { key: "ArrowUp" });
+    await waitFor(() => expect(field.value).toBe("git status"));
+  });
+
+  test("Ctrl-R opens the history palette and a pick fills the line", async () => {
+    renderComposer();
+    await tap("Keyboard");
+    const field = screen.getByRole("combobox", { name: "Command line" }) as HTMLInputElement;
+    await fireEvent.keyDown(field, { key: "r", ctrlKey: true });
+    const palette = screen.getByRole("dialog", { name: "History" });
+    await fireEvent.input(within(palette).getByRole("searchbox", { name: "Search history" }), {
+      target: { value: "docker" },
+    });
+    await fireEvent.click(await within(palette).findByRole("button", { name: "docker ps" }));
+    expect(screen.queryByRole("dialog", { name: "History" })).toBeNull();
+    expect(field.value).toBe("docker ps");
+  });
+
+  test("the switch back keeps the line", async () => {
+    renderComposer();
+    await tap("Keyboard");
+    const field = screen.getByRole("combobox", { name: "Command line" });
+    await fireEvent.input(field, { target: { value: "ls -la" } });
+    await fireEvent.click(screen.getByRole("button", { name: "Keyboard", pressed: true }));
+    expect(chipNames()).toEqual(["ls, command", "-la, flag"]);
+  });
+});
+
+describe("the starting mode", () => {
+  test("a touch screen starts tapping with the keyboard closed", () => {
+    renderComposer();
+    expect(screen.queryByRole("combobox", { name: "Command line" })).toBeNull();
+    expect(screen.getByRole("region", { name: "Suggestions" })).toBeTruthy();
+  });
+
+  test("a mouse and keyboard start typing", () => {
+    onDevice("(pointer: fine)", "(any-pointer: fine)");
+    renderComposer();
+    expect(screen.getByRole("combobox", { name: "Command line" })).toBeTruthy();
+  });
+});

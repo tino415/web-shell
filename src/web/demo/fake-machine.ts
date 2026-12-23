@@ -414,8 +414,9 @@ function commandCandidates(typed: string): Candidate[] {
 
 function argumentCandidatesAfter(commandWords: readonly string[], typed: string): Candidate[] {
   const [command, ...rest] = commandWords;
-  let spec = commandSpecs[command ?? ""];
-  if (spec === undefined) return argumentCandidates(filesAndDirectories, typed);
+  const root = commandSpecs[command ?? ""];
+  if (root === undefined) return argumentCandidates(filesAndDirectories, typed);
+  let spec: CommandSpec = root;
   let positionalCount = 0;
   let awaitedByFlag: FlagSpec | null = null;
   for (const word of rest) {
