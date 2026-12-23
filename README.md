@@ -83,6 +83,15 @@ script travels over the connection and leaves nothing installed.
   disconnected; the next command reconnects and the sessions keep their
   directory and variables.
 - Errors name the machine by its alias alone.
+- What stays on a machine: the agent's scripts in a private directory under
+  `$XDG_RUNTIME_DIR` or `/tmp`, removed when the agent ends, and beside it
+  `web-shell-sessions.<id>`, one directory per session with its directory,
+  aliases, functions and exported variables, which can hold secrets. It goes
+  when the server disconnects from the machine or the session is closed. After
+  a lost connection or a server restart the next connection finds it again
+  (the id is kept in `$WEB_SHELL_HOME/agent-client-seed`) and removes the
+  sessions the server no longer has. A directory nothing touched for 30 days is
+  removed by the next agent of that account, whatever server started it.
 
 ## Gate
 

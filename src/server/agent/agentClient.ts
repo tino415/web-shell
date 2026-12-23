@@ -37,6 +37,8 @@ export interface AgentClientOptions {
   defaultTimeoutMs?: number;
   graceMs?: number;
   keepSessionsWhenCutOff?: boolean;
+  clientId?: () => string;
+  sessionsInUse?: () => readonly string[];
 }
 
 const goodbyeTimeoutMs = 2_000;
@@ -55,10 +57,11 @@ export class AgentClient {
   readonly #defaultTimeoutMs: number;
   readonly #graceMs: number;
   readonly #keepSessionsWhenCutOff: boolean;
+  readonly #clientId: () => string;
+  readonly #sessionsInUse: () => readonly string[];
   #live: LiveAgent | null = null;
   #queue: Promise<unknown> = Promise.resolve();
   #generation = 0;
-  readonly #clientId = randomBytes(16).toString("hex");
   readonly #changeListeners = new Set<(change: AgentChange) => void>();
 
   constructor(startAgent: StartAgent, options: AgentClientOptions = {}) {
@@ -66,6 +69,9 @@ export class AgentClient {
     this.#defaultTimeoutMs = options.defaultTimeoutMs ?? 10_000;
     this.#graceMs = options.graceMs ?? 2_000;
     this.#keepSessionsWhenCutOff = options.keepSessionsWhenCutOff ?? false;
+    const ownId = randomBytes(16).toString("hex");
+    this.#clientId = options.clientId ?? (() => ownId);
+    this.#sessionsInUse = options.sessionsInUse ?? (() => []);
   }
 
   get generation(): number {
@@ -136,7 +142,11 @@ export class AgentClient {
         await this.#exchange(
           connection,
           "hello",
-          [this.#clientId, this.#keepSessionsWhenCutOff ? "keep-when-cut-off" : ""],
+          [
+            this.#clientId(),
+            this.#keepSessionsWhenCutOff ? "keep-when-cut-off" : "",
+            ...this.#sessionsInUse(),
+          ],
           this.#defaultTimeoutMs,
         ),
       );

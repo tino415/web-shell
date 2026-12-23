@@ -76,7 +76,10 @@ export class AgentTarget implements Target {
   ) {
     this.#identity = identity;
     this.#transport = transport;
-    this.#client = new AgentClient(() => transport.startAgent(), options);
+    this.#client = new AgentClient(() => transport.startAgent(), {
+      ...options,
+      sessionsInUse: () => [...this.#sessionGenerations.keys()].map(sessionKey),
+    });
     this.#client.onChange((change) => this.#agentChanged(change));
   }
 

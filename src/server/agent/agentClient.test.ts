@@ -1,5 +1,12 @@
-import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, realpathSync, statSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { startLocalAgent } from "../target/local";
@@ -27,8 +34,8 @@ afterEach(async () => {
   directories.removeAll();
 });
 
-function clientFor(start: () => AgentProcess, graceMs?: number): AgentClient {
-  const client = new AgentClient(start, graceMs === undefined ? {} : { graceMs });
+function clientFor(start: () => AgentProcess, options: AgentClientOptions = {}): AgentClient {
+  const client = new AgentClient(start, options);
   clients.push(client);
   return client;
 }
@@ -135,11 +142,60 @@ describe("kept sessions", () => {
   }
 
   it("outlive an agent whose input was cut off, when the client asked to keep them", async () => {
-    expect(await resumeAfterInputCutOff({ keepSessionsWhenCutOff: true })).toBe("kept");
+    expect(
+      await resumeAfterInputCutOff({ keepSessionsWhenCutOff: true, sessionsInUse: () => ["ab12"] }),
+    ).toBe("kept");
   });
 
   it("go with an agent whose input ended, by default", async () => {
     expect(await resumeAfterInputCutOff({})).toBe("reset");
+  });
+
+  it("are found by the next client with the same id, which keeps only the sessions it names", async () => {
+    const env = { ...process.env, XDG_RUNTIME_DIR: directories.make() };
+    const started: AgentProcess[] = [];
+    const before = clientFor(
+      () => {
+        const agent = startLocalAgent(env);
+        started.push(agent);
+        return agent;
+      },
+      { clientId: () => "c0ffee", keepSessionsWhenCutOff: true },
+    );
+    const sessionsBefore = (await before.start()).sessionsDirectory;
+    await before.request("open-session", ["aa01"], 20_000);
+    await before.request("open-session", ["aa02"], 20_000);
+    (started[0] as AgentProcess).input.end();
+    await (started[0] as AgentProcess).exited;
+
+    const after = clientFor(() => startLocalAgent(env), {
+      clientId: () => "c0ffee",
+      keepSessionsWhenCutOff: true,
+      sessionsInUse: () => ["aa01"],
+    });
+
+    expect((await after.start()).sessionsDirectory).toBe(sessionsBefore);
+    expect((await after.request("resume-session", ["aa01"], 20_000)).toString()).toBe("kept");
+    expect(existsSync(join(sessionsBefore, "aa02"))).toBe(false);
+  });
+
+  it("of this account left untouched for 30 days are removed when an agent starts", async () => {
+    const base = directories.make();
+    const abandoned = join(base, "web-shell-sessions.dead01");
+    const recent = join(base, "web-shell-sessions.a11ce");
+    for (const directory of [abandoned, recent]) {
+      mkdirSync(join(directory, "ab12"), { recursive: true });
+      writeFileSync(join(directory, "ab12", "exports.bash"), "export SECRET=x\n");
+    }
+    execFileSync("touch", ["-d", "31 days ago", join(abandoned, "ab12", "exports.bash")]);
+    execFileSync("touch", ["-d", "31 days ago", join(abandoned, "ab12"), abandoned]);
+    const env: NodeJS.ProcessEnv = { ...process.env, TMPDIR: base };
+    delete env.XDG_RUNTIME_DIR;
+
+    await clientFor(() => startLocalAgent(env), { clientId: () => "c0ffee" }).start();
+
+    expect(existsSync(abandoned)).toBe(false);
+    expect(existsSync(join(recent, "ab12", "exports.bash"))).toBe(true);
   });
 
   it("are removed once the client stops the agent", async () => {
@@ -188,7 +244,7 @@ describe("timeouts", () => {
   });
 
   it("restarts an agent that gives no reply at all", async () => {
-    const client = clientFor(() => startLocalAgent(process.env), 200);
+    const client = clientFor(() => startLocalAgent(process.env), { graceMs: 200 });
     const first = await client.start();
     const stuckProcess = client.processId as number;
     process.kill(stuckProcess, "SIGSTOP");

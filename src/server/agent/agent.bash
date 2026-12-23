@@ -35,7 +35,8 @@ agent_make_runtime_directory() {
 # Sessions kept for a client live beside the runtime directory, so that an agent killed after a
 # timeout leaves them to the next agent of the same client. An agent whose input ends removes them,
 # unless its client asked to keep them when the input is cut off, as a lost connection does; then
-# only the client's goodbye removes them.
+# the client's goodbye removes them, or the next agent of that client drops the sessions it is not
+# told to keep, or an agent of any client removes them once they lie untouched for 30 days.
 agent_remove_kept_sessions() {
   [[ -L $agent_runtime/sessions ]] && rm -rf -- "$(readlink -- "$agent_runtime/sessions")"
 }
@@ -154,7 +155,7 @@ agent_worker_main() {
   local request=$3
   shift 3
   case $request in
-    hello) agent_hello "${1:-}" "${2:-}" ;;
+    hello) agent_hello "$@" ;;
     echo-fields) printf '%s\0' "$@" ;;
     facts) agent_facts ;;
     open-session) agent_open_session "$1" ;;
@@ -173,18 +174,20 @@ agent_worker_main() {
 }
 
 agent_hello() {
-  local client=$1 sessions=$agent_runtime/sessions
-  if [[ $2 == keep-when-cut-off ]]; then
+  local client=${1:-} sessions=$agent_runtime/sessions
+  if [[ ${2:-} == keep-when-cut-off ]]; then
     : >"$agent_runtime/keep-sessions-when-cut-off" || return
   fi
   if [[ ! -e $sessions ]]; then
     if [[ -n $client ]]; then
       agent_link_kept_sessions "$client" || return
+      agent_remove_sessions_not_in_use "$sessions" "${@:3}"
     else
       mkdir -m 700 -- "$sessions" || return
     fi
   fi
   mkdir -p -m 700 -- "$sessions/blocks" || return
+  agent_remove_abandoned_kept_sessions
   printf '%s\0' "$agent_runtime" "$BASH" "$BASH_VERSION" "$(cd -P -- "$sessions" && pwd)"
 }
 
@@ -199,7 +202,41 @@ agent_link_kept_sessions() {
     printf '%s is not a directory of this user\n' "$kept" >&2
     return 1
   fi
-  chmod 700 -- "$kept" && ln -s -- "$kept" "$agent_runtime/sessions"
+  chmod 700 -- "$kept" && touch -- "$kept" && ln -s -- "$kept" "$agent_runtime/sessions"
+}
+
+# A session the client does not name was opened by an earlier server process, which is gone.
+agent_remove_sessions_not_in_use() {
+  local sessions=$1 entry name pattern='^[0-9a-f]{1,128}$'
+  shift
+  local -A in_use=()
+  for name in "$@"; do in_use[$name]=1; done
+  for entry in "$sessions"/*; do
+    name=${entry##*/}
+    [[ $name =~ $pattern && -z ${in_use[$name]:-} ]] && rm -rf -- "$entry"
+  done
+  return 0
+}
+
+# Kept sessions of a client that never came back: nothing in them changed for 30 days and no
+# running agent uses them.
+agent_remove_abandoned_kept_sessions() {
+  local base=${agent_runtime%/*} kept recent pattern='/web-shell-sessions\.[0-9a-f]{1,64}$'
+  for kept in "$base"/web-shell-sessions.*; do
+    [[ $kept =~ $pattern && -d $kept && ! -L $kept && -O $kept ]] || continue
+    agent_is_kept_sessions_in_use "$base" "$kept" && continue
+    recent=$(find "$kept" -mtime -30 -print -quit 2>/dev/null) || continue
+    [[ -z $recent ]] && rm -rf -- "$kept"
+  done
+  return 0
+}
+
+agent_is_kept_sessions_in_use() {
+  local link
+  for link in "$1"/web-shell.*/sessions; do
+    [[ -L $link && $(readlink -- "$link") == "$2" ]] && return 0
+  done
+  return 1
 }
 
 agent_facts() {
