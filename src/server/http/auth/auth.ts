@@ -12,6 +12,8 @@ export class AuthBusy extends Error {
   override readonly name = "AuthBusy";
 }
 
+const mostPasskeysABrowserAccepts = 64;
+
 export interface AuthOptions {
   home: string;
   ceremony: PasskeyCeremony;
@@ -60,6 +62,7 @@ export class Auth {
   async enrollOptions(code: string): Promise<unknown> {
     const grant = await this.codes.check(code);
     if (!grant) throw new AuthRefusal("the enroll code is wrong or expired");
+    this.refuseWhenNoPasskeyFits();
     return this.options.ceremony.registrationOptions({
       challenge: this.issueChallenge({ kind: "enroll", grant }),
       userId: this.passkeys.userId,
@@ -73,11 +76,19 @@ export class Auth {
     if (!ceremony) throw new AuthRefusal("the enrollment expired, start again");
     const passkey = await this.options.ceremony.verifyRegistration({ response, challenge });
     if (!passkey) throw new AuthRefusal("the passkey was not accepted");
+    this.refuseWhenNoPasskeyFits();
     if (!(await this.codes.consume(ceremony.grant))) {
       throw new AuthRefusal("the enroll code is wrong or expired");
     }
     await this.passkeys.add({ ...passkey, createdAt: this.options.now() });
     return this.logins.create();
+  }
+
+  private refuseWhenNoPasskeyFits(): void {
+    if (this.passkeys.list().length < mostPasskeysABrowserAccepts) return;
+    throw new AuthRefusal(
+      `${mostPasskeysABrowserAccepts} passkeys are enrolled, which is the most a browser accepts`,
+    );
   }
 
   async loginOptions(): Promise<unknown> {

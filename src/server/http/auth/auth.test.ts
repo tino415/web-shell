@@ -118,6 +118,19 @@ describe("the enroll code", () => {
     expect(answers).toEqual([200, 200, 200]);
   });
 
+  test("the 65th passkey is refused, since a browser takes a list of 64 at most", async () => {
+    for (let device = 1; device <= 64; device += 1) {
+      await server.enrolledLogin(`device-${device}`);
+    }
+    const refused = await server.enroll(await server.issueCode(), "device-65");
+
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toEqual({
+      error: "64 passkeys are enrolled, which is the most a browser accepts",
+    });
+    expect((await server.logIn("device-64")).status).toBe(200);
+  });
+
   test("a code issued while the server runs is picked up", async () => {
     await server.enrolledLogin("phone");
     const second = await server.enroll(await server.issueCode(), "desktop");
