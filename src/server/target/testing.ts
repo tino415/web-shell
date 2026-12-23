@@ -94,11 +94,11 @@ export async function signalAProgram(
   const pid = `${directory}/pid-${signal}`;
   const program = [
     `echo $$ > ${pid}`,
-    `for s in INT TERM HUP; do trap "echo $s >> ${caught}; exit 0" "$s"; done`,
+    `for s in INT TERM HUP QUIT; do trap "echo $s >> ${caught}; exit 0" "$s"; done`,
     "echo ready",
     "while :; do sleep 0.05; done",
   ].join("; ");
-  const block = target.spawnBlock(sessionId, `trap : INT TERM HUP; bash -c '${program}'`, {
+  const block = target.spawnBlock(sessionId, `trap : INT TERM HUP QUIT; bash -c '${program}'`, {
     cols: 80,
     rows: 24,
   });

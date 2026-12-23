@@ -28,7 +28,7 @@ afterAll(async () => {
 });
 
 describe("a signal sent through the agent", () => {
-  for (const signal of ["INT", "TERM", "HUP"] satisfies BlockSignal[]) {
+  for (const signal of ["INT", "TERM", "HUP", "QUIT"] satisfies BlockSignal[]) {
     it(`reaches the foreground program as ${signal}`, async () => {
       const session = await freshSession(target);
       const signalled = await signalAProgram(target, session, signal, directories.make());

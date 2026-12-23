@@ -423,7 +423,7 @@ agent_close_session() {
 
 agent_signal_block() {
   local block=$1 signal=$2 launcher group
-  if ! [[ $block =~ ^[0-9a-f]{1,64}$ && $signal =~ ^(INT|TERM|HUP|KILL)$ ]]; then
+  if ! [[ $block =~ ^[0-9a-f]{1,64}$ && $signal =~ ^(INT|TERM|HUP|KILL|QUIT)$ ]]; then
     printf 'invalid block signal\n' >&2
     return 1
   fi

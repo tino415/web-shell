@@ -192,7 +192,7 @@ describeOnTestMachine("over ssh to the test machine of the compose stack", () =>
       expect(output()).toContain("41 101\r\n");
     });
 
-    for (const signal of ["INT", "TERM", "HUP"] satisfies BlockSignal[]) {
+    for (const signal of ["INT", "TERM", "HUP", "QUIT"] satisfies BlockSignal[]) {
       it(`passes ${signal} to the remote program`, async () => {
         const session = await freshSession(target);
         const signalled = await signalAProgram(
