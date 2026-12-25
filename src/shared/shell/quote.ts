@@ -3,8 +3,14 @@ import { scanWord, type WordPart } from "./word";
 export function quoteWord(text: string): string {
   if (text === "") return "''";
   if (safeBareWord.test(text)) return text;
+  if (/[\n\r]/.test(text)) return quoteOnOneLine(text);
   const singleQuoted = `'${text.replaceAll("'", "'\\''")}'`;
   return singleQuoted.replace(/^''(?=.)/, "").replace(/(?<=.)''$/, "");
+}
+
+function quoteOnOneLine(text: string): string {
+  const escaped = text.replace(/[\\']/g, "\\$&").replaceAll("\n", "\\n").replaceAll("\r", "\\r");
+  return `$'${escaped}'`;
 }
 
 export function unquoteWord(raw: string): string {

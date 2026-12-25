@@ -49,6 +49,18 @@ describe("BlockStore", () => {
     expect(store.blocks.map((block) => block.id)).toEqual(["early", "late"]);
   });
 
+  it("takes a block for ended when it exits or a listing lacks it, not while none has come", () => {
+    const { store } = storeWithRenderer();
+    expect(store.hasEnded("b")).toBe(false);
+    store.attached([running("b"), exited("done")]);
+    expect(store.hasEnded("b")).toBe(false);
+    expect(store.hasEnded("done")).toBe(true);
+    store.attached([]);
+    expect(store.hasEnded("b")).toBe(true);
+    store.clear();
+    expect(store.hasEnded("b")).toBe(false);
+  });
+
   it("feeds a running block's output to its listeners as it arrives", () => {
     const { store } = storeWithRenderer();
     store.started(running("b"));

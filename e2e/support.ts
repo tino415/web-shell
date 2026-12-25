@@ -179,7 +179,7 @@ async function storedPasskeyOf({ devtools, authenticatorId }: VirtualAuthenticat
   return credentials[0];
 }
 
-async function closeCurrentSession(page: Page): Promise<void> {
+export async function closeCurrentSession(page: Page): Promise<void> {
   const leaveFullScreen = page.getByRole("button", { name: "Leave full screen" });
   if (await leaveFullScreen.isVisible()) await leaveFullScreen.click();
   await page.getByRole("button", { name: "Menu" }).click();

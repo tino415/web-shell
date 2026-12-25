@@ -1,13 +1,11 @@
 <script lang="ts">
   import type { Terminal } from "@xterm/xterm";
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import type { BlockId } from "../../../shared/protocol";
-  import { appendWord } from "../../../shared/shell";
   import type { AppUpdate } from "../app/app-update.svelte";
   import { fetchAuthState, logOut } from "../auth/auth-api";
   import BlockList from "../blocks/BlockList.svelte";
   import Composer from "../composer/Composer.svelte";
-  import { appendPickedWord } from "../composer/line-edits";
   import { openBrowserSocket, websocketUrl } from "../connection/browser-socket";
   import { Connection } from "../connection/connection";
   import FileExplorer from "../files/FileExplorer.svelte";
@@ -102,6 +100,7 @@
 
   $effect(() => {
     void shell.sessionId;
+    untrack(releaseFocus);
     composerFolded = false;
     wordPick.close();
   });
@@ -114,14 +113,18 @@
   }
 
   async function addToLine(text: string) {
-    const line = appendPickedWord(shell.composerLine, text);
-    if (line === undefined) {
-      shell.notice = "Could not add the word: the line is unfinished or would be too long.";
-      return;
-    }
+    if (!composer.addPickedWord(text)) return tellNotAdded("word");
     if (focus.focused !== undefined) releaseBlock();
-    shell.composerLine = line;
     await closeRow();
+  }
+
+  function addPath(raw: string) {
+    if (!composer.addWord(raw)) return tellNotAdded("path");
+    showComposer();
+  }
+
+  function tellNotAdded(what: string) {
+    shell.notice = `Could not add the ${what}: the line is unfinished or would be too long.`;
   }
 
   async function copyPicked(text: string) {
@@ -150,16 +153,28 @@
   }
 
   function releaseBlock() {
-    const fullScreen = focus.fullScreen;
-    focus.release();
-    if (fullScreen) shell.resizeBlock(fullScreen.blockId, shell.terminalSize);
+    releaseFocus();
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   }
 
+  function releaseFocus() {
+    const fullScreen = focus.fullScreen;
+    focus.release();
+    if (fullScreen) shell.resizeBlock(fullScreen.blockId, shell.terminalSize);
+  }
+
+  function focusedEnded() {
+    if (wordPick.current === undefined) composerFolded = false;
+  }
+
   function putBack(line: string) {
+    showComposer();
+    shell.composerLine = line;
+  }
+
+  function showComposer() {
     if (focus.focused !== undefined) releaseBlock();
     composerFolded = false;
-    shell.composerLine = line;
   }
 
   async function copy(text: string, what: string): Promise<boolean> {
@@ -207,6 +222,7 @@
         onPutBack={putBack}
         onCopy={copy}
         onReading={() => (composerFolded = true)}
+        onFocusedEnded={focusedEnded}
         onPickWord={pickWord}
       />
     {/if}
@@ -280,7 +296,7 @@
     open={filesOpen}
     onRun={run}
     onClose={() => (filesOpen = false)}
-    onAddWord={(word) => putBack(appendWord(shell.composerLine, word).line)}
+    onAddWord={addPath}
   />
 </div>
 

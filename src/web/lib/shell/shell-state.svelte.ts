@@ -91,7 +91,7 @@ export class ShellState {
 
   resizeBlock(blockId: BlockId, size: TerminalSize): void {
     const block = this.blocks.find(blockId);
-    if (!block?.isRunning || sameSize(block.summary.size, size)) return;
+    if (block && (!block.isRunning || sameSize(block.summary.size, size))) return;
     this.blocks.resized(blockId, size);
     this.connection.send({ type: "resize", blockId, size });
   }
@@ -162,8 +162,7 @@ export class ShellState {
     return entries;
   }
 
-  async browse(path: string): Promise<DirectoryReading> {
-    const sessionId = this.requireSession();
+  async browse(sessionId: SessionId, path: string): Promise<DirectoryReading> {
     const { reading } = await this.connection.request({ type: "browse", sessionId, path });
     return reading;
   }

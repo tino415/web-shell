@@ -7,6 +7,7 @@
   import { formatModified, formatSize, kindWords } from "./entry-format";
   import EntryIcon from "./EntryIcon.svelte";
   import { FileExplorerState } from "./file-explorer.svelte";
+  import FileName from "./FileName.svelte";
   import { spellFromHome, spellFromSession } from "./spelled-path";
 
   interface Props {
@@ -19,7 +20,7 @@
 
   let { shell, open, onRun, onClose, onAddWord }: Props = $props();
 
-  const explorer = new FileExplorerState((path) => shell.browse(path));
+  const explorer = new FileExplorerState((sessionId, path) => shell.browse(sessionId, path));
 
   const whyUnopened: Record<UnopenedReason, string> = {
     missing: "This folder is no longer there.",
@@ -41,7 +42,7 @@
 
   $effect(() => {
     if (open) untrack(openAtTheSession);
-    else if (dialog.open) dialog.close();
+    else untrack(leave);
   });
 
   $effect(() => {
@@ -56,8 +57,15 @@
 
   function openAtTheSession() {
     openedIn = shell.sessionId;
+    if (openedIn === undefined) return onClose();
     if (!dialog.open) dialog.showModal();
-    showTheSessionDirectory();
+    followed = sessionDirectory;
+    explorer.open(openedIn, sessionDirectory);
+  }
+
+  function leave() {
+    if (dialog.open) dialog.close();
+    explorer.leave();
   }
 
   function followTheSession() {
@@ -142,7 +150,7 @@
               aria-current={index === crumbs.length - 1 ? "true" : undefined}
               onclick={() => explorer.show(crumb.path)}
             >
-              {crumb.label}
+              <FileName name={crumb.label} />
             </button>
           </li>
         {/each}
@@ -172,7 +180,7 @@
             >
               <span class="icon"><EntryIcon kind={entry.kind} /></span>
               <span class="names">
-                <span class="name">{entry.name}</span>
+                <span class="name"><FileName name={entry.name} /></span>
                 <span class="meta">{metaOf(entry)}</span>
               </span>
               {#if entry.kind === "directory"}

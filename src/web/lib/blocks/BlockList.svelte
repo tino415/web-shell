@@ -20,11 +20,22 @@
     onPutBack(line: string): void;
     onCopy(text: string, what: string): void;
     onReading(): void;
+    onFocusedEnded(): void;
     onPickWord(tapped: TappedWord, onPicked: () => void): void;
   }
 
-  let { shell, focus, look, terminals, onRun, onPutBack, onCopy, onReading, onPickWord }: Props =
-    $props();
+  let {
+    shell,
+    focus,
+    look,
+    terminals,
+    onRun,
+    onPutBack,
+    onCopy,
+    onReading,
+    onFocusedEnded,
+    onPickWord,
+  }: Props = $props();
 
   let scroller: HTMLElement;
   let content: HTMLDivElement;
@@ -92,8 +103,16 @@
 
   $effect(() => {
     const ended = blocks.filter((block) => !block.isRunning).map((block) => block.id);
-    untrack(() => ended.forEach((id) => focus.blockEnded(id)));
+    untrack(() => endBlocks(ended));
   });
+
+  function endBlocks(ended: BlockId[]) {
+    const { focused } = focus;
+    ended.forEach((id) => focus.blockEnded(id));
+    if (focused === undefined || !shell.blocks.hasEnded(focused)) return;
+    focus.blockEnded(focused);
+    onFocusedEnded();
+  }
 
   function fitTerminalsToList() {
     const cell = measureCell.getBoundingClientRect();

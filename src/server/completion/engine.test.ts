@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import type { CompletionResult } from "../../shared/completion";
 import { applyCandidate } from "../../shared/shell";
 import type { CaptureOptions, CapturedRun } from "../target/target";
@@ -472,6 +472,27 @@ describe("around the layers", () => {
     release();
     expect(await first).toEqual(await second);
     expect(target.bashLines).toHaveLength(1);
+  });
+
+  test("a request made after the directory changed waits for no answer of the old one", async () => {
+    const target = new FakeCompletionTarget();
+    let release = () => {};
+    const released = new Promise<void>((resolve) => (release = resolve));
+    target.bashAnswer = async () => {
+      const words = [target.cwd];
+      await released;
+      return { ...noBashAnswer, words };
+    };
+    const completer = createCompleter({ help: noHelp });
+    const ask = () => completer.complete(target, session, { line: "tool ", cursor: 5 });
+    const before = ask();
+    await vi.waitFor(() => expect(target.bashLines).toHaveLength(1));
+    target.cwd = "/tmp";
+    const after = ask();
+    await vi.waitFor(() => expect(target.bashLines).toHaveLength(2));
+    release();
+    expect(inserted(await before)).toEqual(["/home/owner"]);
+    expect(inserted(await after)).toEqual(["/tmp"]);
   });
 
   test("a repeated request is answered from the cache until the directory changes", async () => {

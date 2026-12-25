@@ -204,6 +204,13 @@ describe("the nested menu", () => {
     expect(composer.line).toBe("cat 'old files/a b.txt' ");
   });
 
+  test("a word with a line break in it is edited as it is spelled", () => {
+    const { composer } = composerWith({ line: "cat $'two\\nlines'" });
+    expect(composer.filterText).toBe("$'two\\nlines'");
+    composer.typeInFilter("$'two\\nlines'/a");
+    expect(composer.line).toBe("cat $'two\\nlines'/a");
+  });
+
   test("a bare word in the filter lands in the line as typed", () => {
     const { composer } = composerWith({ line: "ls *.t" });
     expect(composer.filterText).toBe("*.t");
@@ -493,6 +500,13 @@ describe("chips", () => {
     expect(composer.line).toBe("ls src");
   });
 
+  test("an edit keeps the space a backslash makes part of the word", () => {
+    const { composer } = composerWith({ line: "touch a\\  b" });
+    composer.selectChip(6);
+    composer.editSelectedChip(" c\\   ");
+    expect(composer.line).toBe("touch c\\  b");
+  });
+
   test("tapping the selected chip again lets it go", () => {
     const { composer } = composerWith({ line: "ls -la" });
     composer.selectChip(3);
@@ -671,4 +685,51 @@ describe("the history palette", () => {
     expect(composer.history.isOpen).toBe(false);
     expect(composer.line).toBe("docker ps ");
   });
+});
+
+test("text for the next argument leaves a word with a line break as it is", () => {
+  const { composer } = composerWith({ line: "cat $'two\\nlines'" });
+  composer.openLiteral();
+  expect(composer.literalInitial).toBe("");
+  composer.addLiteralWord("a b");
+  expect(composer.line).toBe("cat $'two\\nlines' 'a b' ");
+});
+
+test("text for the next argument never lands inside a word with a line break", () => {
+  const { composer } = composerWith({ line: "cat $'two\\nlines'" });
+  composer.moveCursor("cat $'two\\n".length);
+  composer.openLiteral();
+  expect(composer.literalInitial).toBe("");
+  composer.addLiteralWord("a b");
+  expect(composer.line).toBe("cat $'two\\nlines' 'a b' ");
+});
+
+describe("a word added from outside", () => {
+  test("goes in where the cursor is", () => {
+    const { composer } = composerWith({ line: "cp destination" });
+    composer.moveCursor(2);
+    expect(composer.addWord("source")).toBe(true);
+    expect(composer.line).toBe("cp source destination");
+    expect(composer.cursor).toBe("cp source".length);
+  });
+
+  test("leaves a line it cannot join as it was", () => {
+    const { composer } = composerWith({ line: "cat first\\" });
+    expect(composer.addWord("second")).toBe(false);
+    expect(composer.addPickedWord("second")).toBe(false);
+    expect(composer.line).toBe("cat first\\");
+  });
+
+  test.each(["addWord", "addPickedWord"] as const)(
+    "%s comes after the edit that was open",
+    (add) => {
+      const { composer } = composerWith({ line: "echo " });
+      const stop = composer.whileEditing(() => composer.addLiteralWord("to copy:"));
+      composer[add]("source");
+      expect(composer.line.trimEnd()).toBe("echo 'to copy:' source");
+      stop();
+      composer[add]("again");
+      expect(composer.line.trimEnd()).toBe("echo 'to copy:' source again");
+    },
+  );
 });

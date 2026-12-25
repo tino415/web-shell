@@ -26,6 +26,14 @@ describe("chipsOf", () => {
     ]);
   });
 
+  test("a word quoted with a dollar sign is no variable", () => {
+    expect(rolesOf(`cat $'two\\nlines' $"text"`)).toEqual([
+      ["cat", "command"],
+      ["$'two\\nlines'", "argument"],
+      ['$"text"', "argument"],
+    ]);
+  });
+
   test("a remembered kind colours the word at the same place in the command", () => {
     const memory = new KindMemory();
     memory.remember(["git", "checkout"], "subcommand");

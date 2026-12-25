@@ -1,12 +1,14 @@
 import type { Locator } from "@playwright/test";
 import {
   block,
+  closeCurrentSession,
   composer,
   connectionStatus,
   expect,
   output,
   runLine,
   screenshot,
+  startFreshSession,
   status,
   test,
 } from "./support";
@@ -65,6 +67,75 @@ test("the key bar gives the composer back while the block keeps running", async 
   await keys.getByRole("button", { name: "Ctrl-D" }).click();
   await expect(status(cat).getByLabel("exit 0")).toBeVisible();
 });
+
+test("another session gives the composer back, and the keys stay with nobody", async ({
+  shell,
+}) => {
+  const cat = await runLine(shell, "cat");
+  await output(cat).click();
+  const keys = shell.getByRole("toolbar", { name: "Keys" });
+  await expect(keys).toBeVisible();
+
+  await startFreshSession(shell);
+  await expect(keys).toBeHidden();
+  await closeCurrentSession(shell);
+  await shell.getByRole("button", { name: "Close the menu" }).click();
+
+  await expect(status(cat)).toContainText("Running");
+  await expect(keys).toBeHidden();
+  await cat.getByRole("button", { name: "Interrupt" }).click();
+  await expect(status(cat)).not.toContainText("Running");
+});
+
+test("the suggestions open when the program with the keys ends by itself", async ({
+  shell,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "only the tap composer folds");
+  const reading = await runLine(shell, "read x; echo got $x");
+  await composer(shell).getByRole("button", { name: "Keyboard", pressed: true }).click();
+  const suggestions = composer(shell).getByRole("region", { name: "Suggestions" });
+  await composer(shell).getByRole("button", { name: "Hide the suggestions" }).click();
+  await expect(suggestions).toBeHidden();
+
+  await output(reading).click();
+  const keys = shell.getByRole("toolbar", { name: "Keys" });
+  await keys.getByRole("button", { name: "Enter" }).click();
+  await expect(status(reading).getByLabel("exit 0")).toBeVisible();
+  await expect(keys).toBeHidden();
+  await expect(suggestions).toBeVisible();
+});
+
+test("the composer comes back when a reconnect no longer lists the program with the keys", async ({
+  shell,
+}) => {
+  let forgetsBlocks = false;
+  let drop = async () => {};
+  await shell.routeWebSocket(/./, (socket) => {
+    const server = socket.connectToServer();
+    server.onMessage((message) => socket.send(forgetsBlocks ? withoutBlocks(message) : message));
+    drop = async () => {
+      await server.close();
+      await socket.close();
+    };
+  });
+  await shell.reload();
+  const reading = await runLine(shell, "read x");
+  await output(reading).click();
+  const keys = shell.getByRole("toolbar", { name: "Keys" });
+  await expect(keys).toBeVisible();
+
+  forgetsBlocks = true;
+  await drop();
+  await expect(reading).toBeHidden({ timeout: 15_000 });
+  await expect(keys).toBeHidden();
+  await expect(composer(shell)).toBeVisible();
+});
+
+function withoutBlocks(message: string | Buffer): string {
+  const parsed = JSON.parse(message.toString());
+  return JSON.stringify(parsed.type === "sessionAttached" ? { ...parsed, blocks: [] } : parsed);
+}
 
 test("two blocks run side by side", async ({ shell }) => {
   const slow = await runLine(shell, "sleep 3; echo first");

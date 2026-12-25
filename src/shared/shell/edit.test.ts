@@ -40,6 +40,8 @@ describe("appendWord", () => {
     ["ls ", "-l", "ls -l"],
     ["ls |", "grep", "ls | grep"],
     ["cat my\\ ", "README.md", "cat my\\  README.md"],
+    ["cat my\u00a0", "README.md", "cat my\u00a0 README.md"],
+    ["cat a &&\n", "ls", "cat a &&\nls"],
   ])("%j plus %j gives %j", (line, raw, expected) => {
     expect(appendWord(line, raw)).toEqual({ line: expected, cursor: expected.length });
   });

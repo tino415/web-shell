@@ -3,8 +3,10 @@ import { maxLineLength } from "../../../shared/line-limit";
 import { parseLine } from "../../../shared/shell";
 import {
   appendPickedWord,
+  gapAfterWordAtCursor,
   insertLiteralWord,
   insertOperator,
+  insertWordAtCursor,
   removeTokenBeforeCursor,
   replaceTokenKeepingCursor,
   replaceWordAtCursor,
@@ -14,6 +16,10 @@ import {
 } from "./line-edits";
 
 const atEnd = (line: string) => ({ line, cursor: line.length });
+const at = (marked: string) => ({
+  line: marked.replace("|", ""),
+  cursor: marked.indexOf("|"),
+});
 const tokenAt = (line: string, index: number) => parseLine(line).tokens[index]!;
 
 describe("wordAtCursor", () => {
@@ -169,6 +175,17 @@ describe("withGapAtCursor", () => {
   });
 });
 
+describe("gapAfterWordAtCursor", () => {
+  test.each([
+    ["cat $'two\\n|lines' rest", "cat $'two\\nlines' |rest"],
+    ["cat my|file\\ name", "cat myfile\\ name |"],
+    ["cat |rest", "cat |rest"],
+    ["cat 'un|finished", "cat 'un|finished"],
+  ])("%j becomes %j", (before, after) => {
+    expect(gapAfterWordAtCursor(at(before))).toEqual(at(after));
+  });
+});
+
 describe("withoutTrailingGap", () => {
   test.each([
     ["git checkout main ", "git checkout main"],
@@ -215,5 +232,52 @@ describe("appendPickedWord", () => {
     expect(appendPickedWord("cat", "x".repeat(maxLineLength))).toBeUndefined();
     const longest = "x".repeat(maxLineLength - "cat  ".length);
     expect(appendPickedWord("cat", longest)).toHaveLength(maxLineLength);
+  });
+});
+
+describe("insertWordAtCursor", () => {
+  test.each([
+    ["|", "a.txt|"],
+    ["cat|", "cat a.txt|"],
+    ["cat |", "cat a.txt|"],
+    ["cp| destination", "cp a.txt| destination"],
+    ["cp |destination", "cp a.txt| destination"],
+    ["cp dest|ination", "cp destination a.txt|"],
+    ["|cat", "a.txt| cat"],
+    ["grep 'two w|ords' -r", "grep 'two words' a.txt| -r"],
+    ["cat |; ls", "cat a.txt| ; ls"],
+    ["echo $(cat|) done", "echo $(cat a.txt| ) done"],
+    ["echo $(ca|t b) done", "echo $(cat a.txt| b) done"],
+    ["touch a\\ | b", "touch a\\  a.txt| b"],
+    ["echo `ls src|` && rm x", "echo `ls src a.txt| ` && rm x"],
+    ["echo `ls s|rc` && rm x", "echo `ls src a.txt| ` && rm x"],
+    ['echo "$(ls s|rc)" x', 'echo "$(ls src a.txt| )" x'],
+    ["files=(one |two)", "files=(one a.txt| two)"],
+    ["files=(o|ne two)", "files=(one a.txt| two)"],
+    ["files=(one |", "files=(one a.txt|"],
+    ["files=(one) |", "files=(one) a.txt|"],
+    ["make 2|> err.log", "make a.txt| 2> err.log"],
+    ["make &|& ls", "make && a.txt| ls"],
+    ["cp my|file\\ name dest/", "cp myfile\\ name a.txt| dest/"],
+    ["cat |\u00a0notes", "cat a.txt| \u00a0notes"],
+  ])("%j takes a file as %j", (before, after) => {
+    expect(insertWordAtCursor(at(before), "a.txt")).toEqual(at(after));
+  });
+
+  test.each([
+    "cat b\\|",
+    'echo "see |',
+    "echo $(cat 'b|",
+    "ls # a|ll",
+    "files=('one |",
+    "cat <<E\nte|xt\nE",
+  ])("%j takes no file, since it would join what is unfinished", (before) => {
+    expect(insertWordAtCursor(at(before), "a.txt")).toBeUndefined();
+  });
+
+  test("a file that takes the line over the limit is refused", () => {
+    const longest = "x".repeat(maxLineLength - "cat ".length);
+    expect(insertWordAtCursor(at("cat|"), longest)?.line).toHaveLength(maxLineLength);
+    expect(insertWordAtCursor(at("cat|"), longest + "x")).toBeUndefined();
   });
 });
