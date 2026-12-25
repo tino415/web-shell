@@ -3,7 +3,14 @@ import type { BlockSignal } from "../../shared/protocol";
 import { AgentTarget } from "./agentTarget";
 import { startLocalAgent } from "./local";
 import { TerminalBlock, openTerminal } from "./terminalBlock";
-import { TemporaryDirectories, finished, freshSession, signalAProgram } from "./testing";
+import {
+  TemporaryDirectories,
+  finished,
+  freshSession,
+  outputSoFar,
+  signalAProgram,
+  waitUntil,
+} from "./testing";
 
 const directories = new TemporaryDirectories();
 let target: AgentTarget;
@@ -39,6 +46,22 @@ describe("a signal sent through the agent", () => {
       });
     });
   }
+
+  it("stops the rest of the line when the program swallows the interrupt", async () => {
+    const session = await freshSession(target);
+    const block = target.spawnBlock(
+      session,
+      `bash -c 'trap "exit 0" INT; echo ready; while :; do sleep 0.05; done'; echo rest`,
+      { cols: 80, rows: 24 },
+    );
+    const output = outputSoFar(block);
+    const done = finished(block);
+    await waitUntil(() => output().includes("ready"));
+    block.signal("INT");
+    const { exit } = await done;
+    expect(output()).not.toContain("rest");
+    expect(exit).toEqual({ exitCode: 0, signal: null });
+  });
 
   it("kills a program that catches every other signal", async () => {
     const session = await freshSession(target);
