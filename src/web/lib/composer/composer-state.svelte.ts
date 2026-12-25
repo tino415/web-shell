@@ -75,6 +75,7 @@ export class ComposerState {
   runHeld = $state(false);
   menuDismissed = $state(false);
   literalOpen = $state(false);
+  folded = $state(false);
   selectedChipStart = $state<number | null>(null);
   expanded = $state.raw<ReadonlySet<CandidateKind>>(new Set());
   showingAll = $state.raw<ReadonlySet<CandidateKind>>(new Set());
@@ -310,6 +311,7 @@ export class ComposerState {
 
   setMode(mode: InputMode): void {
     this.mode = mode;
+    this.folded = false;
     this.menuDismissed = false;
     this.literalOpen = false;
     this.#endTabCycle();

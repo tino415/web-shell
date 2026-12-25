@@ -17,9 +17,10 @@
     terminals: Map<BlockId, Terminal>;
     onPutBack(line: string): void;
     onCopy(text: string, what: string): void;
+    onReading(): void;
   }
 
-  let { shell, focus, look, terminals, onPutBack, onCopy }: Props = $props();
+  let { shell, focus, look, terminals, onPutBack, onCopy, onReading }: Props = $props();
 
   let scroller: HTMLElement;
   let content: HTMLDivElement;
@@ -66,10 +67,16 @@
   $effect(() => {
     const observer = new ResizeObserver(() => {
       fitTerminalsToList();
+      if (isAtBottom()) stuckToBottom = true;
       if (stuckToBottom) scrollToBottom();
     });
     observer.observe(scroller);
     return () => observer.disconnect();
+  });
+
+  $effect(() => {
+    void shell.sessionId;
+    untrack(jumpToLatest);
   });
 
   $effect(() => {
@@ -103,7 +110,13 @@
 
   function onScroll() {
     if (isAtBottom()) stuckToBottom = true;
-    else if (userIsScrolling()) stuckToBottom = false;
+    else if (userIsScrolling()) leaveTheLatest();
+  }
+
+  function leaveTheLatest() {
+    if (!stuckToBottom) return;
+    stuckToBottom = false;
+    onReading();
   }
 
   function isAtBottom(): boolean {

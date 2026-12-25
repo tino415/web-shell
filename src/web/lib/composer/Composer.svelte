@@ -9,6 +9,7 @@
 
   let {
     line = $bindable(""),
+    folded = $bindable(false),
     cwd,
     home,
     disabled,
@@ -44,6 +45,18 @@
     const own = composer.line;
     untrack(() => {
       if (line !== own) line = own;
+    });
+  });
+
+  $effect.pre(() => {
+    const fromOutside = folded;
+    untrack(() => (composer.folded = fromOutside));
+  });
+
+  $effect.pre(() => {
+    const own = composer.folded;
+    untrack(() => {
+      if (folded !== own) folded = own;
     });
   });
 

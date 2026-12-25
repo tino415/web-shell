@@ -341,6 +341,13 @@ describe("modes", () => {
     ]);
   });
 
+  test("a switch of mode opens the folded composer", () => {
+    const { composer } = composerWith({ mode: "type", line: "git log" });
+    composer.folded = true;
+    composer.toggleMode();
+    expect([composer.mode, composer.folded, composer.line]).toEqual(["tap", false, "git log"]);
+  });
+
   test("a line from history gets a gap after it in tap mode, not in type mode", () => {
     const tap = composerWith().composer;
     tap.putLine("git status");

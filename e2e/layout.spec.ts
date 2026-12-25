@@ -1,5 +1,14 @@
 import type { Locator, Page } from "@playwright/test";
-import { composer, expect, output, runLine, screenshot, status, test } from "./support";
+import {
+  composer,
+  expect,
+  output,
+  runLine,
+  screenshot,
+  startFreshSession,
+  status,
+  test,
+} from "./support";
 
 test.describe("the page fits the screen it is on", () => {
   test.skip(({ isMobile }) => !isMobile, "the phone's sizes");
@@ -23,6 +32,8 @@ test.describe("the page fits the screen it is on", () => {
     await doubleTheTextSize(shell);
     await expectComposerOnScreen(shell);
     await screenshot(shell, "layout-large-text");
+    const history = composer(shell).getByRole("button", { name: "History" });
+    expect(await runsOutOfItsBox(history), "History fits its button").toBe(false);
   });
 
   test("the list keeps the latest output in view when the screen changes", async ({ shell }) => {
@@ -36,6 +47,80 @@ test.describe("the page fits the screen it is on", () => {
     await shell.setViewportSize({ width: 1280, height: 800 });
     await expect(lastLine).toBeInViewport();
     await expect(shell.getByRole("button", { name: "Jump to the latest" })).toBeHidden();
+  });
+
+  test("the suggestions fold away while the list is read", async ({ shell }) => {
+    const phone = shell.viewportSize()!;
+    await runLine(shell, "seq 1 40");
+    await runLine(shell, "seq 101 140");
+    await runLine(shell, "seq 201 240");
+    await composer(shell).getByRole("button", { name: "Keyboard", pressed: true }).click();
+    const suggestions = composer(shell).getByRole("region", { name: "Suggestions" });
+    const writeACommand = composer(shell).getByRole("button", { name: "Write a command" });
+    const jumpToTheLatest = shell.getByRole("button", { name: "Jump to the latest" });
+    const list = shell.getByRole("main");
+    const heightOfTheList = async () => (await list.boundingBox())!.height;
+    const whileWriting = await heightOfTheList();
+
+    await list.hover();
+    await shell.mouse.wheel(0, -100);
+    await expect(suggestions).toBeHidden();
+    await expect(writeACommand).toBeVisible();
+    await expect(jumpToTheLatest).toBeHidden();
+    expect(await heightOfTheList()).toBeGreaterThanOrEqual(whileWriting + 300);
+
+    await shell.mouse.wheel(0, -1200);
+    await expect(jumpToTheLatest).toBeVisible();
+    await screenshot(shell, "fold-reading");
+
+    await shell.setViewportSize({ width: 800, height: 360 });
+    expect(await heightOfTheList()).toBeGreaterThanOrEqual(200);
+    await screenshot(shell, "fold-landscape");
+    await shell.setViewportSize(phone);
+
+    await writeACommand.click();
+    await expect(suggestions).toBeVisible();
+    await expect(jumpToTheLatest).toBeVisible();
+
+    await composer(shell).getByRole("button", { name: "Hide the suggestions" }).click();
+    await expect(writeACommand).toBeVisible();
+    await startFreshSession(shell);
+    await expect(suggestions).toBeVisible();
+  });
+
+  test("a session opened from the top of the last one follows its output", async ({ shell }) => {
+    await runLine(shell, "seq 1 40");
+    await runLine(shell, "seq 101 140");
+    await runLine(shell, "seq 201 240");
+    await shell.getByRole("main").hover();
+    await shell.mouse.wheel(0, -20_000);
+    const jumpToTheLatest = shell.getByRole("button", { name: "Jump to the latest" });
+    await expect(jumpToTheLatest).toBeVisible();
+
+    await startFreshSession(shell);
+    await expect(jumpToTheLatest).toBeHidden();
+    const long = await runLine(shell, "seq 1 60");
+    await expect(output(long).getByText("60", { exact: true })).toBeInViewport();
+  });
+
+  test("the way back from a program opens the folded composer", async ({ shell }) => {
+    await runLine(shell, "seq 1 40");
+    await runLine(shell, "seq 101 140");
+    await runLine(shell, "seq 201 240");
+    const cat = await runLine(shell, "cat");
+    await composer(shell).getByRole("button", { name: "Keyboard", pressed: true }).click();
+    const suggestions = composer(shell).getByRole("region", { name: "Suggestions" });
+    await output(cat).click();
+    await expect(suggestions).toBeHidden();
+
+    await shell.getByRole("main").hover();
+    await shell.mouse.wheel(0, -600);
+    await expect(shell.getByRole("button", { name: "Jump to the latest" })).toBeVisible();
+    await shell.getByRole("button", { name: "Back to the command line" }).click();
+    await expect(suggestions).toBeVisible();
+
+    await cat.getByRole("button", { name: "Interrupt" }).click();
+    await expect(status(cat)).not.toContainText("Running");
   });
 
   test("the last block's menu opens whole above the composer", async ({ shell }) => {
@@ -107,6 +192,10 @@ async function heightOfItsText(element: Locator): Promise<number> {
       Math.max(...rects.map((rect) => rect.bottom)) - Math.min(...rects.map((rect) => rect.top))
     );
   });
+}
+
+async function runsOutOfItsBox(element: Locator): Promise<boolean> {
+  return element.evaluate((button) => button.scrollWidth > button.clientWidth);
 }
 
 async function partsCutShort(row: Locator): Promise<string[]> {
