@@ -224,6 +224,23 @@ test("a block's actions copy, put back and remove", async ({ shell }) => {
   await expect(shell.getByRole("article", { name: "echo copied" })).toHaveCount(1);
 });
 
+test("a line put back drops the text that was being written for another line", async ({
+  shell,
+}) => {
+  const ran = await runLine(shell, "echo first");
+  const commandLine = composer(shell).getByRole("combobox", { name: "Command line" });
+  await commandLine.fill("git commit -m ");
+  await composer(shell).getByRole("button", { name: "Keyboard", pressed: true }).click();
+  await composer(shell).getByRole("button", { name: "Text" }).click();
+  const text = composer(shell).getByRole("textbox", { name: "Text", exact: true });
+  await text.fill("Fix the typo");
+
+  await ran.getByRole("button", { name: "Block actions" }).click();
+  await ran.getByRole("menuitem", { name: "Edit in the composer" }).click();
+  await expect(composer(shell).getByRole("button", { name: "first, argument" })).toBeVisible();
+  await expect(text).toBeHidden();
+});
+
 test("a word tapped in the output goes to the command line", async ({ shell }) => {
   const printed = await runLine(shell, "echo src/web/main.ts:12:5");
   await expect(output(printed)).toHaveText("src/web/main.ts:12:5");

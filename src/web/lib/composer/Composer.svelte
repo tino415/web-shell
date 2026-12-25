@@ -86,6 +86,10 @@
     section.querySelector<HTMLElement>(mayOpenKeyboard ? ".unfold, .field" : ".unfold")?.focus();
   }
 
+  export function replaceLine(line: string) {
+    composer.replaceLine(line);
+  }
+
   export function addWord(raw: string): boolean {
     return composer.addWord(raw);
   }

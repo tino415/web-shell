@@ -199,6 +199,10 @@ export class ComposerState {
     if (line !== this.line) this.#commit(lineAtEnd(line), { immediate: true });
   }
 
+  replaceLine(line: string): void {
+    this.#replaceWhole(lineAtEnd(line));
+  }
+
   typed(line: string, cursor: number): void {
     this.menuDismissed = false;
     this.#commit({ line, cursor });
@@ -396,7 +400,7 @@ export class ComposerState {
   }
 
   putLine(line: string): void {
-    this.#commit(this.#tapGap(lineAtEnd(line)), { immediate: true });
+    this.#replaceWhole(this.#tapGap(lineAtEnd(line)));
   }
 
   openHistory(): void {
@@ -456,6 +460,11 @@ export class ComposerState {
     if (source === "history") this.menuDismissed = true;
     if (source !== "tab") this.#refresh(immediate);
     if (emptied && source !== "run") void this.#loadRecent();
+  }
+
+  #replaceWhole(edit: LineEdit): void {
+    this.closeLiteral();
+    this.#commit(edit, { immediate: true });
   }
 
   #commitWhenPossible(edit: LineEdit | undefined): boolean {

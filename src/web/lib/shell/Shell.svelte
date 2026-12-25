@@ -175,7 +175,7 @@
 
   function putBack(line: string) {
     showComposer();
-    shell.composerLine = line;
+    composer.replaceLine(line);
   }
 
   function showComposer() {

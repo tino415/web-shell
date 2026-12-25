@@ -336,6 +336,61 @@ describe("a line of several lines while typing", () => {
   });
 });
 
+describe("another line in place of the whole one", () => {
+  const recent = async () => [
+    { line: "uptime", cwd: "/", targetId: "local", exitCode: 0, ranAt: 1 },
+  ];
+
+  const pickUptime = async () => {
+    await tap("History");
+    const palette = within(screen.getByRole("dialog", { name: "History" }));
+    await fireEvent.click(await palette.findByRole("button", { name: "uptime" }));
+  };
+
+  test("a history pick drops the text being written", async () => {
+    const { onRun } = renderComposer("git commit -m ", [], { searchHistory: recent });
+    await tap("Text");
+    await fireEvent.input(screen.getByRole("textbox", { name: "Text" }), {
+      target: { value: "Fix the typo" },
+    });
+    await pickUptime();
+    expect(screen.queryByRole("textbox", { name: "Text" })).toBeNull();
+    await tap("Run");
+    expect(onRun).toHaveBeenCalledWith("uptime");
+  });
+
+  test.each(["uptime", "cp draft copies/"])(
+    "%s put there drops the text being written",
+    async (line) => {
+      const { component, onRun } = renderComposer("cp draft copies/");
+      await tap("Text");
+      await fireEvent.input(screen.getByRole("textbox", { name: "Text" }), {
+        target: { value: "Fix the typo" },
+      });
+      component.replaceLine(line);
+      await waitFor(() => expect(screen.queryByRole("textbox", { name: "Text" })).toBeNull());
+      await tap("Run");
+      expect(onRun).toHaveBeenCalledWith(line);
+    },
+  );
+
+  test.each(["uptime", "cp draft copies/"])(
+    "%s put there drops the open edit of a chip",
+    async (line) => {
+      const { component, onRun } = renderComposer("cp draft copies/");
+      await tap("draft, argument");
+      await tap("Edit");
+      await fireEvent.input(screen.getByRole("textbox", { name: "New text" }), {
+        target: { value: "final" },
+      });
+      component.replaceLine(line);
+      await waitFor(() => expect(screen.queryByRole("textbox", { name: "New text" })).toBeNull());
+      await tap("Run");
+      expect(onRun).toHaveBeenCalledWith(line);
+    },
+  );
+});
+
 describe("the folded composer", () => {
   test("the hide button folds it to the line and Run", async () => {
     const { onRun } = renderComposer("git status");
