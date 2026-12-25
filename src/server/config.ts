@@ -23,7 +23,7 @@ export function loadConfig(environment: Environment = process.env): Config {
   const listen = parseListenAddress(environment.WEB_SHELL_LISTEN ?? "127.0.0.1:7482");
   const origin = parseOrigin(environment.WEB_SHELL_ORIGIN ?? `http://localhost:${listen.port}`);
   return {
-    home: resolve(environment.WEB_SHELL_HOME ?? join(homedir(), ".local/share/web-shell")),
+    home: resolve(environment.WEB_SHELL_HOME || join(homedir(), ".local/share/web-shell")),
     listen,
     origin: origin.origin,
     relyingPartyId: origin.hostname,
