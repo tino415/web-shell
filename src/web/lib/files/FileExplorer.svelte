@@ -12,11 +12,12 @@
   interface Props {
     shell: ShellState;
     open: boolean;
+    onRun(line: string): void;
     onClose(): void;
     onAddWord(word: string): void;
   }
 
-  let { shell, open, onClose, onAddWord }: Props = $props();
+  let { shell, open, onRun, onClose, onAddWord }: Props = $props();
 
   const explorer = new FileExplorerState((path) => shell.browse(path));
 
@@ -85,7 +86,7 @@
   }
 
   function changeDirectory() {
-    void shell.run(`cd ${spellFromHome(explorer.path, home)}`);
+    onRun(`cd ${spellFromHome(explorer.path, home)}`);
     onClose();
   }
 

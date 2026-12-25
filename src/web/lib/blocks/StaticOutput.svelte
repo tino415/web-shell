@@ -1,29 +1,76 @@
 <script lang="ts">
+  import { indexOfBoxAt, offsetInLineAt, rangeOfLineText } from "../output/line-ranges";
+  import { pickWordAt } from "../output/picked-word";
+  import { clearPickedWordIn, showPickedWord } from "../output/picked-word-highlight";
   import type { RenderedOutput } from "../output/rendered-output";
+  import { textIsSelected } from "../output/text-is-selected";
+  import type { TappedWord } from "../output/word-pick.svelte";
 
-  let { output }: { output: RenderedOutput } = $props();
+  interface Props {
+    output: RenderedOutput;
+    onPickWord(tapped: TappedWord): void;
+  }
+
+  let { output, onPickWord }: Props = $props();
 
   const foldAbove = 40;
   const foldedLines = 20;
   let expanded = $state(false);
+  let outputElement: HTMLDivElement;
+  let textWasSelected = false;
+  let pressedWithMouse = false;
 
   const folds = $derived(output.lines.length > foldAbove);
   const shown = $derived(folds && !expanded ? output.lines.slice(-foldedLines) : output.lines);
+
+  function toggleFold() {
+    expanded = !expanded;
+    clearPickedWordIn(outputElement);
+  }
+
+  function rememberPress(event: PointerEvent) {
+    pressedWithMouse = event.pointerType === "mouse";
+    textWasSelected = textIsSelected();
+  }
+
+  function pickTappedWord(event: MouseEvent) {
+    if (textWasSelected || textIsSelected()) return;
+    const line = lineUnder(event);
+    if (!line) return;
+    const offset = offsetInLineAt(line, event.clientX, event.clientY);
+    const word = offset === undefined ? undefined : pickWordAt(line.textContent ?? "", offset);
+    if (word === undefined) return;
+    const range = rangeOfLineText(line, word.start, word.end);
+    const tappedBox = indexOfBoxAt(range, event.clientX, event.clientY);
+    if (tappedBox === -1) return;
+    showPickedWord(range);
+    onPickWord({
+      word,
+      withMouse: pressedWithMouse,
+      box: () => range.getClientRects()[tappedBox],
+    });
+  }
+
+  function lineUnder(event: MouseEvent): HTMLElement | null {
+    return event.target instanceof Element ? event.target.closest<HTMLElement>(".line") : null;
+  }
 </script>
 
 {#if folds}
-  <button
-    type="button"
-    class="fold"
-    aria-expanded={expanded}
-    onclick={() => (expanded = !expanded)}
-  >
+  <button type="button" class="fold" aria-expanded={expanded} onclick={toggleFold}>
     {expanded
       ? "Show only the last lines"
       : `Show all ${output.lines.length} lines (${output.lines.length - foldedLines} hidden)`}
   </button>
 {/if}
-<div class="output" style:--cols={output.cols}>
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+<div
+  class="output"
+  bind:this={outputElement}
+  style:--cols={output.cols}
+  onpointerdown={rememberPress}
+  onclick={pickTappedWord}
+>
   {#each shown as line, index (index)}
     <div class="line">
       {#each line as run, runIndex (runIndex)}<span style={run.style || undefined}>

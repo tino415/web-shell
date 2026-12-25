@@ -1,24 +1,28 @@
 <script lang="ts">
   import type { Terminal } from "@xterm/xterm";
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import type { BlockId } from "../../../shared/protocol";
   import { appendWord } from "../../../shared/shell";
   import type { AppUpdate } from "../app/app-update.svelte";
   import { fetchAuthState, logOut } from "../auth/auth-api";
   import BlockList from "../blocks/BlockList.svelte";
   import Composer from "../composer/Composer.svelte";
+  import { appendPickedWord } from "../composer/line-edits";
   import { openBrowserSocket, websocketUrl } from "../connection/browser-socket";
   import { Connection } from "../connection/connection";
   import FileExplorer from "../files/FileExplorer.svelte";
   import { BlockFocus } from "../keys/block-focus.svelte";
   import KeyBar from "../keys/KeyBar.svelte";
   import { offscreenRenderer } from "../output/output-renderer";
+  import { textIsSelected } from "../output/text-is-selected";
+  import { WordPick, type TappedWord } from "../output/word-pick.svelte";
   import { readTerminalLook, type TerminalLook } from "../terminal/terminal-look";
   import { unreachableSentence } from "./connection-label";
   import DockRow from "./DockRow.svelte";
   import Header from "./Header.svelte";
   import MenuDrawer from "./MenuDrawer.svelte";
   import { pageTitle } from "./page-title";
+  import PickedWordRow from "./PickedWordRow.svelte";
   import { browserSessionMemory } from "./session-memory";
   import { ShellState } from "./shell-state.svelte";
   import { followVisualViewport } from "./visual-viewport";
@@ -43,8 +47,10 @@
   });
   const focus = new BlockFocus();
   const terminals = new Map<BlockId, Terminal>();
+  const wordPick = new WordPick();
 
   let root: HTMLDivElement;
+  let composer: Composer;
   let look = $state.raw<TerminalLook | undefined>(undefined);
   let menuOpen = $state(false);
   let filesOpen = $state(false);
@@ -97,28 +103,73 @@
   $effect(() => {
     void shell.sessionId;
     composerFolded = false;
+    wordPick.close();
   });
 
+  function pickWord(tapped: TappedWord, onPicked: () => void) {
+    wordPick.pick(tapped, () => {
+      composerFolded = true;
+      onPicked();
+    });
+  }
+
+  async function addToLine(text: string) {
+    const line = appendPickedWord(shell.composerLine, text);
+    if (line === undefined) {
+      shell.notice = "Could not add the word: the line is unfinished or would be too long.";
+      return;
+    }
+    if (focus.focused !== undefined) releaseBlock();
+    shell.composerLine = line;
+    await closeRow();
+  }
+
+  async function copyPicked(text: string) {
+    const word = wordPick.current;
+    const copied = await copy(text, "the word");
+    if (copied && wordPick.isSettledOn(word)) await closeRow();
+  }
+
+  async function closeRow() {
+    wordPick.close();
+    if (textIsSelected()) return;
+    await tick();
+    const mayOpenKeyboard = !matchMedia("(pointer: coarse)").matches;
+    if (focus.focused === undefined) composer.takeFocus({ mayOpenKeyboard });
+    else if (mayOpenKeyboard) terminals.get(focus.focused)?.focus();
+  }
+
+  function run(line: string) {
+    wordPick.close();
+    void shell.run(line);
+  }
+
   function leaveBlock() {
+    releaseBlock();
+    composerFolded = false;
+  }
+
+  function releaseBlock() {
     const fullScreen = focus.fullScreen;
     focus.release();
-    composerFolded = false;
     if (fullScreen) shell.resizeBlock(fullScreen.blockId, shell.terminalSize);
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   }
 
   function putBack(line: string) {
-    if (focus.focused !== undefined) leaveBlock();
+    if (focus.focused !== undefined) releaseBlock();
     composerFolded = false;
     shell.composerLine = line;
   }
 
-  async function copy(text: string, what: string) {
+  async function copy(text: string, what: string): Promise<boolean> {
     try {
       await navigator.clipboard.writeText(text);
       shell.notice = `Copied ${what}.`;
+      return true;
     } catch {
       shell.notice = `Could not copy ${what}: the browser refused.`;
+      return false;
     }
   }
 
@@ -152,9 +203,11 @@
         {focus}
         {look}
         {terminals}
+        onRun={run}
         onPutBack={putBack}
         onCopy={copy}
         onReading={() => (composerFolded = true)}
+        onPickWord={pickWord}
       />
     {/if}
   </main>
@@ -187,8 +240,18 @@
         onDone={leaveBlock}
       />
     {/if}
+    {#if wordPick.current}
+      <PickedWordRow
+        word={wordPick.current}
+        onPress={() => wordPick.finishWaiting()}
+        onAdd={(text) => void addToLine(text)}
+        onCopy={(text) => void copyPicked(text)}
+        onClose={() => void closeRow()}
+      />
+    {/if}
     <div class="composer-slot" hidden={focus.focused !== undefined}>
       <Composer
+        bind:this={composer}
         bind:line={shell.composerLine}
         bind:folded={composerFolded}
         cwd={shell.session?.cwd ?? ""}
@@ -196,9 +259,10 @@
         disabled={!shell.canRun}
         session={shell.sessionId}
         savedLines={shell.savedLines}
+        pickedWord={wordPick.current}
         complete={(request) => shell.complete(request)}
         searchHistory={(query, limit) => shell.searchHistory(query, limit)}
-        onRun={(line) => void shell.run(line)}
+        onRun={run}
         onSave={(line) => void shell.saveCommand(line)}
         onForget={(line) => void shell.forgetCommand(line)}
       />
@@ -214,6 +278,7 @@
   <FileExplorer
     {shell}
     open={filesOpen}
+    onRun={run}
     onClose={() => (filesOpen = false)}
     onAddWord={(word) => putBack(appendWord(shell.composerLine, word).line)}
   />

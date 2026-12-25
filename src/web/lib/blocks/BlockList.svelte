@@ -1,9 +1,10 @@
 <script lang="ts">
   import type { Terminal } from "@xterm/xterm";
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
   import type { BlockId } from "../../../shared/protocol";
   import type { BlockFocus } from "../keys/block-focus.svelte";
   import { sequenceForPagerKey } from "../keys/key-sequences";
+  import type { TappedWord } from "../output/word-pick.svelte";
   import type { ShellState } from "../shell/shell-state.svelte";
   import type { TerminalLook } from "../terminal/terminal-look";
   import { terminalSizeFor } from "../terminal/terminal-size";
@@ -15,12 +16,15 @@
     focus: BlockFocus;
     look: TerminalLook;
     terminals: Map<BlockId, Terminal>;
+    onRun(line: string): void;
     onPutBack(line: string): void;
     onCopy(text: string, what: string): void;
     onReading(): void;
+    onPickWord(tapped: TappedWord, onPicked: () => void): void;
   }
 
-  let { shell, focus, look, terminals, onPutBack, onCopy, onReading }: Props = $props();
+  let { shell, focus, look, terminals, onRun, onPutBack, onCopy, onReading, onPickWord }: Props =
+    $props();
 
   let scroller: HTMLElement;
   let content: HTMLDivElement;
@@ -33,6 +37,7 @@
   const anyRunning = $derived(blocks.some((block) => block.isRunning));
   const home = $derived(shell.target?.facts?.home);
   const userScrollGraceMs = 800;
+  const roomForTheJumpButtonPx = 56;
   const scrollKeys = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"]);
 
   $effect(() => {
@@ -149,11 +154,31 @@
     scrollToBottom();
   }
 
+  async function keepInView(tapped: TappedWord) {
+    await tick();
+    if (stuckToBottom) scrollToBottom();
+    const box = tapped.box();
+    if (box === undefined || isInView(box)) return;
+    stuckToBottom = false;
+    const view = scroller.getBoundingClientRect();
+    scroller.scrollTop += middleOf(box) - middleOf(view);
+  }
+
+  function isInView(box: DOMRect): boolean {
+    const view = scroller.getBoundingClientRect();
+    const coveredBelow = stuckToBottom ? 0 : roomForTheJumpButtonPx;
+    return box.top >= view.top && box.bottom <= view.bottom - coveredBelow;
+  }
+
+  function middleOf(box: DOMRect): number {
+    return box.top + box.height / 2;
+  }
+
   function handlersFor(block: ClientBlock): BlockHandlers {
     const id = block.id;
     return {
       interrupt: () => shell.interrupt(id),
-      runAgain: () => void shell.run(block.summary.line),
+      runAgain: () => onRun(block.summary.line),
       putBack: () => onPutBack(block.summary.line),
       copy: onCopy,
       remove: () => void shell.removeBlock(id),
@@ -185,6 +210,7 @@
         const applicationCursor = terminals.get(id)?.modes.applicationCursorKeysMode ?? false;
         shell.input(id, sequenceForPagerKey(key, applicationCursor));
       },
+      pickWord: (tapped) => onPickWord(tapped, () => void keepInView(tapped)),
     };
   }
 </script>

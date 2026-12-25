@@ -1,4 +1,5 @@
 import {
+  appendWord,
   completionContext,
   parseLine,
   quoteWord,
@@ -7,6 +8,7 @@ import {
   type LineEdit,
   type Span,
 } from "../../../shared/shell";
+import { maxLineLength } from "../../../shared/line-limit";
 
 export const emptyEdit: LineEdit = { line: "", cursor: 0 };
 
@@ -25,6 +27,23 @@ export function insertLiteralWord(edit: LineEdit, text: string): LineEdit {
   const head = edit.line.slice(0, word.start) + quoteWord(text) + " ";
   const rest = edit.line.slice(word.end).replace(/^[ \t]+/, "");
   return { line: head + rest, cursor: head.length };
+}
+
+export function appendPickedWord(line: string, text: string): string | undefined {
+  const raw = quotedKeepingHome(text);
+  const appended = appendWord(line, raw).line;
+  if (appended.length >= maxLineLength || !endsInItsOwnWord(appended, raw)) return undefined;
+  return appended + " ";
+}
+
+function endsInItsOwnWord(line: string, raw: string): boolean {
+  const { word } = completionContext(line, line.length);
+  return word.raw === raw && word.start === line.length - raw.length;
+}
+
+function quotedKeepingHome(text: string): string {
+  if (text === "~" || text === "~/") return text;
+  return text.startsWith("~/") ? "~/" + quoteWord(text.slice(2)) : quoteWord(text);
 }
 
 export function insertOperator(edit: LineEdit, operator: string): LineEdit {

@@ -2,6 +2,7 @@
   import type { Terminal } from "@xterm/xterm";
   import type { TerminalSize } from "../../../shared/protocol";
   import type { PagerKey } from "../keys/key-sequences";
+  import type { TappedWord } from "../output/word-pick.svelte";
 
   export interface BlockHandlers {
     interrupt(): void;
@@ -17,6 +18,7 @@
     terminalReady(terminal: Terminal | undefined): void;
     pagerKey(key: PagerKey): void;
     toggleSaved(): void;
+    pickWord(tapped: TappedWord): void;
   }
 </script>
 
@@ -191,7 +193,7 @@
         onReady={terminalReady}
       />
     {:else if block.rendered && block.rendered.lines.length > 0}
-      <StaticOutput output={block.rendered} />
+      <StaticOutput output={block.rendered} onPickWord={handlers.pickWord} />
     {/if}
   </section>
   {#if offersPagerKeys}

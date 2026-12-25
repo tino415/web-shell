@@ -65,7 +65,13 @@ beforeEach(async () => {
   HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
     this.open = true;
   };
-  render(FileExplorer, { shell, open: true, onClose, onAddWord });
+  render(FileExplorer, {
+    shell,
+    open: true,
+    onRun: (line: string) => void shell.run(line),
+    onClose,
+    onAddWord,
+  });
   await settle();
 });
 

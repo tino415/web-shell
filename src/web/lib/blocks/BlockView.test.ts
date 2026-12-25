@@ -58,6 +58,7 @@ function renderBlock(
     terminalReady: () => {},
     pagerKey,
     toggleSaved,
+    pickWord: () => {},
   };
   render(BlockView, {
     props: {

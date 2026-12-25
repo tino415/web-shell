@@ -1,3 +1,4 @@
+import type { Locator } from "@playwright/test";
 import {
   block,
   composer,
@@ -150,6 +151,233 @@ test("a block's actions copy, put back and remove", async ({ shell }) => {
   await hello.getByRole("button", { name: "Block actions" }).click();
   await hello.getByRole("menuitem", { name: "Remove" }).click();
   await expect(shell.getByRole("article", { name: "echo copied" })).toHaveCount(1);
+});
+
+test("a word tapped in the output goes to the command line", async ({ shell }) => {
+  const printed = await runLine(shell, "echo src/web/main.ts:12:5");
+  await expect(output(printed)).toHaveText("src/web/main.ts:12:5");
+  const commandLine = composer(shell).getByRole("combobox", { name: "Command line" });
+  await commandLine.fill("echo picked");
+  const picked = shell.getByRole("group", { name: "Picked word" });
+  const wordIsLit = () => shell.evaluate(() => CSS.highlights.has("picked-word"));
+
+  const box = (await output(printed).boundingBox())!;
+  await output(printed).click({ position: { x: box.width - 40, y: box.height / 2 } });
+  await expect(picked).toBeHidden();
+  expect(await wordIsLit()).toBe(false);
+
+  await output(printed)
+    .getByText("src/web/main.ts:12:5")
+    .click({ position: { x: 30, y: 8 } });
+  await expect(
+    picked.getByRole("button", { name: "src/web/main.ts:12:5", pressed: true }),
+  ).toBeVisible();
+  await expect(picked.getByRole("button", { name: "12", exact: true })).toBeVisible();
+  await expect(picked.getByRole("button", { name: "5", exact: true })).toBeVisible();
+  await expect(picked.getByRole("link", { name: "Open" })).toBeHidden();
+  expect(await wordIsLit()).toBe(true);
+  await expect(shell.getByRole("button", { name: "Jump to the latest" })).toBeHidden();
+  await screenshot(shell, "picked-word");
+
+  await picked.getByRole("button", { name: "src/web/main.ts", exact: true }).click();
+  await picked.getByRole("button", { name: "Add to line" }).click();
+  await expect(picked).toBeHidden();
+  expect(await wordIsLit()).toBe(false);
+  await expect(commandLine).toHaveValue("echo picked src/web/main.ts ");
+
+  await composer(shell).getByRole("button", { name: "Run" }).click();
+  await expect(output(block(shell, "echo picked src/web/main.ts"))).toHaveText(
+    "picked src/web/main.ts",
+  );
+
+  const link = await runLine(shell, "echo https://example.com/a");
+  await output(link)
+    .getByText("https://example.com/a")
+    .click({ position: { x: 30, y: 8 } });
+  await expect(picked.getByRole("link", { name: "Open" })).toHaveAttribute(
+    "href",
+    "https://example.com/a",
+  );
+  await picked.getByRole("button", { name: "Copy" }).click();
+  await expect(shell.getByRole("status").filter({ hasText: "Copied the word." })).toBeVisible();
+  expect(await shell.evaluate(() => navigator.clipboard.readText())).toBe("https://example.com/a");
+  await expect(picked).toBeHidden();
+});
+
+test("a picked line stays in view, and a selection picks nothing", async ({ shell, isMobile }) => {
+  const rows = await runLine(shell, "seq -f row-%g 1 40");
+  const picked = shell.getByRole("group", { name: "Picked word" });
+  const jump = shell.getByRole("button", { name: "Jump to the latest" });
+  const wordIsLit = () => shell.evaluate(() => CSS.highlights.has("picked-word"));
+  const row = (number: number) => output(rows).getByText(`row-${number}`, { exact: true });
+
+  await (isMobile ? row(40).tap() : row(40).click());
+  await expect(picked.getByRole("button", { name: "row-40" })).toBeVisible();
+  await expect(row(40)).toBeInViewport({ ratio: 1 });
+  await expect(jump).toBeHidden();
+  await picked.getByRole("button", { name: "Close" }).click();
+  await expect(picked).toBeHidden();
+
+  await row(38).dblclick({ position: { x: 8, y: 8 } });
+  await expect(picked.getByRole("button", { name: "row-38" })).toBeVisible();
+  expect(await shell.evaluate(() => getSelection()!.toString())).toBe("row");
+  await picked.getByRole("button", { name: "Close" }).click();
+  await row(37).click();
+  expect(await wordIsLit()).toBe(false);
+  await row(37).click();
+  await expect(picked.getByRole("button", { name: "row-37" })).toBeVisible();
+  await picked.getByRole("button", { name: "Close" }).click();
+
+  await output(await runLine(shell, "seq 101 140")).hover();
+  await shell.mouse.wheel(0, -2000);
+  await expect(jump).toBeVisible();
+  await expect(row(1)).toBeInViewport();
+  const lowest = await lowestRowAbove(jump);
+  await row(lowest).click();
+  await expect(picked.getByRole("button", { name: `row-${lowest}` })).toBeVisible();
+  await expect(row(lowest)).toBeInViewport({ ratio: 1 });
+  const rowBox = (await row(lowest).boundingBox())!;
+  const jumpBox = (await jump.boundingBox())!;
+  expect(rowBox.y + rowBox.height).toBeLessThanOrEqual(jumpBox.y);
+
+  async function lowestRowAbove(button: Locator): Promise<number> {
+    const top = (await button.boundingBox())!.y;
+    for (let number = 40; number > 1; number--) {
+      const box = await row(number).boundingBox();
+      if (box && box.y + box.height < top) return number;
+    }
+    throw new Error("no row above the button");
+  }
+});
+
+test("a tap on a word folds the suggestions and leaves the word in view", async ({
+  shell,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "only the tap composer folds");
+  const rows = await runLine(shell, "seq -f row-%g 1 40");
+  await composer(shell).getByRole("button", { name: "Keyboard", pressed: true }).click();
+  const suggestions = composer(shell).getByRole("region", { name: "Suggestions" });
+  const unfold = composer(shell).getByRole("button", { name: "Write a command" });
+  const picked = shell.getByRole("group", { name: "Picked word" });
+  const row = (number: number) => output(rows).getByText(`row-${number}`, { exact: true });
+  await expect(suggestions).toBeVisible();
+
+  await row(39).tap();
+  await expect(picked.getByRole("button", { name: "row-39" })).toBeVisible();
+  await expect(suggestions).toBeHidden();
+  await expect(row(39)).toBeInViewport({ ratio: 1 });
+  await screenshot(shell, "picked-word-folded");
+  await picked.getByRole("button", { name: "Add to line" }).tap();
+  await expect(picked).toBeHidden();
+  await expect(suggestions).toBeHidden();
+  await expect(unfold).toBeFocused();
+
+  await row(38).tap();
+  await picked.getByRole("button", { name: "Add to line" }).tap();
+  await expect(unfold).toHaveAccessibleDescription("row-39 row-38");
+});
+
+test("a word of a line taller than the list stays in view when it is picked", async ({ shell }) => {
+  const tall = await runLine(shell, "echo first $(seq -f word-%g 1 1500) last");
+  await expect(status(tall).getByLabel("exit 0")).toBeVisible();
+  const picked = shell.getByRole("group", { name: "Picked word" });
+  const line = output(tall).getByText("first word-1 word-2");
+  const litIsInView = () =>
+    shell.evaluate(() => {
+      const [lit] = CSS.highlights.get("picked-word")!;
+      const word = (lit as Range).getBoundingClientRect();
+      const list = document.querySelector(".list")!.getBoundingClientRect();
+      return word.top >= list.top && word.bottom <= list.bottom;
+    });
+
+  const box = (await line.boundingBox())!;
+  await line.click({ position: { x: 12, y: box.height - 8 } });
+  await expect(picked).toBeVisible();
+  await expect.poll(litIsInView).toBe(true);
+
+  await line.click({ position: { x: 12, y: 8 } });
+  await expect(picked.getByRole("button", { name: "first" })).toBeVisible();
+  await expect.poll(litIsInView).toBe(true);
+});
+
+test("an unfinished line takes no word, and the open menu leaves the row free", async ({
+  shell,
+}) => {
+  const printed = await runLine(shell, "echo target");
+  await expect(output(printed)).toHaveText("target");
+  await runLine(shell, "seq 1 25");
+  const commandLine = composer(shell).getByRole("combobox", { name: "Command line" });
+  const picked = shell.getByRole("group", { name: "Picked word" });
+  const menu = composer(shell).getByRole("listbox", { name: "Suggestions" });
+
+  await commandLine.fill("ec");
+  await expect(menu).toBeVisible();
+  await output(printed).getByText("target").click();
+  await expect(picked).toBeVisible();
+  await expect(menu).toBeHidden();
+
+  await commandLine.fill('echo "open');
+  await picked.getByRole("button", { name: "Add to line" }).click();
+  await expect(
+    shell.getByRole("status").filter({ hasText: "Could not add the word" }),
+  ).toBeVisible();
+  await expect(commandLine).toHaveValue('echo "open');
+  await expect(picked).toBeVisible();
+
+  await commandLine.fill("echo");
+  await commandLine.press("Escape");
+  await picked.getByRole("button", { name: "Add to line" }).click();
+  await expect(commandLine).toHaveValue("echo target ");
+});
+
+test("a line run from a block or from Files closes the row", async ({ shell }) => {
+  const printed = await runLine(shell, "echo target");
+  const picked = shell.getByRole("group", { name: "Picked word" });
+  const wordIsLit = () => shell.evaluate(() => CSS.highlights.has("picked-word"));
+  const word = output(printed).getByText("target");
+
+  await word.click();
+  await expect(picked).toBeVisible();
+  await printed.getByRole("button", { name: "Block actions" }).click();
+  await printed.getByRole("menuitem", { name: "Run again" }).click();
+  await expect(shell.getByRole("article", { name: "echo target" })).toHaveCount(2);
+  await expect(picked).toBeHidden();
+  expect(await wordIsLit()).toBe(false);
+
+  await word.click();
+  await expect(picked).toBeVisible();
+  await shell.getByRole("button", { name: "Files" }).click();
+  const files = shell.getByRole("dialog", { name: "Files" });
+  await files.getByRole("button", { name: "Up one folder" }).click();
+  await files.getByRole("button", { name: "cd here" }).click();
+  await expect(shell.getByRole("article", { name: /^cd / })).toHaveCount(1);
+  await expect(picked).toBeHidden();
+  expect(await wordIsLit()).toBe(false);
+});
+
+test("a word added while a program has the keys leaves the suggestions folded", async ({
+  shell,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "only the tap composer folds");
+  const printed = await runLine(shell, "echo target");
+  const cat = await runLine(shell, "cat");
+  await composer(shell).getByRole("button", { name: "Keyboard", pressed: true }).click();
+  await output(cat).click();
+  await expect(shell.getByRole("toolbar", { name: "Keys" })).toBeVisible();
+  const picked = shell.getByRole("group", { name: "Picked word" });
+
+  await output(printed).getByText("target").tap();
+  await picked.getByRole("button", { name: "Add to line" }).tap();
+  await expect(picked).toBeHidden();
+  const unfold = composer(shell).getByRole("button", { name: "Write a command" });
+  await expect(unfold).toHaveAccessibleDescription("target");
+  await expect(unfold).toBeFocused();
+  await expect(composer(shell).getByRole("region", { name: "Suggestions" })).toBeHidden();
+
+  await cat.getByRole("button", { name: "Interrupt" }).click();
+  await expect(status(cat)).not.toContainText("Running");
 });
 
 test("the list follows new blocks after a pager has waited", async ({ shell }) => {
