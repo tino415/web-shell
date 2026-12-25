@@ -240,6 +240,7 @@
         onReading={() => (composerFolded = true)}
         onFocusedEnded={focusedEnded}
         onPickWord={pickWord}
+        onFound={() => composer.closeSuggestions()}
       />
     {/if}
   </main>

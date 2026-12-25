@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { maxLineLength } from "../../../shared/line-limit";
 import type { BlockSummary } from "../../../shared/protocol";
@@ -16,6 +16,10 @@ beforeEach(() => {
       disconnect() {}
     },
   );
+  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+    this.open = true;
+  };
+  Range.prototype.getBoundingClientRect ??= () => document.body.getBoundingClientRect();
 });
 
 afterEach(() => {
@@ -45,6 +49,7 @@ function renderBlock(
 ) {
   const pagerKey = vi.fn<(key: PagerKey) => void>();
   const toggleSaved = vi.fn();
+  const bringIntoView = vi.fn<(boxOf: () => DOMRect | undefined) => void>();
   const handlers = {
     interrupt: () => {},
     runAgain: () => {},
@@ -60,6 +65,7 @@ function renderBlock(
     pagerKey,
     toggleSaved,
     pickWord: () => {},
+    bringIntoView,
   };
   const { rerender } = render(BlockView, {
     props: {
@@ -74,7 +80,7 @@ function renderBlock(
       handlers,
     },
   });
-  return { pagerKey, toggleSaved, rerender };
+  return { pagerKey, toggleSaved, bringIntoView, rerender };
 }
 
 const pagerKeys = () => screen.queryByRole("toolbar", { name: "Pager keys" });
@@ -239,5 +245,90 @@ describe("BlockView long lines", () => {
     expect(wrap()).toBeNull();
     expect(unwrap()).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Block actions" }));
+  });
+});
+
+const threeHundredLines = Array.from({ length: 300 }, (_, at) => `line-${at + 1}`).join("\n");
+const findItem = () => screen.queryByRole("menuitem", { name: "Find in the output" });
+const findSheet = () => screen.queryByRole("dialog", { name: "Find in the output" });
+const textToFind = () => screen.getByRole<HTMLInputElement>("searchbox", { name: "Text to find" });
+const blockActions = () => screen.getByRole("button", { name: "Block actions" });
+
+async function openFind() {
+  const menu = await openActions();
+  await fireEvent.click(within(menu).getByRole("menuitem", { name: "Find in the output" }));
+}
+
+describe("BlockView find in the output", () => {
+  it("is offered for a finished block that printed something", async () => {
+    renderBlock(finishedWith("one\ntwo", 80));
+    await openActions();
+    expect(findItem()).not.toBeNull();
+  });
+
+  it("is not offered for a finished block that printed nothing", async () => {
+    const silent = finishedBlock();
+    silent.finish({ lines: [], text: "", cols: 80, linesDropped: false });
+    renderBlock(silent);
+    await openActions();
+    expect(findItem()).toBeNull();
+  });
+
+  it("is not offered while the block runs", async () => {
+    renderBlock(lessBlock());
+    await openActions();
+    expect(findItem()).toBeNull();
+  });
+
+  it("unfolds the output for a picked line, focuses it and asks for it in view", async () => {
+    const { bringIntoView } = renderBlock(finishedWith(threeHundredLines, 80));
+    expect(screen.queryByText("line-150")).toBeNull();
+
+    await openFind();
+    await fireEvent.input(textToFind(), { target: { value: "LINE-150" } });
+    await fireEvent.click(screen.getByRole("button", { name: "line-150" }));
+
+    await vi.waitFor(() => expect(bringIntoView).toHaveBeenCalledOnce());
+    expect(findSheet()).toBeNull();
+    expect(screen.getByRole("button", { name: "Show only the last lines" })).toBeTruthy();
+    expect(document.activeElement?.textContent).toBe("line-150");
+  });
+
+  it("asks for no scroll when another line was picked meanwhile", async () => {
+    const { bringIntoView } = renderBlock(finishedWith(threeHundredLines, 80));
+    await openFind();
+    await fireEvent.input(textToFind(), { target: { value: "line-2" } });
+    const overtaken = fireEvent.click(screen.getByRole("button", { name: "line-290" }));
+    await fireEvent.click(screen.getByRole("button", { name: "line-299" }));
+    await overtaken;
+
+    await vi.waitFor(() => expect(document.activeElement?.textContent).toBe("line-299"));
+    expect(bringIntoView).toHaveBeenCalledOnce();
+  });
+
+  it("drops the found line when the output is folded again", async () => {
+    renderBlock(finishedWith(threeHundredLines, 80));
+    await openFind();
+    await fireEvent.input(textToFind(), { target: { value: "line-150" } });
+    await fireEvent.click(screen.getByRole("button", { name: "line-150" }));
+    await vi.waitFor(() => expect(document.activeElement?.textContent).toBe("line-150"));
+
+    await fireEvent.click(screen.getByRole("button", { name: "Show only the last lines" }));
+    await fireEvent.click(screen.getByRole("button", { name: /^Show all 300 lines/ }));
+
+    expect(screen.getByText("line-150").closest(".line")?.hasAttribute("tabindex")).toBe(false);
+  });
+
+  it("gives the focus back to the menu button when closed, and keeps the text", async () => {
+    renderBlock(finishedWith(threeHundredLines, 80));
+    await openFind();
+    await fireEvent.input(textToFind(), { target: { value: "line-15" } });
+
+    await fireEvent.click(screen.getByRole("button", { name: "Close find" }));
+
+    await vi.waitFor(() => expect(document.activeElement).toBe(blockActions()));
+    expect(findSheet()).toBeNull();
+    await openFind();
+    expect(textToFind().value).toBe("line-15");
   });
 });

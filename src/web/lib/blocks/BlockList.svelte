@@ -22,6 +22,7 @@
     onReading(): void;
     onFocusedEnded(): void;
     onPickWord(tapped: TappedWord, onPicked: () => void): void;
+    onFound(): void;
   }
 
   let {
@@ -35,6 +36,7 @@
     onReading,
     onFocusedEnded,
     onPickWord,
+    onFound,
   }: Props = $props();
 
   let scroller: HTMLElement;
@@ -154,12 +156,16 @@
     return performance.now() - lastScrollByUserAt < userScrollGraceMs;
   }
 
-  function scrollByUser() {
-    lastScrollByUserAt = performance.now();
+  function scrollByUser(event: Event) {
+    if (!isInSheet(event.target)) lastScrollByUserAt = performance.now();
+  }
+
+  function isInSheet(target: EventTarget | null): boolean {
+    return target instanceof Element && target.closest("dialog") !== null;
   }
 
   function scrollByWheel(event: WheelEvent) {
-    if (!isSideways(event.deltaX, event.deltaY)) scrollByUser();
+    if (!isSideways(event.deltaX, event.deltaY)) scrollByUser(event);
   }
 
   function rememberTouch(event: TouchEvent) {
@@ -168,7 +174,7 @@
 
   function scrollByTouch(event: TouchEvent) {
     const { x, y } = pointOf(event);
-    if (!isSideways(x - touchedAt.x, y - touchedAt.y)) scrollByUser();
+    if (!isSideways(x - touchedAt.x, y - touchedAt.y)) scrollByUser(event);
   }
 
   function pointOf(event: TouchEvent): { x: number; y: number } {
@@ -181,12 +187,12 @@
   }
 
   function scrollByScrollbar(event: PointerEvent) {
-    if (event.target === scroller) scrollByUser();
+    if (event.target === scroller) scrollByUser(event);
   }
 
   function scrollByKey(event: KeyboardEvent) {
     const scrolls = scrollKeys.has(event.key) || (event.key === " " && !takesSpace(event.target));
-    if (scrolls && !event.defaultPrevented) scrollByUser();
+    if (scrolls && !event.defaultPrevented) scrollByUser(event);
   }
 
   function takesSpace(target: EventTarget | null): boolean {
@@ -202,14 +208,20 @@
     scrollToBottom();
   }
 
-  async function keepInView(tapped: TappedWord) {
+  async function keepInView(boxOf: () => DOMRect | undefined) {
     await tick();
     if (stuckToBottom) scrollToBottom();
-    const box = tapped.box();
+    const box = boxOf();
     if (box === undefined || isInView(box)) return;
     stuckToBottom = false;
-    const view = scroller.getBoundingClientRect();
-    scroller.scrollTop += middleOf(box) - middleOf(view);
+    scroller.scrollTop += box.top - topClearOfTheJumpButton(box);
+  }
+
+  async function showWhatWasFound(boxOf: () => DOMRect | undefined) {
+    onFound();
+    const wasAtTheLatest = stuckToBottom;
+    await keepInView(boxOf);
+    if (wasAtTheLatest && !stuckToBottom) onReading();
   }
 
   function isInView(box: DOMRect): boolean {
@@ -218,8 +230,10 @@
     return box.top >= view.top && box.bottom <= view.bottom - coveredBelow;
   }
 
-  function middleOf(box: DOMRect): number {
-    return box.top + box.height / 2;
+  function topClearOfTheJumpButton(box: DOMRect): number {
+    const view = scroller.getBoundingClientRect();
+    const roomAround = view.height - roomForTheJumpButtonPx - box.height;
+    return view.top + Math.max(0, roomAround / 2);
   }
 
   function handlersFor(block: ClientBlock): BlockHandlers {
@@ -258,7 +272,8 @@
         const applicationCursor = terminals.get(id)?.modes.applicationCursorKeysMode ?? false;
         shell.input(id, sequenceForPagerKey(key, applicationCursor));
       },
-      pickWord: (tapped) => onPickWord(tapped, () => void keepInView(tapped)),
+      pickWord: (tapped) => onPickWord(tapped, () => void keepInView(() => tapped.box())),
+      bringIntoView: (boxOf) => void showWhatWasFound(boxOf),
     };
   }
 </script>

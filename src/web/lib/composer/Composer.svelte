@@ -94,6 +94,10 @@
     return composer.addPickedWord(text);
   }
 
+  export function closeSuggestions() {
+    composer.closeMenu();
+  }
+
   onDestroy(() => composer.dispose());
 </script>
 

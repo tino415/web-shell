@@ -16,7 +16,7 @@
   const gapPx = 4;
 
   export function focusToggle() {
-    toggle.focus();
+    toggle.focus({ preventScroll: true });
   }
 
   function keepInView(menu: HTMLElement) {
