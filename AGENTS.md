@@ -4,16 +4,17 @@ Read `README.md` first: it names the parts and where they live.
 
 ## Commands
 
-Run from the repo root with the stack up (`dev-compose up -d`). Never run node
-or pnpm on the host, and never start the server outside the container.
+The commands below run in the `app` container of `compose.yaml`, in
+`/workspace`. Never run node or pnpm on the host, and never start the server
+outside the container.
 
-- `dev-run pnpm test` runs vitest; `dev-run pnpm vitest run <path>` one folder
-- `dev-run pnpm typecheck`
-- `dev-run pnpm format`
-- `dev-run pnpm build`, then `dev-run pnpm e2e` for the Playwright walks
-- `dev-run pnpm check` is the whole gate
+- `pnpm test` runs vitest; `pnpm vitest run <path>` one folder
+- `pnpm typecheck`
+- `pnpm format`
+- `pnpm build`, then `pnpm e2e` for the Playwright walks
+- `pnpm check` is the whole gate
 
-A new dependency is added with `dev-run pnpm add`, and its commit carries
+A new dependency is added with `pnpm add`, and its commit carries
 `package.json`, `pnpm-lock.yaml` and the new `hash` in `nix/package.nix`. The
 gate does not build the nix package: after a change to the lock file or to
 `nix/`, run the `nix-build` of `README.md`, "Nix package".
