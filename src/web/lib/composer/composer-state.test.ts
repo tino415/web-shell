@@ -540,6 +540,20 @@ describe("chips", () => {
   });
 });
 
+describe("a chip selected while a text is written", () => {
+  test.each(["commit", "file"])("%s is selected with the text in the line", (word) => {
+    const line = "git commit -m file";
+    const { composer } = composerWith({ line });
+    composer.moveCursor("git commit -m ".length);
+    composer.openLiteral();
+    composer.whileEditing(() => composer.addLiteralWord("Fix the typo"));
+    composer.selectChip(line.indexOf(word));
+    expect(composer.line).toBe("git commit -m 'Fix the typo' file");
+    expect(composer.selectedChip?.token.text).toBe(word);
+    expect(composer.literalOpen).toBe(false);
+  });
+});
+
 describe("words and operators", () => {
   test("a literal word goes in quoted as one argument", () => {
     const { composer } = composerWith({ line: "git commit -m " });
