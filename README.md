@@ -38,6 +38,10 @@ adds its path to the command line, and "cd here" runs a `cd` to the folder
 shown. The agent on the machine lists each folder, so it works the same on a
 remote one.
 
+A tap on a word in the output of a finished block picks it: a row above the
+composer adds the word to the command line, copies it, or opens it when it is a
+web address. A word such as `src/main.ts:12` also offers its pieces.
+
 ## Layout
 
 | Path                     | What                                                                                      |

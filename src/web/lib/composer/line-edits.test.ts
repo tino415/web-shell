@@ -1,6 +1,8 @@
 import { describe, expect, test } from "vitest";
+import { maxLineLength } from "../../../shared/line-limit";
 import { parseLine } from "../../../shared/shell";
 import {
+  appendPickedWord,
   insertLiteralWord,
   insertOperator,
   removeTokenBeforeCursor,
@@ -176,5 +178,42 @@ describe("withoutTrailingGap", () => {
     ["", ""],
   ])("%j runs as %j", (line, ran) => {
     expect(withoutTrailingGap(line)).toBe(ran);
+  });
+});
+
+describe("appendPickedWord", () => {
+  test.each([
+    ["git add", "src/app.ts", "git add src/app.ts "],
+    ["git add ", "src/app.ts", "git add src/app.ts "],
+    ["", "src/app.ts", "src/app.ts "],
+    ["cat", "my notes.txt", "cat 'my notes.txt' "],
+    ["echo", "$HOME", "echo '$HOME' "],
+    ["ls", "~/src", "ls ~/src "],
+    ["ls", "~/my dir", "ls ~/'my dir' "],
+    ["cd", "~", "cd ~ "],
+    ["echo", "~user", "echo '~user' "],
+  ])("%j with %j reads %j", (line, text, expected) => {
+    expect(appendPickedWord(line, text)).toBe(expected);
+  });
+
+  test.each([
+    ["ls &&", "make", "ls && make "],
+    ["echo $(cat", "a&b", "echo $(cat 'a&b' "],
+    ["touch a\\ ", "b", "touch a\\  b "],
+  ])("%j takes %j as a word of its own: %j", (line, text, expected) => {
+    expect(appendPickedWord(line, text)).toBe(expected);
+  });
+
+  test.each(['git commit -m "see ', "echo 'see ", "echo foo\\", "echo ${x:-", "ls # all "])(
+    "%j takes no word, since it would join what is unfinished",
+    (line) => {
+      expect(appendPickedWord(line, "$(reboot)")).toBeUndefined();
+    },
+  );
+
+  test("a word that takes the line over the limit is refused", () => {
+    expect(appendPickedWord("cat", "x".repeat(maxLineLength))).toBeUndefined();
+    const longest = "x".repeat(maxLineLength - "cat  ".length);
+    expect(appendPickedWord("cat", longest)).toHaveLength(maxLineLength);
   });
 });

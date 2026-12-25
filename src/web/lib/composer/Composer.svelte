@@ -15,6 +15,7 @@
     disabled,
     session,
     savedLines,
+    pickedWord,
     complete,
     searchHistory,
     onRun,
@@ -75,10 +76,25 @@
     untrack(() => (composer.savedLines = fromOutside));
   });
 
+  $effect.pre(() => {
+    if (pickedWord !== undefined) untrack(() => composer.closeMenu());
+  });
+
+  let section: HTMLElement;
+
+  export function takeFocus({ mayOpenKeyboard }: { mayOpenKeyboard: boolean }) {
+    section.querySelector<HTMLElement>(mayOpenKeyboard ? ".unfold, .field" : ".unfold")?.focus();
+  }
+
   onDestroy(() => composer.dispose());
 </script>
 
-<section class="composer" data-mode={composer.mode} aria-label="Command composer">
+<section
+  class="composer"
+  data-mode={composer.mode}
+  aria-label="Command composer"
+  bind:this={section}
+>
   {#if composer.mode === "tap"}
     <TapComposer {composer} {cwd} {home} />
   {:else}
