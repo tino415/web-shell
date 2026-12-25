@@ -47,7 +47,7 @@ completion table are the shell's own.
 
 ## Run
 
-Everything runs in the repo's container. A web shell runs any command as the
+Development runs in the repo's container. A web shell runs any command as the
 account its server runs under, so do not start the server on a host you care
 about without the login in front of it.
 
@@ -65,6 +65,26 @@ Settings, all environment variables: `WEB_SHELL_HOME` (default
 host), `WEB_SHELL_MACHINE_NAME` (the name the page shows for the local machine;
 default its host name), `WEB_SHELL_SSH_CONFIG` (the ssh config whose hosts the
 page offers; default `~/.ssh/config`, and when set it is passed to ssh as `-F`).
+
+### Nix package
+
+`nix/package.nix` builds the page and the server into one command, to run the
+shell on a Linux machine outside the container. It is built with nixpkgs 25.11:
+
+```
+nix-build -E 'with import <nixpkgs> {}; callPackage ./nix/package.nix {}'
+result/bin/web-shell serve
+result/bin/web-shell enroll   # prints a one-time code and the address to enter it at
+```
+
+Both read the settings above. Run `enroll` as the account the server runs as and
+with the server's settings, so the code lands where the server looks and the
+address is the one the browser uses. Start the server from a login shell of that
+account: commands run in the environment it starts with, and it takes `bash`,
+`ssh` and coreutils from that `PATH`.
+
+After a change to `pnpm-lock.yaml`, set `hash` in `nix/package.nix` to `""`,
+build, and copy in the hash the error prints.
 
 ## Remote machines
 

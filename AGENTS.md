@@ -14,7 +14,9 @@ or pnpm on the host, and never start the server outside the container.
 - `dev-run pnpm check` is the whole gate
 
 A new dependency is added with `dev-run pnpm add`, and its commit carries
-`package.json` and `pnpm-lock.yaml`.
+`package.json`, `pnpm-lock.yaml` and the new `hash` in `nix/package.nix`. The
+gate does not build the nix package: after a change to the lock file or to
+`nix/`, run the `nix-build` of `README.md`, "Nix package".
 
 ## Rules
 
