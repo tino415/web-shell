@@ -35,6 +35,10 @@ test("the machine name is read from the environment and left unset by default", 
   expect(loadConfig({ WEB_SHELL_MACHINE_NAME: "laptop" }).machineName).toBe("laptop");
 });
 
+test("an empty home counts as unset", () => {
+  expect(loadConfig({ WEB_SHELL_HOME: "" }).home).toBe(join(homedir(), ".local/share/web-shell"));
+});
+
 test("a malformed listen address or origin is refused", () => {
   expect(() => loadConfig({ WEB_SHELL_LISTEN: "7482" })).toThrow("WEB_SHELL_LISTEN");
   expect(() => loadConfig({ WEB_SHELL_ORIGIN: "localhost:7482" })).toThrow("WEB_SHELL_ORIGIN");
