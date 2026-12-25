@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
+import type { CompletionRequest, CompletionResult } from "../../../shared/completion";
 import { maxLineLength } from "../../../shared/line-limit";
 import { fakeMachine } from "../../demo/fake-machine";
 import Composer from "./Composer.svelte";
@@ -25,7 +26,7 @@ function renderComposer(line = "", savedLines: string[] = [], more: Partial<Comp
   const onRun = vi.fn<(line: string) => void>();
   const onSave = vi.fn<(line: string) => void>();
   const onForget = vi.fn<(line: string) => void>();
-  render(Composer, {
+  const { rerender, component } = render(Composer, {
     props: {
       line,
       cwd: machine.cwd,
@@ -40,7 +41,7 @@ function renderComposer(line = "", savedLines: string[] = [], more: Partial<Comp
       ...more,
     },
   });
-  return { onRun, onSave, onForget };
+  return { onRun, onSave, onForget, rerender, component };
 }
 
 const chipNames = () =>
@@ -325,6 +326,89 @@ describe("the folded composer", () => {
     renderComposer();
     await tap("Keyboard");
     expect(screen.queryByRole("button", { name: "Hide the suggestions" })).toBeNull();
+  });
+});
+
+describe("a file added while a chip is edited", () => {
+  async function editDraftChip(text: string) {
+    const { component, onRun } = renderComposer("cp draft copies/ ");
+    await tap("draft, argument");
+    await tap("Edit");
+    const field = screen.getByRole("textbox", { name: "New text" });
+    await fireEvent.input(field, { target: { value: text } });
+    component.addWord("new.txt");
+    await tap("Run");
+    return onRun;
+  }
+
+  test("the new text goes in with it", async () => {
+    expect(await editDraftChip("final")).toHaveBeenCalledWith("cp final copies/ new.txt");
+  });
+
+  test("a chip left as it was keeps its escaped space", async () => {
+    const { component, onRun } = renderComposer("touch a\\  b ");
+    await tap("a\\ , argument");
+    await tap("Edit");
+    component.addWord("new.txt");
+    await tap("Run");
+    expect(onRun).toHaveBeenCalledWith("touch a\\  b new.txt");
+  });
+
+  test("an emptied field leaves the chip as it was", async () => {
+    expect(await editDraftChip("")).toHaveBeenCalledWith("cp draft copies/ new.txt");
+  });
+});
+
+describe("another folder", () => {
+  function renderIn(cwd: string, line: string) {
+    let folder = cwd;
+    const complete = vi.fn(async ({ cursor }: CompletionRequest): Promise<CompletionResult> => ({
+      replaceStart: cursor,
+      replaceEnd: cursor,
+      candidates: [candidateNamed(`in${folder}`)],
+      truncated: false,
+    }));
+    const props = { cwd, line, session: "s1", complete };
+    const { rerender } = renderComposer(line, [], props);
+    const moveTo = (next: string) => {
+      folder = next;
+      return rerender({ cwd: next });
+    };
+    return { complete, moveTo };
+  }
+
+  const candidateNamed = (label: string) => ({
+    insertText: label,
+    label,
+    kind: "file" as const,
+    source: "files" as const,
+    appendSpace: true,
+  });
+
+  test("the suggestions for the same line are asked again", async () => {
+    const { moveTo } = renderIn("/srv", "ls ");
+    await screen.findByRole("button", { name: "in/srv" });
+    await moveTo("/etc");
+    expect(screen.queryByRole("button", { name: "in/srv" })).toBeNull();
+    expect(await screen.findByRole("button", { name: "in/etc" })).toBeTruthy();
+  });
+
+  test("the words offered instead of a selected chip are asked again", async () => {
+    const { moveTo } = renderIn("/srv", "ls old");
+    await tap("old, argument");
+    const instead = within(await screen.findByRole("region", { name: "old, argument" }));
+    await instead.findByRole("button", { name: "in/srv" });
+    await moveTo("/etc");
+    expect(instead.queryByRole("button", { name: "in/srv" })).toBeNull();
+    expect(await instead.findByRole("button", { name: "in/etc" })).toBeTruthy();
+  });
+
+  test("the same folder is not asked twice", async () => {
+    const { complete, moveTo } = renderIn("/srv", "ls ");
+    await screen.findByRole("button", { name: "in/srv" });
+    const asked = complete.mock.calls.length;
+    await moveTo("/srv");
+    expect(complete).toHaveBeenCalledTimes(asked);
   });
 });
 

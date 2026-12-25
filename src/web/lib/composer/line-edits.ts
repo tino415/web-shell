@@ -5,8 +5,10 @@ import {
   quoteWord,
   removeToken,
   replaceToken,
+  tokenize,
   type LineEdit,
   type Span,
+  type Token,
 } from "../../../shared/shell";
 import { maxLineLength } from "../../../shared/line-limit";
 
@@ -36,9 +38,50 @@ export function appendPickedWord(line: string, text: string): string | undefined
   return appended + " ";
 }
 
+export function insertWordAtCursor(edit: LineEdit, raw: string): LineEdit | undefined {
+  const place = placeForWord(edit);
+  const head = appendWord(edit.line.slice(0, place), raw).line;
+  const rest = edit.line.slice(place);
+  const separator = rest === "" || /^[ \t\n]/.test(rest) ? "" : " ";
+  const line = head + separator + rest;
+  if (line.length > maxLineLength || !endsInItsOwnWord(head, raw)) return undefined;
+  return { line, cursor: head.length };
+}
+
+export function gapAfterWordAtCursor(edit: LineEdit): LineEdit {
+  const after = withGapAtCursor({ line: edit.line, cursor: placeForWord(edit) });
+  return wordAtCursor(after).raw === "" ? after : edit;
+}
+
+function placeForWord({ line, cursor }: LineEdit): number {
+  const around = tokenAround(line, cursor);
+  if (around === undefined) return cursor;
+  if (around.kind === "redirect") return around.start;
+  if (around.kind !== "word") return around.end;
+  const places = Array.from({ length: around.end - cursor }, (_, index) => cursor + index);
+  return places.find((place) => isGapInside(line, place)) ?? around.end;
+}
+
+function tokenAround(line: string, cursor: number): Token | undefined {
+  const { commandStart } = completionContext(line, cursor);
+  const tokens = [...tokenize(line, commandStart).tokens, ...tokenize(line).tokens];
+  return tokens.find(({ start, end }) => start < cursor && cursor < end);
+}
+
+function isGapInside(line: string, place: number): boolean {
+  const before = line.slice(0, place);
+  const betweenWords = wordAtEnd(before) === "" || /[ \t\n;&|<>()`]/.test(line[place]!);
+  return betweenWords && endsInItsOwnWord(appendWord(before, "word").line, "word");
+}
+
 function endsInItsOwnWord(line: string, raw: string): boolean {
-  const { word } = completionContext(line, line.length);
-  return word.raw === raw && word.start === line.length - raw.length;
+  return wordAtEnd(line) === raw;
+}
+
+function wordAtEnd(line: string): string {
+  const { raw } = completionContext(line, line.length).word;
+  const openArray = /^\w+(\[[^\]]*\])?\+?=\(/.exec(raw)?.[0];
+  return openArray === undefined ? raw : wordAtEnd(raw.slice(openArray.length));
 }
 
 function quotedKeepingHome(text: string): string {

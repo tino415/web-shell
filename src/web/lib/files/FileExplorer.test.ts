@@ -36,6 +36,7 @@ let socket: FakeSocket;
 let shell: ShellState;
 let onClose: () => void;
 let onAddWord: (word: string) => void;
+let setOpen: (open: boolean) => Promise<void>;
 
 beforeEach(async () => {
   vi.useFakeTimers();
@@ -65,13 +66,17 @@ beforeEach(async () => {
   HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
     this.open = true;
   };
-  render(FileExplorer, {
+  HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+    this.open = false;
+  };
+  const { rerender } = render(FileExplorer, {
     shell,
     open: true,
     onRun: (line: string) => void shell.run(line),
     onClose,
     onAddWord,
   });
+  setOpen = (open) => rerender({ open });
   await settle();
 });
 
@@ -271,7 +276,68 @@ describe("what a folder shows", () => {
   });
 });
 
+describe("spaces in names", () => {
+  const spacesMarkedIn = (element: Element) =>
+    [...element.querySelectorAll(".space")].map((space) => space.textContent);
+  const entryButtons = () =>
+    within(screen.getByRole("list", { name: "Entries" })).getAllByRole("button");
+
+  it("marks the spaces of a row that would be lost in the text", async () => {
+    await answerWith(entry("a b"), entry("a  b"), entry("c "), entry("d\ne"));
+    expect(entryButtons().map(spacesMarkedIn)).toEqual([["  "], [], [" "], ["↵"]]);
+  });
+
+  it("marks them in the breadcrumbs", async () => {
+    await answerWith(entry(" old  files", "directory"));
+    await fireEvent.click(entryButtons()[0]!);
+    const crumb = within(screen.getByRole("navigation", { name: "Folder" }))
+      .getAllByRole("button")
+      .at(-1)!;
+    expect(spacesMarkedIn(crumb)).toEqual([" ", "  "]);
+  });
+});
+
 describe("the session it opened for", () => {
+  it("asks no session for a folder that waited its turn when it closed", async () => {
+    await tap("Up one folder");
+    void shell.openSession("s2");
+    await setOpen(false);
+    await settle();
+    const [first] = socket.sent.filter((message) => message.type === "browse");
+    socket.receive({
+      type: "browsed",
+      requestId: requestIdOf(first!),
+      reading: { opened: true, entries: [], truncated: false },
+    });
+    await settle();
+    expect(browsedPaths()).toEqual([directory]);
+  });
+
+  it("asks the session it opened for while another one becomes current", async () => {
+    await tap("Up one folder");
+    const [first] = socket.sent.filter((message) => message.type === "browse");
+    void shell.openSession("s2");
+    await settle();
+    socket.receive({
+      type: "browsed",
+      requestId: requestIdOf(first!),
+      reading: { opened: true, entries: [], truncated: false },
+    });
+    await settle();
+    const asked = socket.sent.flatMap((message) =>
+      message.type === "browse" ? [message.sessionId] : [],
+    );
+    expect(asked).toEqual(["s1", "s1"]);
+  });
+
+  it("does not wait in a new session for the machine of the last one", async () => {
+    await setOpen(false);
+    void shell.openSession("s2");
+    await setOpen(true);
+    await settle();
+    expect(socket.lastSent()).toMatchObject({ type: "browse", sessionId: "s2" });
+  });
+
   it("closes when another session becomes current", async () => {
     expect(onClose).not.toHaveBeenCalled();
     void shell.openSession("s2");

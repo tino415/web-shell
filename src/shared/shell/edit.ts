@@ -22,7 +22,7 @@ export function removeToken(line: string, token: Span): LineEdit {
 }
 
 export function appendWord(line: string, raw: string): LineEdit {
-  const endsBetweenWords = line === "" || /(?<!\\)\s$/.test(line);
+  const endsBetweenWords = line === "" || /(?<!\\)[ \t\n]$/.test(line);
   const separator = endsBetweenWords ? "" : " ";
   const appended = line + separator + raw;
   return { line: appended, cursor: appended.length };

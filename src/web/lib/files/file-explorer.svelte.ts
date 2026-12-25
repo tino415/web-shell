@@ -1,4 +1,5 @@
 import type { BrowsedEntry, DirectoryReading, UnopenedReason } from "../../../shared/files";
+import type { SessionId } from "../../../shared/protocol";
 import {
   defaultTiming,
   LatestRequest,
@@ -6,7 +7,7 @@ import {
 } from "../composer/latest-request.svelte";
 import { childOf, parentOf } from "./crumbs";
 import { byFoldersFirst } from "./entry-format";
-import { oneAtATime } from "./one-at-a-time";
+import { oneAtATime, type OneAtATime } from "./one-at-a-time";
 
 export type Listing =
   | { shows: "loading"; slow: boolean }
@@ -26,18 +27,35 @@ export class FileExplorerState {
   path = $state("/");
   showsHidden = $state(false);
   #drawsAll = $state(false);
+  #sessionId: SessionId | undefined;
+  #turns: OneAtATime<string, DirectoryReading> = oneAtATime(() => {
+    throw new Error("no session is open");
+  });
   readonly #request: LatestRequest<string, DirectoryReading>;
   readonly #listing = $derived.by(() => this.#currentListing());
 
   constructor(
-    browse: (path: string) => Promise<DirectoryReading>,
+    private readonly browse: (sessionId: SessionId, path: string) => Promise<DirectoryReading>,
     timing: RequestTiming = defaultTiming,
   ) {
-    this.#request = new LatestRequest(oneAtATime(browse), timing);
+    this.#request = new LatestRequest((path) => this.#turns.ask(path), timing);
   }
 
   get listing(): Listing {
     return this.#listing;
+  }
+
+  open(sessionId: SessionId, path: string): void {
+    if (sessionId !== this.#sessionId) {
+      this.#sessionId = sessionId;
+      this.#turns = oneAtATime((folder) => this.browse(sessionId, folder));
+    }
+    this.show(path);
+  }
+
+  leave(): void {
+    this.#turns.dropWaiting();
+    this.#request.forget();
   }
 
   show(path: string): void {

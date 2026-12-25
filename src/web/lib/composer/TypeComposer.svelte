@@ -103,6 +103,7 @@
       value={composer.line}
       oninput={typed}
       onclick={moved}
+      onblur={moved}
       onkeydown={pressed}
       onkeyup={released}
     />

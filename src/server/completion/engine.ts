@@ -48,7 +48,7 @@ export function createCompleter(options: CompleterOptions = {}): Completer {
 
 class CompletionEngine implements Completer {
   readonly #settings: Settings;
-  readonly #inFlight = new Map<string, Promise<CompletionResult>>();
+  readonly #inFlight = new Map<string, Promise<Candidate[] | null>>();
   readonly #recent: RecentAnswers;
 
   constructor(settings: Settings) {
@@ -61,24 +61,7 @@ class CompletionEngine implements Completer {
     sessionId: SessionId,
     request: CompletionRequest,
   ): Promise<CompletionResult> {
-    return this.#sharedAnswer(target, sessionId, request).catch(() =>
-      emptyCompletion(request.cursor),
-    );
-  }
-
-  async #sharedAnswer(
-    target: Target,
-    sessionId: SessionId,
-    request: CompletionRequest,
-  ): Promise<CompletionResult> {
-    const key = JSON.stringify([target.summary().id, sessionId, request.line, request.cursor]);
-    const pending = this.#inFlight.get(key);
-    if (pending) return pending;
-    const answer = this.#answer(target, sessionId, request).finally(() =>
-      this.#inFlight.delete(key),
-    );
-    this.#inFlight.set(key, answer);
-    return answer;
+    return this.#answer(target, sessionId, request).catch(() => emptyCompletion(request.cursor));
   }
 
   async #answer(
@@ -95,10 +78,20 @@ class CompletionEngine implements Completer {
     const key = recentAnswerKey(layerRequest);
     const remembered = this.#recent.get(key);
     if (remembered) return finished(range, remembered);
-    const candidates = await deadline.race(this.#candidates(layerRequest), null);
+    const candidates = await this.#sharedCandidates(key, layerRequest);
     if (candidates === null) return emptyCompletion(range.replaceEnd);
     if (!deadline.hasPassed()) this.#recent.set(key, candidates);
     return finished(range, candidates);
+  }
+
+  #sharedCandidates(key: string | null, request: LayerRequest): Promise<Candidate[] | null> {
+    const ask = () => request.deadline.race(this.#candidates(request), null);
+    if (key === null) return ask();
+    const pending = this.#inFlight.get(key);
+    if (pending) return pending;
+    const candidates = ask().finally(() => this.#inFlight.delete(key));
+    this.#inFlight.set(key, candidates);
+    return candidates;
   }
 
   async #candidates(request: LayerRequest): Promise<Candidate[]> {

@@ -4,7 +4,15 @@
   import { focusOnMount } from "./prompt";
 
   let { composer }: { composer: ComposerState } = $props();
-  let text = $state(untrack(() => composer.literalInitial));
+  const startedAs = untrack(() => composer.literalInitial);
+  let text = $state(startedAs);
+
+  $effect(() => composer.whileEditing(settle));
+
+  function settle() {
+    if (text === "" || text === startedAs) composer.closeLiteral();
+    else composer.addLiteralWord(text);
+  }
 
   function add(event: SubmitEvent) {
     event.preventDefault();

@@ -67,8 +67,8 @@
   });
 
   $effect.pre(() => {
-    const fromOutside = session;
-    untrack(() => (composer.session = fromOutside));
+    const [openSession, folder] = [session, cwd];
+    untrack(() => composer.movedTo(openSession, folder));
   });
 
   $effect.pre(() => {
@@ -84,6 +84,14 @@
 
   export function takeFocus({ mayOpenKeyboard }: { mayOpenKeyboard: boolean }) {
     section.querySelector<HTMLElement>(mayOpenKeyboard ? ".unfold, .field" : ".unfold")?.focus();
+  }
+
+  export function addWord(raw: string): boolean {
+    return composer.addWord(raw);
+  }
+
+  export function addPickedWord(text: string): boolean {
+    return composer.addPickedWord(text);
   }
 
   onDestroy(() => composer.dispose());

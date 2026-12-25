@@ -9,6 +9,13 @@
 
   let draft = $state<string | null>(null);
 
+  $effect(() => composer.whileEditing(settle));
+
+  function settle() {
+    if (draft === null || draft.trim() === "" || draft === chip.token.text) return;
+    composer.editSelectedChip(draft);
+  }
+
   function save(event: SubmitEvent) {
     event.preventDefault();
     if (draft !== null) composer.editSelectedChip(draft);

@@ -25,10 +25,13 @@ import { distinctLines, HistoryWalk } from "./history-walk";
 import { otherMode, type InputMode } from "./input-mode";
 import { defaultTiming, LatestRequest, type RequestTiming } from "./latest-request.svelte";
 import {
+  appendPickedWord,
   clampCursor,
   emptyEdit,
+  gapAfterWordAtCursor,
   insertLiteralWord,
   insertOperator,
+  insertWordAtCursor,
   lineAtEnd,
   withoutTrailingGap,
   removeTokenBeforeCursor,
@@ -137,6 +140,8 @@ export class ComposerState {
   #walk: Promise<HistoryWalk | null> | null = null;
   #recentTicket = 0;
   #session: string | undefined;
+  #folder = "";
+  #settleOpenEdit: (() => void) | null = null;
   readonly #drafts = new Map<string, LineEdit>();
 
   constructor(services: ComposerServices, options: ComposerOptions = {}) {
@@ -176,6 +181,14 @@ export class ComposerState {
     if (left === undefined) return;
     this.#drafts.set(left, this.#edit);
     this.#switchTo(this.#drafts.get(session) ?? emptyEdit);
+  }
+
+  movedTo(session: string | undefined, folder: string): void {
+    const anotherSession = session !== undefined && session !== this.#session;
+    const anotherFolder = folder !== "" && this.#folder !== "" && folder !== this.#folder;
+    this.#folder = folder;
+    if (anotherSession) this.session = session;
+    else if (anotherFolder) this.#askInTheNewFolder();
   }
 
   get #edit(): LineEdit {
@@ -246,6 +259,9 @@ export class ComposerState {
   }
 
   openLiteral(): void {
+    if (hasLineBreak(this.literalInitial)) {
+      this.#commit(gapAfterWordAtCursor(this.#edit), { immediate: true });
+    }
     this.literalOpen = true;
   }
 
@@ -256,6 +272,24 @@ export class ComposerState {
   addLiteralWord(text: string): void {
     this.literalOpen = false;
     this.#commit(insertLiteralWord(this.#edit, text), { immediate: true });
+  }
+
+  whileEditing(settle: () => void): () => void {
+    this.#settleOpenEdit = settle;
+    return () => {
+      if (this.#settleOpenEdit === settle) this.#settleOpenEdit = null;
+    };
+  }
+
+  addWord(raw: string): boolean {
+    this.#settleOpenEdit?.();
+    return this.#commitWhenPossible(insertWordAtCursor(this.#edit, raw));
+  }
+
+  addPickedWord(text: string): boolean {
+    this.#settleOpenEdit?.();
+    const line = appendPickedWord(this.line, text);
+    return this.#commitWhenPossible(line === undefined ? undefined : lineAtEnd(line));
   }
 
   selectChip(start: number): void {
@@ -294,7 +328,7 @@ export class ComposerState {
   }
 
   editSelectedChip(raw: string): void {
-    this.swapSelectedChip(raw.trim());
+    this.swapSelectedChip(withoutTrailingGap(raw.replace(/^[ \t]+/, "")));
   }
 
   deleteSelectedChip(): void {
@@ -424,6 +458,21 @@ export class ComposerState {
     if (emptied && source !== "run") void this.#loadRecent();
   }
 
+  #commitWhenPossible(edit: LineEdit | undefined): boolean {
+    if (edit === undefined) return false;
+    this.#commit(edit, { immediate: true });
+    return true;
+  }
+
+  #askInTheNewFolder(): void {
+    this.#endTabCycle();
+    this.completions.forget();
+    this.#refresh(true);
+    if (this.alternatives.status === "idle") return;
+    this.alternatives.forget();
+    this.retryAlternatives();
+  }
+
   #askAgain(): void {
     this.#refresh(true);
     if (this.line === "") void this.#loadRecent();
@@ -528,16 +577,21 @@ function toggled<T>(set: ReadonlySet<T>, item: T): ReadonlySet<T> {
 }
 
 function filterTextOf(raw: string): string {
-  return isQuotedLiteral(raw) ? unquoteWord(raw) : raw;
+  return isShownUnquoted(raw) ? unquoteWord(raw) : raw;
 }
 
 function rawWordFromFilter(text: string, shownRaw: string): string {
-  if (!isQuotedLiteral(shownRaw)) return text;
+  if (!isShownUnquoted(shownRaw)) return text;
   const word = text.trimEnd();
   const endingSpace = text.slice(word.length);
   return word === "" ? endingSpace : quoteWord(word) + endingSpace;
 }
 
-function isQuotedLiteral(raw: string): boolean {
-  return isPlainLiteral(raw) && unquoteWord(raw) !== raw;
+function isShownUnquoted(raw: string): boolean {
+  const text = unquoteWord(raw);
+  return isPlainLiteral(raw) && text !== raw && !hasLineBreak(text);
+}
+
+function hasLineBreak(text: string): boolean {
+  return /[\n\r]/.test(text);
 }

@@ -262,6 +262,15 @@ describe("ShellState", () => {
     expect(socket.lastSent()).toMatchObject({ type: "attachSession", sessionId: "s-old" });
   });
 
+  it("resizes a program of the session it just left", async () => {
+    const socket = await connect([older, newer]);
+    attachAnswer(socket, newer);
+    void shell.openSession("s-old");
+    const size = { cols: 40, rows: 10 };
+    shell.resizeBlock("b-of-the-left-session", size);
+    expect(socket.lastSent()).toEqual({ type: "resize", blockId: "b-of-the-left-session", size });
+  });
+
   it("keeps its blocks across a reconnect and attaches the same session again", async () => {
     const first = await connect([newer]);
     attachAnswer(first, newer);

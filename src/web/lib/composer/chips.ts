@@ -80,7 +80,7 @@ export function isWordLike(role: ChipRole): boolean {
 function wordRole(text: string, path: readonly string[], memory: KindMemory): ChipRole {
   if (path.length === 1) return "command";
   if (text.startsWith("-") && text !== "-" && text !== "--") return "flag";
-  if (text.startsWith("$")) return "variable";
+  if (/^\$(?!['"])/.test(text)) return "variable";
   const remembered = memory.recall(path);
   if (remembered !== undefined) return remembered;
   if (text.endsWith("/")) return "directory";
