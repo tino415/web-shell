@@ -3,6 +3,7 @@
   import type { ComposerState } from "./composer-state.svelte";
   import ModeSwitch from "./ModeSwitch.svelte";
   import RunButton from "./RunButton.svelte";
+  import { dropLastPastedBreak, rowsFor } from "./several-rows";
   import { keyAction } from "./type-keys";
 
   let { composer, cwd, home }: { composer: ComposerState; cwd: string; home: string | undefined } =
@@ -11,8 +12,6 @@
   const menuId = $props.id();
   const optionId = (index: number) => `${menuId}-${index}`;
   const shownInMenu = 100;
-  const mostRows = 5;
-  const rows = $derived(Math.min(composer.line.split("\n").length, mostRows));
   let field: HTMLTextAreaElement;
 
   $effect(() => {
@@ -33,17 +32,9 @@
   });
 
   function typed(event: Event & { currentTarget: HTMLTextAreaElement }) {
+    dropLastPastedBreak(event);
     const field = event.currentTarget;
-    if (event instanceof InputEvent && event.inputType === "insertFromPaste") {
-      dropLineBreaksBeforeCaret(field);
-    }
     composer.typed(field.value, field.selectionStart);
-  }
-
-  function dropLineBreaksBeforeCaret(field: HTMLTextAreaElement) {
-    const caret = field.selectionStart;
-    const kept = field.value.slice(0, caret).replace(/\n+$/, "");
-    field.setRangeText("", kept.length, caret, "end");
   }
 
   function moved(event: Event & { currentTarget: HTMLTextAreaElement }) {
@@ -94,7 +85,7 @@
       bind:this={field}
       id="{menuId}-field"
       class="field"
-      {rows}
+      rows={rowsFor(composer.line)}
       wrap="off"
       role="combobox"
       aria-label="Command line"

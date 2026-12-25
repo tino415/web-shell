@@ -53,6 +53,11 @@ export function gapAfterWordAtCursor(edit: LineEdit): LineEdit {
   return wordAtCursor(after).raw === "" ? after : edit;
 }
 
+export function insertAfterWordAtCursor(edit: LineEdit, raw: string): LineEdit {
+  const place = placeForWord(edit);
+  return splice(edit.line, place, place, " " + raw);
+}
+
 function placeForWord({ line, cursor }: LineEdit): number {
   const around = tokenAround(line, cursor);
   if (around === undefined) return cursor;
@@ -112,6 +117,11 @@ export function withGapAtCursor(edit: LineEdit): LineEdit {
   if (before === "" || /\s$/.test(before)) return edit;
   if (/^[ \t]/.test(edit.line.slice(edit.cursor))) return { ...edit, cursor: edit.cursor + 1 };
   return splice(edit.line, edit.cursor, edit.cursor, " ");
+}
+
+export function withoutBreaksBetweenWords(raw: string): string {
+  const breaks = tokenize(raw).tokens.filter(({ text }) => text === "\n");
+  return breaks.reduceRight((kept, { start, end }) => kept.slice(0, start) + kept.slice(end), raw);
 }
 
 export function withoutTrailingGap(line: string): string {

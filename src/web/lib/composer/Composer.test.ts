@@ -450,6 +450,64 @@ describe("an edit left open", () => {
   });
 });
 
+describe("a word of several lines while tapping", () => {
+  test("keeps its line breaks through an edit of its chip", async () => {
+    const { onRun } = renderComposer("echo 'one\ntwo' ");
+    await fireEvent.click(screen.getAllByRole("button", { name: /^'one\s+two', argument$/ })[0]!);
+    await tap("Edit");
+    const field = screen.getByRole("textbox", { name: "New text" }) as HTMLTextAreaElement;
+    field.setRangeText("!", "'one".length, "'one".length, "end");
+    await fireEvent.input(field);
+    await fireEvent.keyDown(field, { key: "Enter" });
+    await tap("Run");
+    expect(onRun).toHaveBeenCalledWith("echo 'one!\ntwo'");
+  });
+
+  test("a line break pasted between words does not split the command", async () => {
+    const { onRun } = renderComposer("cp draft copies/");
+    await tap("draft, argument");
+    await tap("Edit");
+    await fireEvent.input(screen.getByRole("textbox", { name: "New text" }), {
+      target: { value: "\nfi\nnal" },
+    });
+    await tap("Run");
+    expect(onRun).toHaveBeenCalledWith("cp final copies/");
+  });
+
+  test("shows its last row in the filter while its quote is open", async () => {
+    const { onRun } = renderComposer("echo 'one\ntw");
+    const filter = screen.getByRole("textbox", {
+      name: "Filter or type a word",
+    }) as HTMLInputElement;
+    expect(filter.value).toBe("tw");
+    await fireEvent.input(filter, { target: { value: "two" } });
+    expect(filter.value).toBe("two");
+    await tap("Text");
+    const field = screen.getByRole("textbox", { name: "Text" }) as HTMLTextAreaElement;
+    expect(field.value).toBe("one\ntwo");
+    field.setRangeText("!", field.value.length, field.value.length, "end");
+    await fireEvent.input(field);
+    await fireEvent.keyDown(field, { key: "Enter" });
+    await tap("Run");
+    expect(onRun).toHaveBeenCalledWith("echo $'one\\ntwo!'");
+  });
+
+  test.each(["echo 'one\ntwo'", 'echo "$HOME\ntwo"'])(
+    "%j is left alone by the filter, which starts the next word",
+    async (line) => {
+      const { onRun } = renderComposer(line);
+      const filter = screen.getByRole("textbox", {
+        name: "Filter or type a word",
+      }) as HTMLInputElement;
+      expect(filter.value).toBe("");
+      await fireEvent.input(filter, { target: { value: "x" } });
+      expect(filter.value).toBe("x");
+      await tap("Run");
+      expect(onRun).toHaveBeenCalledWith(`${line} x`);
+    },
+  );
+});
+
 describe("the folded composer", () => {
   test("the hide button folds it to the line and Run", async () => {
     const { onRun } = renderComposer("git status");

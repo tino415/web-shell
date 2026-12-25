@@ -29,10 +29,12 @@ import {
   clampCursor,
   emptyEdit,
   gapAfterWordAtCursor,
+  insertAfterWordAtCursor,
   insertLiteralWord,
   insertOperator,
   insertWordAtCursor,
   lineAtEnd,
+  withoutBreaksBetweenWords,
   withoutTrailingGap,
   removeTokenBeforeCursor,
   replaceTokenKeepingCursor,
@@ -223,7 +225,10 @@ export class ComposerState {
   }
 
   typeInFilter(text: string): void {
-    this.typeWord(rawWordFromFilter(text, this.wordBeingBuilt));
+    const word = this.wordBeingBuilt;
+    if (!hasSeveralRows(word)) this.typeWord(rawWordFromFilter(text, word));
+    else if (parseLine(word).unfinished) this.typeWord(withLastRow(word, text));
+    else this.#commit(insertAfterWordAtCursor(this.#edit, text));
   }
 
   acceptWordBeingBuilt(): void {
@@ -341,7 +346,8 @@ export class ComposerState {
   }
 
   editSelectedChip(raw: string): void {
-    this.swapSelectedChip(withoutTrailingGap(raw.replace(/^[ \t]+/, "")));
+    const words = withoutBreaksBetweenWords(raw).replace(/^[ \t]+/, "");
+    this.swapSelectedChip(withoutTrailingGap(words));
   }
 
   deleteSelectedChip(): void {
@@ -598,7 +604,20 @@ function toggled<T>(set: ReadonlySet<T>, item: T): ReadonlySet<T> {
 }
 
 function filterTextOf(raw: string): string {
-  return isShownUnquoted(raw) ? unquoteWord(raw) : raw;
+  if (!hasSeveralRows(raw)) return isShownUnquoted(raw) ? unquoteWord(raw) : raw;
+  return parseLine(raw).unfinished ? raw.slice(startOfLastRow(raw)) : "";
+}
+
+function hasSeveralRows(raw: string): boolean {
+  return hasLineBreak(raw) && !isShownUnquoted(raw);
+}
+
+function withLastRow(raw: string, row: string): string {
+  return raw.slice(0, startOfLastRow(raw)) + row;
+}
+
+function startOfLastRow(raw: string): number {
+  return raw.lastIndexOf("\n") + 1;
 }
 
 function rawWordFromFilter(text: string, shownRaw: string): string {
