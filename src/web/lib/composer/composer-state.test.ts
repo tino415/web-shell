@@ -454,6 +454,14 @@ describe("history walking", () => {
     expect(composer.line).toBe("git status");
   });
 
+  test("a line that comes after a switch to tapping is not put there", async () => {
+    const { composer } = composerWith({ mode: "type", line: "echo " });
+    const walk = composer.historyOlder();
+    composer.setMode("tap");
+    await walk;
+    expect(composer.line).toBe("echo ");
+  });
+
   test("walking keeps the menu shut", async () => {
     const { composer } = composerWith({ mode: "type" });
     await composer.historyOlder();
@@ -541,6 +549,15 @@ describe("chips", () => {
 });
 
 describe("the filter beside a word of several lines", () => {
+  test.each(["'one\ntwo'", "one"])("%j and Add after start a word of its own", (word) => {
+    const { composer } = composerWith({ line: `echo ${word} three` });
+    composer.selectChip("echo ".length);
+    composer.insertAfterSelectedChip();
+    composer.typeInFilter("x");
+    composer.typeInFilter("xy");
+    expect(composer.line).toBe(`echo ${word} xy three`);
+  });
+
   test("starts the next word before the one that follows", () => {
     const { composer } = composerWith({ line: "echo 'one\ntwo' three" });
     composer.moveCursor("echo 'one\ntwo'".length);

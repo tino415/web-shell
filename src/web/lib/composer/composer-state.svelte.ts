@@ -30,6 +30,7 @@ import {
   emptyEdit,
   gapAfterWordAtCursor,
   insertAfterWordAtCursor,
+  insertAtCursorApart,
   insertLiteralWord,
   insertOperator,
   insertWordAtCursor,
@@ -226,7 +227,8 @@ export class ComposerState {
 
   typeInFilter(text: string): void {
     const word = this.wordBeingBuilt;
-    if (!hasSeveralRows(word)) this.typeWord(rawWordFromFilter(text, word));
+    if (word === "" && text.trim() !== "") this.#commit(insertAtCursorApart(this.#edit, text));
+    else if (!hasSeveralRows(word)) this.typeWord(rawWordFromFilter(text, word));
     else if (parseLine(word).unfinished) this.typeWord(withLastRow(word, text));
     else this.#commit(insertAfterWordAtCursor(this.#edit, text));
   }
@@ -346,6 +348,10 @@ export class ComposerState {
   }
 
   editSelectedChip(raw: string): void {
+    if (raw === this.selectedChip?.token.text) {
+      this.deselectChip();
+      return;
+    }
     const words = withoutBreaksBetweenWords(raw).replace(/^[ \t]+/, "");
     this.swapSelectedChip(withoutTrailingGap(words));
   }
@@ -364,6 +370,7 @@ export class ComposerState {
 
   setMode(mode: InputMode): void {
     this.mode = mode;
+    this.#walk = null;
     this.folded = false;
     this.menuDismissed = false;
     this.literalOpen = false;
