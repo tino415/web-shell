@@ -1,4 +1,5 @@
 <script lang="ts">
+  import EntryIcon from "../files/EntryIcon.svelte";
   import { shortPath } from "../paths/short-path";
   import { connectionLabel } from "./connection-label";
   import { machineStatus } from "./machine-status";
@@ -7,10 +8,12 @@
   interface Props {
     shell: ShellState;
     menuOpen: boolean;
+    filesOpen: boolean;
     onMenu(): void;
+    onFiles(): void;
   }
 
-  let { shell, menuOpen, onMenu }: Props = $props();
+  let { shell, menuOpen, filesOpen, onMenu, onFiles }: Props = $props();
 
   const machine = $derived(shell.target?.label ?? "web-shell");
   const cwd = $derived(shell.session?.cwd);
@@ -44,6 +47,17 @@
       </p>
     {/if}
   </div>
+  <button
+    type="button"
+    class="files"
+    aria-label="Files"
+    aria-haspopup="dialog"
+    aria-expanded={filesOpen}
+    disabled={!shell.canRun}
+    onclick={onFiles}
+  >
+    <EntryIcon kind="directory" />
+  </button>
   <div class="connection" data-state={shell.status.kind} role="status">
     <span class="dot" aria-hidden="true"></span>
     <span class="label">{connection}</span>
@@ -63,7 +77,8 @@
     min-inline-size: 0;
   }
 
-  .menu {
+  .menu,
+  .files {
     flex: 0 0 auto;
     inline-size: var(--size-tap);
     block-size: var(--size-tap);
@@ -75,8 +90,26 @@
     cursor: pointer;
   }
 
-  .menu:hover {
+  .files {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--color-muted);
+  }
+
+  .files:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+
+  .menu:hover,
+  .files:enabled:hover,
+  .files[aria-expanded="true"] {
     background: var(--color-raised);
+  }
+
+  .files[aria-expanded="true"] {
+    color: var(--color-text);
   }
 
   .where {

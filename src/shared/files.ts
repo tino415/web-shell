@@ -1,0 +1,15 @@
+export type EntryKind = "directory" | "file" | "other";
+
+export interface BrowsedEntry {
+  name: string;
+  kind: EntryKind;
+  isLink: boolean;
+  size: number | null;
+  modifiedAt: number | null;
+}
+
+export type UnopenedReason = "missing" | "notADirectory" | "denied";
+
+export type DirectoryReading =
+  | { opened: true; entries: BrowsedEntry[]; truncated: boolean }
+  | { opened: false; reason: UnopenedReason };

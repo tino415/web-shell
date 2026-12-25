@@ -16,6 +16,7 @@ const validMessages: ClientMessage[] = [
   { type: "removeBlock", requestId: "r", blockId: "b" },
   { type: "complete", requestId: "r", sessionId: "s", line: "git ch", cursor: 6 },
   { type: "history", requestId: "r", sessionId: "s", query: "", limit: 20 },
+  { type: "browse", requestId: "r", sessionId: "s", path: "/home/me/a b" },
   { type: "connectTarget", requestId: "r", targetId: "local" },
   { type: "saveCommand", requestId: "r", line: "git status" },
   { type: "forgetCommand", requestId: "r", line: "git status" },
@@ -104,6 +105,9 @@ describe("refused requests", () => {
       "an id longer than 128 characters",
       JSON.stringify({ type: "closeSession", requestId: "r", sessionId: "s".repeat(129) }),
     ],
+    ["a relative path to browse", browseOf("src")],
+    ["a path to browse with a NUL", browseOf("/a\0b")],
+    ["a path to browse over 4096 characters", browseOf("/" + "x".repeat(4096))],
   ])("%s answers that the request is malformed", (_name, text) => {
     expect(parseClientMessage(text)).toEqual({
       type: "refused",
@@ -112,3 +116,7 @@ describe("refused requests", () => {
     });
   });
 });
+
+function browseOf(path: string): string {
+  return JSON.stringify({ type: "browse", requestId: "r", sessionId: "s", path });
+}

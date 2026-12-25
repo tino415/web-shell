@@ -44,6 +44,7 @@ export interface AnswerTo {
   removeBlock: MessageOf<"ok">;
   complete: MessageOf<"completion">;
   history: MessageOf<"historyResult">;
+  browse: MessageOf<"browsed">;
   connectTarget: MessageOf<"ok">;
   saveCommand: MessageOf<"ok">;
   forgetCommand: MessageOf<"ok">;

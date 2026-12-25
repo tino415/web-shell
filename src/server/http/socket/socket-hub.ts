@@ -167,6 +167,9 @@ export class SocketHub {
         return this.complete(client, message);
       case "history":
         return this.history(client, message);
+      case "browse":
+        if (!this.options.isLoginCurrent(client.loginId)) return closeAsLoggedOut(client);
+        return this.browse(client, message);
       case "connectTarget":
         await sessions.connectTarget(message.targetId);
         return this.ok(client, message.requestId);
@@ -216,6 +219,12 @@ export class SocketHub {
       message.limit,
     );
     this.send(client, { type: "historyResult", requestId: message.requestId, entries });
+  }
+
+  private async browse(client: Client, message: MessageOfType<"browse">): Promise<void> {
+    const target = this.options.sessions.targetOfSession(message.sessionId);
+    const reading = await target.browseDirectory(message.path);
+    this.send(client, { type: "browsed", requestId: message.requestId, reading });
   }
 
   private ok(client: Client, requestId: RequestId): void {

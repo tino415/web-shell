@@ -1,8 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { BrowsedEntry } from "../../shared/files";
 import type { AgentTarget } from "./agentTarget";
 import { agentScriptPath } from "../agent/agentScript";
 import { createLocalTarget } from "./local";
@@ -124,6 +125,84 @@ describe("listDirectory", () => {
     const crowded = directories.make();
     execFileSync("bash", ["-c", 'cd "$1" && touch file-{1..5100}', "_", crowded]);
     expect(await target.listDirectory(session, crowded)).toHaveLength(5000);
+  });
+});
+
+describe("browseDirectory", () => {
+  async function entriesOf(path: string): Promise<Map<string, BrowsedEntry>> {
+    const reading = await target.browseDirectory(path);
+    if (!reading.opened) throw new Error(`${path} did not open: ${reading.reason}`);
+    return new Map(reading.entries.map((entry) => [entry.name, entry]));
+  }
+
+  it("tells the kinds apart and gives sizes and change times", async () => {
+    const directory = directories.make();
+    mkdirSync(join(directory, "sub"));
+    writeFileSync(join(directory, "five"), "12345");
+    writeFileSync(join(directory, ".hidden"), "");
+    symlinkSync("sub", join(directory, "to-sub"));
+    symlinkSync("five", join(directory, "to-five"));
+    symlinkSync("nowhere", join(directory, "broken"));
+    execFileSync("mkfifo", [join(directory, "pipe")]);
+
+    const entries = await entriesOf(directory);
+
+    const { modifiedAt } = entries.get("five")!;
+    expect(Math.abs(Date.now() - modifiedAt!)).toBeLessThan(60_000);
+    const seen = { size: expect.any(Number), modifiedAt: expect.any(Number) };
+    expect([...entries.values()].sort((a, b) => a.name.localeCompare(b.name))).toEqual([
+      { name: ".hidden", kind: "file", isLink: false, ...seen, size: 0 },
+      { name: "broken", kind: "other", isLink: true, size: null, modifiedAt: null },
+      { name: "five", kind: "file", isLink: false, ...seen, size: 5 },
+      { name: "pipe", kind: "other", isLink: false, ...seen },
+      { name: "sub", kind: "directory", isLink: false, ...seen },
+      { name: "to-five", kind: "file", isLink: true, ...seen, size: 5 },
+      { name: "to-sub", kind: "directory", isLink: true, ...seen },
+    ]);
+  });
+
+  it("brings awkward names back whole", async () => {
+    const directory = directories.make();
+    const names = ["-", "-dash", "*", "@", "a b", "new\nline"];
+    for (const name of names) writeFileSync(join(directory, name), "");
+    writeFileSync(join(directory, "-"), "8 bytes.");
+
+    const entries = await entriesOf(directory);
+
+    expect([...entries.keys()].sort()).toEqual(names.sort());
+    expect(entries.get("-")?.size).toBe(8);
+    expect(entries.get("new\nline")?.size).toBe(0);
+  });
+
+  it("reads an empty folder", async () => {
+    expect(await target.browseDirectory(directories.make())).toEqual({
+      opened: true,
+      entries: [],
+      truncated: false,
+    });
+  });
+
+  it("says why a path did not open", async () => {
+    const directory = directories.make();
+    writeFileSync(join(directory, "file"), "");
+    const refused = (reason: string) => ({ opened: false, reason });
+    expect(await target.browseDirectory(join(directory, "gone"))).toEqual(refused("missing"));
+    expect(await target.browseDirectory(join(directory, "file"))).toEqual(refused("notADirectory"));
+  });
+
+  it.skipIf(process.getuid?.() === 0)("is denied a locked folder", async () => {
+    const locked = directories.make();
+    chmodSync(locked, 0o000);
+    expect(await target.browseDirectory(locked)).toEqual({ opened: false, reason: "denied" });
+  });
+
+  it("stops at five thousand entries and says so", async () => {
+    const crowded = directories.make();
+    execFileSync("bash", ["-c", 'cd "$1" && touch file-{1..5001}', "_", crowded]);
+    const reading = await target.browseDirectory(crowded);
+    expect(reading).toMatchObject({ opened: true, truncated: true });
+    expect(reading.opened && reading.entries).toHaveLength(5000);
+    expect(reading.opened && reading.entries.every((entry) => entry.size === 0)).toBe(true);
   });
 });
 

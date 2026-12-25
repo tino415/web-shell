@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import type { DirectoryReading } from "../../shared/files";
 import type { MachineFacts, TargetKind, TargetStatus, TargetSummary } from "../../shared/machine";
 import type { BlockSignal, SessionId, TerminalSize } from "../../shared/protocol";
 import {
@@ -17,6 +18,7 @@ import {
   type SignalOutcome,
 } from "./blockSignals";
 import { completionWords } from "./completionWords";
+import { parseDirectoryReading } from "./directory-reading";
 import { PendingBlock } from "./pendingBlock";
 import type {
   BashCompletionAnswer,
@@ -44,6 +46,8 @@ const openSessionTimeoutMs = 20_000;
 const completionTimeoutMs = 8_000;
 const captureMarginMs = 5_000;
 const signalCommandDeadlineMs = 5_000;
+const browseLimit = 5000;
+const browseTimeoutMs = 5_000;
 
 const answerWithoutSpec: BashCompletionAnswer = {
   words: [],
@@ -199,6 +203,12 @@ export class AgentTarget implements Target {
       entries.push({ name: fields[index + 1] as string, isDirectory: fields[index] === "d" });
     }
     return entries;
+  }
+
+  async browseDirectory(path: string): Promise<DirectoryReading> {
+    return parseDirectoryReading(
+      await this.#client.request("browse-directory", [path, String(browseLimit)], browseTimeoutMs),
+    );
   }
 
   async capture(options: CaptureOptions): Promise<CapturedRun> {

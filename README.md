@@ -32,6 +32,12 @@ Bash on the target launches the programs: it expands the words, wires the pipes
 and gives the program a terminal. The loop, the parser, the session and the
 completion table are the shell's own.
 
+The folder button in the header opens Files, a sheet that walks the machine's
+folders from the session's own. A tap on a folder enters it, a tap on a file
+adds its path to the command line, and "cd here" runs a `cd` to the folder
+shown. The agent on the machine lists each folder, so it works the same on a
+remote one.
+
 ## Layout
 
 | Path                     | What                                                                                      |

@@ -94,6 +94,12 @@ const parsers: { [K in ClientMessage["type"]]: ParserOf<K> } = {
     query: text(m, "query", maxLineLength),
     limit: integer(m.limit, 1, maxHistoryLimit),
   }),
+  browse: (m) => ({
+    type: "browse",
+    requestId: identifier(m, "requestId"),
+    sessionId: identifier(m, "sessionId"),
+    path: absolutePath(m, "path"),
+  }),
   connectTarget: (m) => ({
     type: "connectTarget",
     requestId: identifier(m, "requestId"),
@@ -112,6 +118,7 @@ const parsers: { [K in ClientMessage["type"]]: ParserOf<K> } = {
 };
 
 const maxIdentifierLength = 128;
+const maxPathLength = 4096;
 const maxInputLength = 256 * 1024;
 const maxHistoryLimit = 1000;
 const maxTerminalDimension = 1000;
@@ -137,6 +144,12 @@ function line(fields: Fields): string {
 function identifier(fields: Fields, name: string): string {
   const value = text(fields, name, maxIdentifierLength);
   if (value.length === 0) throw new InvalidField();
+  return value;
+}
+
+function absolutePath(fields: Fields, name: string): string {
+  const value = text(fields, name, maxPathLength);
+  if (!value.startsWith("/") || value.includes("\0")) throw new InvalidField();
   return value;
 }
 

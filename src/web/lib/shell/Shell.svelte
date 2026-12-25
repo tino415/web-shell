@@ -2,12 +2,14 @@
   import type { Terminal } from "@xterm/xterm";
   import { onMount } from "svelte";
   import type { BlockId } from "../../../shared/protocol";
+  import { appendWord } from "../../../shared/shell";
   import type { AppUpdate } from "../app/app-update.svelte";
   import { fetchAuthState, logOut } from "../auth/auth-api";
   import BlockList from "../blocks/BlockList.svelte";
   import Composer from "../composer/Composer.svelte";
   import { openBrowserSocket, websocketUrl } from "../connection/browser-socket";
   import { Connection } from "../connection/connection";
+  import FileExplorer from "../files/FileExplorer.svelte";
   import { BlockFocus } from "../keys/block-focus.svelte";
   import KeyBar from "../keys/KeyBar.svelte";
   import { offscreenRenderer } from "../output/output-renderer";
@@ -45,6 +47,7 @@
   let root: HTMLDivElement;
   let look = $state.raw<TerminalLook | undefined>(undefined);
   let menuOpen = $state(false);
+  let filesOpen = $state(false);
   let composerFolded = $state(false);
   let dockHeight = $state(0);
   let now = $state(Date.now());
@@ -135,7 +138,13 @@
 </script>
 
 <div class="shell" bind:this={root} style:--dock-height="{dockHeight}px">
-  <Header {shell} {menuOpen} onMenu={() => (menuOpen = true)} />
+  <Header
+    {shell}
+    {menuOpen}
+    {filesOpen}
+    onMenu={() => (menuOpen = true)}
+    onFiles={() => (filesOpen = true)}
+  />
   <main class="main">
     {#if look}
       <BlockList
@@ -201,6 +210,12 @@
     {buildId}
     onClose={() => (menuOpen = false)}
     onLogOut={logOutHere}
+  />
+  <FileExplorer
+    {shell}
+    open={filesOpen}
+    onClose={() => (filesOpen = false)}
+    onAddWord={(word) => putBack(appendWord(shell.composerLine, word).line)}
   />
 </div>
 
