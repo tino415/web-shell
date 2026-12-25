@@ -36,3 +36,7 @@ a:focus-visible,
 ::highlight(picked-word) {
   background-color: var(--terminal-selection);
 }
+
+::highlight(found-text) {
+  background-color: color-mix(in srgb, var(--color-warn) 40%, transparent);
+}

@@ -709,3 +709,173 @@ async function swipeLeft(page: Page, from: { x: number; y: number }, by: number)
   await touch("touchEnd", []);
   await devtools.detach();
 }
+
+function litText(shown: Locator) {
+  return shown.evaluate(() => {
+    const [lit] = CSS.highlights.get("found-text") ?? [];
+    return lit instanceof Range ? lit.toString() : undefined;
+  });
+}
+
+function litLine(shown: Locator) {
+  return shown.evaluate((element) => {
+    const [lit] = CSS.highlights.get("found-text") ?? [];
+    if (!(lit instanceof Range) || !element.contains(lit.startContainer)) return undefined;
+    return lit.startContainer.parentElement?.closest(".line")?.textContent;
+  });
+}
+
+function isInTheList(shown: Locator, text: string) {
+  return shown.evaluate((element, wanted) => {
+    const texts = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    for (let node = texts.nextNode(); node !== null; node = texts.nextNode()) {
+      const at = node.textContent?.indexOf(wanted) ?? -1;
+      if (at < 0) continue;
+      const range = document.createRange();
+      range.setStart(node, at);
+      range.setEnd(node, at + wanted.length);
+      const box = range.getBoundingClientRect();
+      const list = document.querySelector(".list")!.getBoundingClientRect();
+      return (
+        box.top >= list.top &&
+        box.bottom <= list.bottom &&
+        box.left >= list.left &&
+        box.right <= list.right
+      );
+    }
+    return false;
+  }, text);
+}
+
+test("text found in a block's output is shown where it is", async ({ shell, isMobile }) => {
+  const counted = await runLine(shell, "seq -f line-%g 1 300");
+  await expect(status(counted).getByLabel("exit 0")).toBeVisible();
+  if (isMobile) {
+    await composer(shell).getByRole("button", { name: "Keyboard", pressed: true }).click();
+  }
+  const tapSuggestions = composer(shell).getByRole("region", { name: "Suggestions" });
+  const typedSuggestions = composer(shell).getByRole("listbox", { name: "Suggestions" });
+  const actions = counted.getByRole("button", { name: "Block actions" });
+  const findItem = counted.getByRole("menuitem", { name: "Find in the output" });
+  const find = shell.getByRole("dialog", { name: "Find in the output" });
+  const textToFind = find.getByRole("searchbox", { name: "Text to find" });
+  const jump = shell.getByRole("button", { name: "Jump to the latest" });
+  const showAll = counted.getByRole("button", { name: "Show all 300 lines (280 hidden)" });
+  const line150 = output(counted).getByText("line-150", { exact: true });
+  const focusedText = () => shell.evaluate(() => document.activeElement?.textContent);
+
+  if (isMobile) {
+    await expect(tapSuggestions).toBeVisible();
+  } else {
+    await composer(shell).getByRole("combobox", { name: "Command line" }).fill("ec");
+    await expect(typedSuggestions).toBeVisible();
+  }
+  await expect(showAll).toBeVisible();
+  await expect(line150).toHaveCount(0);
+  await expect(jump).toBeHidden();
+
+  await actions.click();
+  await findItem.click();
+  await expect(textToFind).toBeFocused();
+  await expect(find.getByRole("status")).toHaveText("300 lines");
+  await textToFind.fill("LINE-15");
+  await expect(find.getByRole("status")).toHaveText("11 of 300 lines");
+  await expect(find.getByRole("listitem")).toHaveCount(11);
+  await screenshot(shell, "find");
+
+  await find.getByRole("button", { name: "line-150", exact: true }).click();
+  await expect(find).toBeHidden();
+  await expect(line150).toBeInViewport({ ratio: 1 });
+  await expect.poll(() => litText(output(counted))).toBe("line-15");
+  await expect.poll(() => litLine(output(counted))).toBe("line-150");
+  await expect.poll(focusedText).toBe("line-150");
+  await expect(jump).toBeVisible();
+  await expect(isMobile ? tapSuggestions : typedSuggestions).toBeHidden();
+  await screenshot(shell, "found-text");
+
+  await actions.click();
+  await findItem.click();
+  await expect(textToFind).toHaveValue("LINE-15");
+  await textToFind.press("Escape");
+  await expect(find).toBeHidden();
+  await expect(actions).toBeFocused();
+
+  await actions.click();
+  await findItem.click();
+  await expect(textToFind).toHaveValue("LINE-15");
+  await find.getByRole("button", { name: "Close find" }).click();
+  await expect(find).toBeHidden();
+  await expect(actions).toBeFocused();
+  await expect.poll(() => litText(output(counted))).toBe("line-15");
+
+  await counted.getByRole("button", { name: "Show only the last lines" }).click();
+  await expect(showAll).toBeVisible();
+  await expect.poll(() => litText(output(counted))).toBeUndefined();
+});
+
+test("text found far along a long line is brought into view, wrapped or not", async ({ shell }) => {
+  const tall = await runLine(shell, "echo first $(seq -f word-%g 1 3000) last");
+  await expect(status(tall).getByLabel("exit 0")).toBeVisible();
+  const find = shell.getByRole("dialog", { name: "Find in the output" });
+  const textToFind = find.getByRole("searchbox", { name: "Text to find" });
+  const goToTheOnlyPlaceOf = async (text: string) => {
+    await tall.getByRole("button", { name: "Block actions" }).click();
+    await tall.getByRole("menuitem", { name: "Find in the output" }).click();
+    await textToFind.fill(text);
+    await expect(find.getByRole("status")).toHaveText("1 of 1 line");
+    expect(await isInTheList(output(tall), text)).toBe(false);
+    await textToFind.press("Enter");
+    await expect(find).toBeHidden();
+    await expect.poll(() => litText(output(tall))).toBe(text);
+    await expect.poll(() => isInTheList(output(tall), text)).toBe(true);
+  };
+
+  await goToTheOnlyPlaceOf("word-1555");
+
+  await tall.getByRole("button", { name: "Unwrap long lines", exact: true }).click();
+  await goToTheOnlyPlaceOf("word-2900");
+});
+
+test("a key in the Find sheet is no scroll of the list behind it", async ({ shell }) => {
+  await runLine(shell, "seq 1 40");
+  const counted = await runLine(shell, "seq 2 40");
+  await expect(status(counted).getByLabel("exit 0")).toBeVisible();
+  await counted.getByRole("button", { name: "Block actions" }).click();
+  await counted.getByRole("menuitem", { name: "Find in the output" }).click();
+  const find = shell.getByRole("dialog", { name: "Find in the output" });
+
+  await find.getByRole("searchbox", { name: "Text to find" }).press("Space");
+  await shell.evaluate(async () => {
+    document.querySelector(".list")!.scrollTop = 0;
+    await new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn)));
+  });
+
+  await expect(shell.getByText("Jump to the latest")).toHaveCount(0);
+  await find.getByRole("button", { name: "Close find" }).click();
+});
+
+test("on a short screen Find lists a line and shows it clear of the button to the latest", async ({
+  shell,
+}) => {
+  const counted = await runLine(shell, "seq -f %049g_hit 1 100");
+  await expect(status(counted).getByLabel("exit 0")).toBeVisible();
+  await counted.getByRole("button", { name: "Block actions" }).click();
+  await counted.getByRole("menuitem", { name: "Find in the output" }).click();
+  const find = shell.getByRole("dialog", { name: "Find in the output" });
+  const textToFind = find.getByRole("searchbox", { name: "Text to find" });
+  await textToFind.fill("50_hit");
+
+  await shell.setViewportSize({ width: 800, height: 190 });
+  await expect.poll(() => shell.evaluate(() => innerHeight)).toBe(190);
+  await expect(find.getByRole("listitem")).toBeInViewport({ ratio: 1 });
+  await expect(find.getByRole("status")).toHaveText("1 of 100 lines");
+  await screenshot(shell, "find-short");
+
+  await textToFind.press("Enter");
+  const jump = shell.getByRole("button", { name: "Jump to the latest" });
+  const line = output(counted).getByText(/50_hit$/);
+  await expect(jump).toBeVisible();
+  await expect(line).toBeInViewport({ ratio: 1 });
+  const lineBox = (await line.boundingBox())!;
+  expect(lineBox.y + lineBox.height).toBeLessThanOrEqual((await jump.boundingBox())!.y);
+});

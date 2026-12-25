@@ -19,12 +19,14 @@
     pagerKey(key: PagerKey): void;
     toggleSaved(): void;
     pickWord(tapped: TappedWord): void;
+    bringIntoView(boxOf: () => DOMRect | undefined): void;
   }
 </script>
 
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
   import PagerKeys from "../keys/PagerKeys.svelte";
+  import type { FoundText } from "../output/find-in-output";
   import { longestLineOf } from "../output/longest-line";
   import LiveTerminal from "../terminal/LiveTerminal.svelte";
   import type { TerminalLook } from "../terminal/terminal-look";
@@ -32,6 +34,7 @@
   import { shortPath } from "../paths/short-path";
   import { exitMark, formatDuration } from "./block-format";
   import type { ClientBlock } from "./block-store.svelte";
+  import FindInOutput from "./FindInOutput.svelte";
   import StaticOutput from "./StaticOutput.svelte";
   import { fitsSavedCommands } from "../composer/line-limit";
 
@@ -76,6 +79,13 @@
     if (focusWouldBeLost) blockActions.focusToggle();
   });
 
+  let finding = $state(false);
+  let textToFind = $state("");
+  let staticOutput = $state.raw<StaticOutput>();
+  const findableOutput = $derived(
+    block.rendered && block.rendered.lines.length > 0 ? block.rendered : undefined,
+  );
+
   const quietBeforePagerKeysMs = 1000;
   const running = $derived(block.isRunning);
   let quiet = $state(false);
@@ -101,6 +111,7 @@
       label: "Copy the output",
       run: () => handlers.copy(block.rendered?.text ?? liveText(), "the output"),
     },
+    ...(findableOutput ? [{ label: "Find in the output", run: openFind }] : []),
     ...(block.isRunning
       ? [
           {
@@ -110,6 +121,23 @@
         ]
       : [...savingActions, { label: "Remove", run: handlers.remove }]),
   ]);
+
+  function openFind() {
+    finding = true;
+  }
+
+  async function showFoundText(text: FoundText) {
+    finding = false;
+    const isShown = await staticOutput?.reveal(text);
+    if (isShown) handlers.bringIntoView(() => staticOutput?.boxOfFoundText());
+  }
+
+  async function closeFind() {
+    if (!finding) return;
+    finding = false;
+    await tick();
+    if (!finding) blockActions?.focusToggle();
+  }
 
   function terminalReady(terminal: Terminal | undefined) {
     liveText = terminal ? () => textOf(terminal) : () => "";
@@ -220,11 +248,24 @@
         onReady={terminalReady}
       />
     {:else if block.rendered && block.rendered.lines.length > 0}
-      <StaticOutput output={block.rendered} {unwrapped} onPickWord={handlers.pickWord} />
+      <StaticOutput
+        bind:this={staticOutput}
+        output={block.rendered}
+        {unwrapped}
+        onPickWord={handlers.pickWord}
+      />
     {/if}
   </section>
   {#if offersPagerKeys}
     <PagerKeys onKey={handlers.pagerKey} />
+  {/if}
+  {#if finding && findableOutput}
+    <FindInOutput
+      output={findableOutput}
+      bind:query={textToFind}
+      onPick={showFoundText}
+      onClose={closeFind}
+    />
   {/if}
 </article>
 
