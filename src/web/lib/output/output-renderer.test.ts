@@ -48,6 +48,30 @@ describe("offscreenRenderer", () => {
     expect(output.lines).toHaveLength(2);
   });
 
+  it("leaves out the cell a wide character did not fit in at the end of a row", async () => {
+    const output = await renderer.render("a漢字漢字漢字漢字漢字", size);
+    expect(output.text).toBe("a漢字漢字漢字漢字漢字");
+  });
+
+  it("keeps a painted cell that was erased before a wide character on the next row", async () => {
+    const output = await renderer.render("123456789X漢\x1b[1;10H\x1b[41m\x1b[X", size);
+    expect(output.lines[0]).toEqual([
+      { text: "123456789", style: "" },
+      { text: " ", style: "background:var(--ansi-1)" },
+      { text: "漢", style: "" },
+    ]);
+  });
+
+  it("leaves out the empty cell of a painted line", async () => {
+    const output = await renderer.render("\x1b[41m123456789漢", size);
+    expect(output.text).toBe("123456789漢");
+  });
+
+  it("keeps a space before a wide character at the start of the next row", async () => {
+    const output = await renderer.render("123456789 漢字", size);
+    expect(output.text).toBe("123456789 漢字");
+  });
+
   it("shows what carriage returns and line erases leave on screen", async () => {
     const output = await renderer.render("50%\r100%\r\nab\x1b[2K\rdone", size);
     expect(output.text).toBe("100%\ndone");

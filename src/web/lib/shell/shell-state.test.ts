@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TargetSummary } from "../../../shared/machine";
-import type { ClientMessage, SessionSummary } from "../../../shared/protocol";
+import type {
+  BlockSummary,
+  ClientMessage,
+  SessionSummary,
+  TerminalSize,
+} from "../../../shared/protocol";
 import { Connection } from "../connection/connection";
 import { FakeSockets, type FakeSocket } from "../connection/fake-socket";
 import { plainOutput } from "../output/rendered-output";
@@ -19,6 +24,18 @@ class MemoryInTest implements SessionMemory {
   remember(sessionId: string | undefined) {
     this.sessionId = sessionId;
   }
+}
+
+function runningBlock(id: string, sessionId: string, size: TerminalSize): BlockSummary {
+  return {
+    id,
+    sessionId,
+    line: "top",
+    cwd: "/",
+    startedAt: 1,
+    size,
+    state: { status: "running" },
+  };
 }
 
 function requestIdOf(message: ClientMessage): string {
@@ -64,13 +81,13 @@ describe("ShellState", () => {
     return socket;
   }
 
-  function attachAnswer(socket: FakeSocket, session: SessionSummary) {
+  function attachAnswer(socket: FakeSocket, session: SessionSummary, blocks: BlockSummary[] = []) {
     const attach = socket.lastSent();
     socket.receive({
       type: "sessionAttached",
       requestId: requestIdOf(attach),
       session,
-      blocks: [],
+      blocks,
     });
     socket.receive({ type: "sessionReplayed", sessionId: session.id });
   }
@@ -269,6 +286,25 @@ describe("ShellState", () => {
     const size = { cols: 40, rows: 10 };
     shell.resizeBlock("b-of-the-left-session", size);
     expect(socket.lastSent()).toEqual({ type: "resize", blockId: "b-of-the-left-session", size });
+  });
+
+  it("gives a size changed in another session to the programs that still have the old one", async () => {
+    const socket = await connect([older, newer]);
+    attachAnswer(socket, newer);
+    void shell.openSession("s-old");
+    attachAnswer(socket, older);
+    shell.setTerminalSize({ cols: 50, rows: 20 }, new Set());
+
+    void shell.openSession("s-new");
+    attachAnswer(socket, newer, [
+      runningBlock("sized-here", "s-new", { cols: 80, rows: 24 }),
+      runningBlock("sized-elsewhere", "s-new", { cols: 190, rows: 50 }),
+    ]);
+
+    expect(socket.sent.filter((message) => message.type === "resize")).toEqual([
+      { type: "resize", blockId: "sized-here", size: { cols: 50, rows: 20 } },
+    ]);
+    expect(shell.blocks.find("sized-here")?.summary.size).toEqual({ cols: 50, rows: 20 });
   });
 
   it("keeps its blocks across a reconnect and attaches the same session again", async () => {

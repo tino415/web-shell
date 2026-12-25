@@ -1,4 +1,4 @@
-import type { Locator } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import {
   block,
   closeCurrentSession,
@@ -527,12 +527,185 @@ test("the list stays at the latest output through scrolls the layout makes", asy
   await expect(suggestions.getByRole("heading", { name: /^Commands/ })).toBeVisible();
   await followsTheLatest();
 
-  await shell.getByRole("region", { name: "Blocks" }).evaluate(async (blocks) => {
-    blocks.closest(".list")!.scrollTop -= 40;
-    await new Promise((frame) => requestAnimationFrame(() => requestAnimationFrame(frame)));
-  });
+  await scrollTheListAsTheLayoutDoes(shell);
   await expect(shell.getByRole("button", { name: "Jump to the latest" })).toBeHidden();
   const after = await runLine(shell, "echo after");
   await expect(output(after).getByText("after", { exact: true })).toBeInViewport();
   await expect(shell.getByRole("button", { name: "Jump to the latest" })).toBeHidden();
 });
+
+test("a line longer than the screen unwraps and scrolls sideways", async ({ shell }) => {
+  const short = await runLine(shell, "echo short");
+  await expect(output(short)).toHaveText("short");
+  await expect(short.getByRole("button", { name: "Unwrap long lines" })).toHaveCount(0);
+
+  const long = await runLine(shell, "seq -s, 1 200");
+  await expect(status(long).getByLabel("exit 0")).toBeVisible();
+  const line = output(long).getByText(/^1,2,3,.*,199,200$/);
+  await expect(line).toBeVisible();
+  const unwrap = long.getByRole("button", { name: "Unwrap long lines", exact: true });
+  const wrap = long.getByRole("button", { name: "Wrap long lines", exact: true });
+  const screenWidth = shell.viewportSize()!.width;
+  const widthOfTheLine = async () => (await line.boundingBox())!.width;
+  const startOfTheLine = async () => (await line.boundingBox())!.x;
+  expect(await widthOfTheLine()).toBeLessThanOrEqual(screenWidth);
+
+  await unwrap.click();
+  await expect(wrap).toHaveAttribute("aria-pressed", "true");
+  await expect(unwrap).toHaveCount(0);
+  await expect.poll(widthOfTheLine).toBeGreaterThan(screenWidth);
+  expect(await shell.evaluate(() => document.documentElement.scrollWidth)).toBe(screenWidth);
+  expect((await long.boundingBox())!.width).toBeLessThanOrEqual(screenWidth);
+  expect(await startOfTheLine()).toBeGreaterThanOrEqual(0);
+  await screenshot(shell, "unwrapped");
+
+  await output(long).hover({ position: { x: 20, y: 8 } });
+  await shell.mouse.wheel(600, 0);
+  await expect.poll(startOfTheLine).toBeLessThan(0);
+  expect(await shell.evaluate(() => document.documentElement.scrollWidth)).toBe(screenWidth);
+
+  await wrap.click();
+  await expect.poll(widthOfTheLine).toBeLessThanOrEqual(screenWidth);
+  await expect(unwrap).toBeVisible();
+  await expect(wrap).toHaveCount(0);
+});
+
+test("a sideways scroll in an unwrapped output leaves the list at the latest", async ({
+  shell,
+  isMobile,
+}) => {
+  await runLine(shell, "seq 1 60");
+  await runLine(shell, "seq 101 160");
+  const long = await runLine(shell, "seq -s, 1 200");
+  await long.getByRole("button", { name: "Unwrap long lines", exact: true }).click();
+  const line = output(long).getByText(/^1,2,3,.*,199,200$/);
+  const { x, y } = (await line.boundingBox())!;
+
+  if (isMobile) await swipeLeft(shell, { x: x + 300, y: y + 8 }, 200);
+  else {
+    await shell.mouse.move(x + 300, y + 8);
+    await shell.mouse.wheel(200, 0);
+  }
+  await expect.poll(async () => (await line.boundingBox())!.x).toBeLessThan(0);
+
+  await scrollTheListAsTheLayoutDoes(shell);
+  await expect(shell.getByRole("button", { name: "Jump to the latest" })).toBeHidden();
+});
+
+test("Shift and Space in an unwrapped output stop the list following", async ({ shell }) => {
+  await runLine(shell, "seq 1 60");
+  await runLine(shell, "seq 101 160");
+  const long = await runLine(shell, "seq -s, 1 200");
+  await long.getByRole("button", { name: "Unwrap long lines", exact: true }).click();
+  await shell.keyboard.press("Tab");
+  await shell.keyboard.press("Tab");
+  await shell.keyboard.press("Shift+Space");
+  await expect(shell.getByRole("button", { name: "Jump to the latest" })).toBeVisible();
+});
+
+test("the text size is a setting the browser keeps, and old output follows it", async ({
+  shell,
+}) => {
+  const fontSizeOf = (words: Locator) =>
+    words.evaluate((element) => getComputedStyle(element).fontSize);
+  const rowsOf = (words: Locator) => words.evaluate((element) => element.getClientRects().length);
+  const menu = shell.getByRole("dialog", { name: "Menu" });
+  const textSize = menu.getByRole("group", { name: "Text size" });
+  const smaller = textSize.getByRole("button", { name: "Smaller text" });
+  const columns = async () =>
+    Number(/^Size \d+, (\d+) columns$/.exec(await textSize.getByRole("status").innerText())![1]);
+
+  await shell.getByRole("button", { name: "Menu" }).click();
+  await expect(textSize.getByRole("status")).toHaveText(/^Size 13, \d+ columns$/);
+  const columnsAt13 = await columns();
+  await menu.getByRole("button", { name: "Close the menu" }).click();
+
+  const threeTooLong = `seq -f %0${columnsAt13 + 3}g 7 7`;
+  const wide = await runLine(shell, threeTooLong);
+  await expect(status(wide).getByLabel("exit 0")).toBeVisible();
+  const digits = output(wide).getByText(/^0+7$/);
+  expect(await fontSizeOf(digits)).toBe("13px");
+  expect(await rowsOf(digits)).toBe(2);
+
+  await shell.getByRole("button", { name: "Menu" }).click();
+  await smaller.click();
+  await smaller.click();
+  await smaller.click();
+  await expect(textSize.getByRole("status")).toHaveText(/^Size 10, \d+ columns$/);
+  await expect(smaller).toHaveAttribute("aria-disabled", "true");
+  await expect(smaller).toBeFocused();
+  await expect.poll(columns).toBeGreaterThan(columnsAt13 + 3);
+  const columnsAt10 = await columns();
+  await screenshot(shell, "text-size");
+  await menu.getByRole("button", { name: "Close the menu" }).click();
+
+  expect(await fontSizeOf(digits)).toBe("10px");
+  await expect.poll(() => rowsOf(digits)).toBe(1);
+  const size = await runLine(shell, "stty size");
+  await expect(output(size).getByText(new RegExp(`^\\d+ ${columnsAt10}$`))).toBeVisible();
+
+  await shell.reload();
+  await expect(connectionStatus(shell)).toHaveText("Connected");
+  const replayed = output(block(shell, threeTooLong)).getByText(/^0+7$/);
+  expect(await fontSizeOf(replayed)).toBe("10px");
+  expect(await rowsOf(replayed)).toBe(1);
+});
+
+test("a running program gets the columns of a new text size, from another session too", async ({
+  shell,
+}) => {
+  const menu = shell.getByRole("dialog", { name: "Menu" });
+  const textSize = menu.getByRole("group", { name: "Text size" });
+  const openMenu = () => shell.getByRole("button", { name: "Menu", exact: true }).click();
+  const chooseAndReadColumns = async (button: string, size: number) => {
+    await textSize.getByRole("button", { name: button }).click();
+    const now = textSize.getByRole("status");
+    await expect(now).toHaveText(new RegExp(`^Size ${size}, \\d+ columns$`));
+    return Number(/(\d+) columns/.exec(await now.innerText())![1]);
+  };
+  const reading = "read x; stty size; read x; stty size";
+  const sizeLine = (columns: number) =>
+    output(block(shell, reading)).getByText(new RegExp(`^\\d+ ${columns}$`));
+  const pressEnterInTheProgram = async () => {
+    await output(block(shell, reading)).click();
+    await shell.keyboard.press("Enter");
+  };
+  await runLine(shell, reading);
+
+  await openMenu();
+  const columnsAt14 = await chooseAndReadColumns("Larger text", 14);
+  await menu.getByRole("button", { name: "Close the menu" }).click();
+  await pressEnterInTheProgram();
+  await expect(sizeLine(columnsAt14)).toBeVisible();
+
+  await startFreshSession(shell);
+  await openMenu();
+  const columnsAt16 = await chooseAndReadColumns("Larger text", 16);
+  expect(columnsAt16).toBeLessThan(columnsAt14);
+  await menu.getByRole("button", { name: "Close the menu" }).click();
+  await closeCurrentSession(shell);
+  await menu.getByRole("button", { name: "Close the menu" }).click();
+  await pressEnterInTheProgram();
+  await expect(sizeLine(columnsAt16)).toBeVisible();
+});
+
+async function scrollTheListAsTheLayoutDoes(page: Page): Promise<void> {
+  await page.getByRole("region", { name: "Blocks" }).evaluate(async (blocks) => {
+    blocks.closest(".list")!.scrollTop -= 40;
+    await new Promise((frame) => requestAnimationFrame(() => requestAnimationFrame(frame)));
+  });
+}
+
+async function swipeLeft(page: Page, from: { x: number; y: number }, by: number): Promise<void> {
+  const devtools = await page.context().newCDPSession(page);
+  const touch = (
+    type: "touchStart" | "touchMove" | "touchEnd",
+    touchPoints: { x: number; y: number }[],
+  ) => devtools.send("Input.dispatchTouchEvent", { type, touchPoints });
+  await touch("touchStart", [from]);
+  for (let moved = 20; moved <= by; moved += 20) {
+    await touch("touchMove", [{ x: from.x - moved, y: from.y }]);
+  }
+  await touch("touchEnd", []);
+  await devtools.detach();
+}

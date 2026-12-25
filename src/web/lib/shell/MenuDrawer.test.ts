@@ -5,6 +5,7 @@ import type { ClientMessage, SessionSummary } from "../../../shared/protocol";
 import { Connection } from "../connection/connection";
 import { FakeSockets, type FakeSocket } from "../connection/fake-socket";
 import { plainOutput } from "../output/rendered-output";
+import type { TextSize } from "../terminal/text-size";
 import MenuDrawer from "./MenuDrawer.svelte";
 import { ShellState } from "./shell-state.svelte";
 
@@ -24,6 +25,7 @@ let connection: Connection;
 let socket: FakeSocket;
 let shell: ShellState;
 let onClose: () => void;
+let onTextSize: (size: TextSize) => void;
 
 beforeEach(async () => {
   vi.useFakeTimers();
@@ -47,7 +49,16 @@ beforeEach(async () => {
   HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
     this.open = true;
   };
-  render(MenuDrawer, { shell, open: true, buildId: "test", onClose, onLogOut: () => undefined });
+  onTextSize = vi.fn();
+  render(MenuDrawer, {
+    shell,
+    open: true,
+    buildId: "test",
+    textSize: 13,
+    onTextSize,
+    onClose,
+    onLogOut: () => undefined,
+  });
 });
 
 afterEach(() => {
@@ -118,5 +129,14 @@ describe("the machines in the menu", () => {
     expect(
       screen.getByRole("button", { name: "Open session on box in /home/me" }).textContent,
     ).toContain("box");
+  });
+});
+
+describe("the text size in the menu", () => {
+  it("shows the size with the columns of the shell and passes a new size on", async () => {
+    const textSize = within(screen.getByRole("group", { name: "Text size" }));
+    expect(textSize.getByRole("status").textContent).toBe("Size 13, 80 columns");
+    await fireEvent.click(textSize.getByRole("button", { name: "Larger text" }));
+    expect(onTextSize).toHaveBeenCalledWith(14);
   });
 });

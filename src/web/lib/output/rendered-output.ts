@@ -20,8 +20,8 @@ export function renderBuffer(buffer: IBuffer, cols: number, linesDropped: boolea
   for (let y = 0; y < buffer.length; y++) {
     const row = buffer.getLine(y);
     if (!row) continue;
-    const continuesBelow = buffer.getLine(y + 1)?.isWrapped ?? false;
-    const end = continuesBelow ? cols : contentEnd(row, cols, cell);
+    const below = buffer.getLine(y + 1);
+    const end = below?.isWrapped ? wrapEnd(row, below, cols, cell) : contentEnd(row, cols, cell);
     const runs = runsOf(row, end, cell);
     const previous = lines.at(-1);
     if (row.isWrapped && previous) appendRuns(previous, runs);
@@ -39,6 +39,13 @@ export function renderBuffer(buffer: IBuffer, cols: number, linesDropped: boolea
 export function plainOutput(text: string, cols: number): RenderedOutput {
   const lines = text.split("\n").map((line) => [{ text: line, style: "" }]);
   return { lines, text, cols, linesDropped: false };
+}
+
+function wrapEnd(row: IBufferLine, below: IBufferLine, cols: number, cell: IBufferCell): number {
+  if (below.getCell(0, cell)?.getWidth() !== 2) return cols;
+  const styleBelow = styleOf(cell);
+  const lastIsEmpty = row.getCell(cols - 1, cell)?.getChars() === "" && cell.getWidth() === 1;
+  return lastIsEmpty && styleOf(cell) === styleBelow ? cols - 1 : cols;
 }
 
 function contentEnd(row: IBufferLine, cols: number, cell: IBufferCell): number {
