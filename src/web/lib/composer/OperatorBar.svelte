@@ -32,7 +32,7 @@
     class="key"
     aria-label="Clear line"
     title="Clear line"
-    disabled={composer.line === ""}
+    disabled={composer.line === "" && !composer.literalOpen}
     onclick={() => composer.clear()}
   >
     ✕

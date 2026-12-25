@@ -10,7 +10,7 @@
   $effect(() => composer.whileEditing(settle));
 
   function settle() {
-    if (text === "" || text === startedAs) composer.closeLiteral();
+    if (text === startedAs) composer.closeLiteral();
     else composer.addLiteralWord(text);
   }
 

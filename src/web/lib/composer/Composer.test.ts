@@ -273,6 +273,12 @@ describe("a line of several lines while typing", () => {
 
   const press = (key: string) => fireEvent.keyDown(commandLine(), { key });
 
+  function paste(field: HTMLTextAreaElement, data: string) {
+    field.setRangeText(data, field.selectionStart, field.selectionEnd, "end");
+    const pasted = { inputType: "insertFromPaste", data, bubbles: true };
+    return fireEvent(field, new InputEvent("input", pasted));
+  }
+
   async function pickInHistory() {
     await tap("History");
     const palette = within(screen.getByRole("dialog", { name: "History" }));
@@ -315,14 +321,18 @@ describe("a line of several lines while typing", () => {
     const { onRun } = renderComposer();
     await tap("Keyboard");
     const field = commandLine();
-    field.setRangeText(loop + "\n", 0, 0, "end");
-    await fireEvent(
-      field,
-      new InputEvent("input", { inputType: "insertFromPaste", bubbles: true }),
-    );
+    await paste(field, loop + "\n");
     expect(field.value).toBe(loop);
     await press("Enter");
     expect(onRun).toHaveBeenCalledWith(loop);
+  });
+
+  test("a pasted break leaves out no break that was there before it", async () => {
+    renderComposer("echo one\necho two");
+    await tap("Keyboard");
+    commandLine().setSelectionRange("echo one\n".length, "echo one\n".length);
+    await paste(commandLine(), "\n");
+    expect(commandLine().value).toBe("echo one\necho two");
   });
 
   test("the field shows a row for each line, up to five", async () => {
@@ -421,6 +431,22 @@ describe("an edit left open", () => {
     expect(onRun).toHaveBeenCalledWith("cp final copies/");
   });
 
+  test("Run takes a text that was emptied as an empty argument", async () => {
+    const { onRun } = renderComposer("echo old");
+    await tap("Text");
+    await fireEvent.input(textField()!, { target: { value: "" } });
+    await tap("Run");
+    expect(onRun).toHaveBeenCalledWith("echo ''");
+  });
+
+  test("Clear line drops the text being written on an empty line", async () => {
+    await writeText("");
+    const clear = screen.getByRole("button", { name: "Clear line" }) as HTMLButtonElement;
+    expect(clear.disabled).toBe(false);
+    await fireEvent.click(clear);
+    expect(textField()).toBeNull();
+  });
+
   test("Clear line drops the text being written", async () => {
     await writeText("git commit -m ");
     await tap("Clear line");
@@ -451,6 +477,15 @@ describe("an edit left open", () => {
 });
 
 describe("a word of several lines while tapping", () => {
+  test("a line break saved as it was still ends its command", async () => {
+    const { onRun } = renderComposer("echo one\necho two");
+    await fireEvent.click(screen.getByRole("button", { name: /, operator$/ }));
+    await tap("Edit");
+    await tap("Save");
+    await tap("Run");
+    expect(onRun).toHaveBeenCalledWith("echo one\necho two");
+  });
+
   test("keeps its line breaks through an edit of its chip", async () => {
     const { onRun } = renderComposer("echo 'one\ntwo' ");
     await fireEvent.click(screen.getAllByRole("button", { name: /^'one\s+two', argument$/ })[0]!);

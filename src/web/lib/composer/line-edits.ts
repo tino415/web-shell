@@ -58,6 +58,12 @@ export function insertAfterWordAtCursor(edit: LineEdit, raw: string): LineEdit {
   return splice(edit.line, place, place, " " + raw);
 }
 
+export function insertAtCursorApart(edit: LineEdit, raw: string): LineEdit {
+  const runsIntoTheNextWord = !/\s$/.test(raw) && /^\S/.test(edit.line.slice(edit.cursor));
+  const { line, cursor } = splice(edit.line, edit.cursor, edit.cursor, raw);
+  return runsIntoTheNextWord ? { ...splice(line, cursor, cursor, " "), cursor } : { line, cursor };
+}
+
 function placeForWord({ line, cursor }: LineEdit): number {
   const around = tokenAround(line, cursor);
   if (around === undefined) return cursor;

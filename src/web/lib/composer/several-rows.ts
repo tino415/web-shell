@@ -10,6 +10,10 @@ export function dropLastPastedBreak(event: FieldInput): void {
   if (!(event instanceof InputEvent) || event.inputType !== "insertFromPaste") return;
   const field = event.currentTarget;
   const caret = field.selectionStart;
-  const kept = field.value.slice(0, caret).replace(/\n+$/, "");
-  field.setRangeText("", kept.length, caret, "end");
+  field.setRangeText("", caret - breaksAtTheEndOf(event.data ?? ""), caret, "end");
+}
+
+function breaksAtTheEndOf(text: string): number {
+  const breaks = /[\r\n]*$/.exec(text)![0];
+  return breaks.replaceAll("\r\n", "\n").length;
 }

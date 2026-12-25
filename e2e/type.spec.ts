@@ -74,6 +74,20 @@ test.describe("type mode against the machine's own completions", () => {
     await expect(output(edited)).toHaveText(/^\s*A\s*B\s*$/);
   });
 
+  test("a real paste leaves out only the break at its own end", async ({ shell }) => {
+    const line = commandLine(shell);
+    await line.fill("echo one\necho two");
+    const paste = async (text: string) => {
+      await shell.evaluate((copied) => navigator.clipboard.writeText(copied), text);
+      await line.press("ControlOrMeta+v");
+    };
+    await line.press("Home");
+    await paste("\n");
+    await expect(line).toHaveValue("echo one\necho two");
+    await paste("true\nfalse;\n");
+    await expect(line).toHaveValue("echo one\ntrue\nfalse;echo two");
+  });
+
   test("Escape closes the history while typing and while tapping", async ({ shell }) => {
     const palette = shell.getByRole("dialog", { name: "History" });
     await commandLine(shell).press("Control+r");
