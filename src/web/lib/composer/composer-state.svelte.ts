@@ -63,7 +63,7 @@ export type RunOutcome = "ran" | "held" | "refused";
 export const recentLimit = 6;
 export const historyWalkLimit = 200;
 
-type CommitSource = "edit" | "tab" | "history" | "run";
+type CommitSource = "edit" | "move" | "tab" | "history" | "run";
 
 interface CommitOptions {
   immediate?: boolean;
@@ -205,7 +205,7 @@ export class ComposerState {
   }
 
   moveCursor(cursor: number): void {
-    if (cursor !== this.cursor) this.#commit({ line: this.line, cursor });
+    if (cursor !== this.cursor) this.#commit({ line: this.line, cursor }, { source: "move" });
   }
 
   moveCursorToEnd(): void {
@@ -452,7 +452,7 @@ export class ComposerState {
     this.runHeld = false;
     this.deselectChip();
     if (source !== "tab") this.#endTabCycle();
-    if (source !== "history") this.#walk = null;
+    if (source !== "history" && source !== "move") this.#walk = null;
     if (source === "history") this.menuDismissed = true;
     if (source !== "tab") this.#refresh(immediate);
     if (emptied && source !== "run") void this.#loadRecent();
