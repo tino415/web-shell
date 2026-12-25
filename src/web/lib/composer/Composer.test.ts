@@ -3,6 +3,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vi
 import { maxLineLength } from "../../../shared/line-limit";
 import { fakeMachine } from "../../demo/fake-machine";
 import Composer from "./Composer.svelte";
+import type { ComposerProps } from "./contract";
 
 beforeAll(() => {
   Element.prototype.scrollIntoView = vi.fn();
@@ -19,7 +20,7 @@ function onDevice(...matching: string[]) {
   vi.stubGlobal("matchMedia", (query: string) => ({ matches: matching.includes(query) }));
 }
 
-function renderComposer(line = "", savedLines: string[] = []) {
+function renderComposer(line = "", savedLines: string[] = [], more: Partial<ComposerProps> = {}) {
   const machine = fakeMachine();
   const onRun = vi.fn<(line: string) => void>();
   const onSave = vi.fn<(line: string) => void>();
@@ -36,6 +37,7 @@ function renderComposer(line = "", savedLines: string[] = []) {
       onRun,
       onSave,
       onForget,
+      ...more,
     },
   });
   return { onRun, onSave, onForget };
@@ -253,6 +255,76 @@ describe("type mode", () => {
     await fireEvent.input(field, { target: { value: "ls -la" } });
     await fireEvent.click(screen.getByRole("button", { name: "Keyboard", pressed: true }));
     expect(chipNames()).toEqual(["ls, command", "-la, flag"]);
+  });
+});
+
+describe("the folded composer", () => {
+  test("the hide button folds it to the line and Run", async () => {
+    const { onRun } = renderComposer("git status");
+    await tap("Hide the suggestions");
+    expect(screen.queryByRole("region", { name: "Suggestions" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Pipe" })).toBeNull();
+    expect(screen.getByText("git status")).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    expect(onRun).toHaveBeenCalledWith("git status");
+  });
+
+  test("a tap on the folded line brings the suggestions back", async () => {
+    renderComposer("git status");
+    await tap("Hide the suggestions");
+    await tap("Write a command");
+    expect(screen.getByRole("region", { name: "Suggestions" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Hide the suggestions" })).toBeTruthy();
+  });
+
+  test("an empty folded line asks for a tap and cannot run", async () => {
+    renderComposer();
+    await tap("Hide the suggestions");
+    expect(screen.getByText("Tap to write a command")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Run" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  test("it starts folded when the page says so", () => {
+    renderComposer("git status", [], { folded: true });
+    expect(screen.getByRole("button", { name: "Write a command" })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Suggestions" })).toBeNull();
+  });
+
+  test("a text being written is still there after a fold", async () => {
+    renderComposer("git commit -m ");
+    await fireEvent.click(await screen.findByRole("button", { name: "Text" }));
+    await fireEvent.input(screen.getByRole("textbox", { name: "Text" }), {
+      target: { value: "Fix the typo" },
+    });
+    await tap("Hide the suggestions");
+    await tap("Write a command");
+    const text = screen.getByRole("textbox", { name: "Text" }) as HTMLInputElement;
+    expect(text.value).toBe("Fix the typo");
+  });
+
+  test("the focus goes to the button that undoes the last one", async () => {
+    renderComposer("git status");
+    await tap("Hide the suggestions");
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Write a command" })),
+    );
+    await tap("Write a command");
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "Hide the suggestions" }),
+      ),
+    );
+  });
+
+  test("a line of several lines folds to one row that shows where they end", () => {
+    renderComposer("cd /srv\nls", [], { folded: true });
+    expect(screen.getByText("cd /srv↵ls")).toBeTruthy();
+  });
+
+  test("the typing composer has nothing to hide", async () => {
+    renderComposer();
+    await tap("Keyboard");
+    expect(screen.queryByRole("button", { name: "Hide the suggestions" })).toBeNull();
   });
 });
 

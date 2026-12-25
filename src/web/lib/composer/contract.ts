@@ -3,6 +3,7 @@ import type { HistoryEntry } from "../../../shared/protocol";
 
 export interface ComposerProps {
   line: string;
+  folded?: boolean;
   cwd: string;
   home: string | undefined;
   disabled: boolean;

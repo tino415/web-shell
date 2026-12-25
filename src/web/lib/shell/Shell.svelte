@@ -45,6 +45,7 @@
   let root: HTMLDivElement;
   let look = $state.raw<TerminalLook | undefined>(undefined);
   let menuOpen = $state(false);
+  let composerFolded = $state(false);
   let dockHeight = $state(0);
   let now = $state(Date.now());
 
@@ -90,15 +91,22 @@
     return () => clearTimeout(timer);
   });
 
+  $effect(() => {
+    void shell.sessionId;
+    composerFolded = false;
+  });
+
   function leaveBlock() {
     const fullScreen = focus.fullScreen;
     focus.release();
+    composerFolded = false;
     if (fullScreen) shell.resizeBlock(fullScreen.blockId, shell.terminalSize);
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   }
 
   function putBack(line: string) {
     if (focus.focused !== undefined) leaveBlock();
+    composerFolded = false;
     shell.composerLine = line;
   }
 
@@ -130,7 +138,15 @@
   <Header {shell} {menuOpen} onMenu={() => (menuOpen = true)} />
   <main class="main">
     {#if look}
-      <BlockList {shell} {focus} {look} {terminals} onPutBack={putBack} onCopy={copy} />
+      <BlockList
+        {shell}
+        {focus}
+        {look}
+        {terminals}
+        onPutBack={putBack}
+        onCopy={copy}
+        onReading={() => (composerFolded = true)}
+      />
     {/if}
   </main>
   <div class="dock" bind:clientHeight={dockHeight}>
@@ -165,6 +181,7 @@
     <div class="composer-slot" hidden={focus.focused !== undefined}>
       <Composer
         bind:line={shell.composerLine}
+        bind:folded={composerFolded}
         cwd={shell.session?.cwd ?? ""}
         home={shell.target?.facts?.home}
         disabled={!shell.canRun}
