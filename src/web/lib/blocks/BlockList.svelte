@@ -42,6 +42,7 @@
   let measureCell: HTMLSpanElement;
   let stuckToBottom = $state(true);
   let lastScrollByUserAt = -Infinity;
+  let touchedAt = { x: 0, y: 0 };
   let now = $state(Date.now());
 
   const blocks = $derived(shell.blocks.blocks);
@@ -68,13 +69,15 @@
 
   $effect(() => {
     const passive = { passive: true };
-    scroller.addEventListener("wheel", scrollByUser, passive);
-    scroller.addEventListener("touchmove", scrollByUser, passive);
+    scroller.addEventListener("wheel", scrollByWheel, passive);
+    scroller.addEventListener("touchstart", rememberTouch, passive);
+    scroller.addEventListener("touchmove", scrollByTouch, passive);
     scroller.addEventListener("pointerdown", scrollByScrollbar);
     scroller.addEventListener("keydown", scrollByKey);
     return () => {
-      scroller.removeEventListener("wheel", scrollByUser);
-      scroller.removeEventListener("touchmove", scrollByUser);
+      scroller.removeEventListener("wheel", scrollByWheel);
+      scroller.removeEventListener("touchstart", rememberTouch);
+      scroller.removeEventListener("touchmove", scrollByTouch);
       scroller.removeEventListener("pointerdown", scrollByScrollbar);
       scroller.removeEventListener("keydown", scrollByKey);
     };
@@ -155,13 +158,39 @@
     lastScrollByUserAt = performance.now();
   }
 
+  function scrollByWheel(event: WheelEvent) {
+    if (!isSideways(event.deltaX, event.deltaY)) scrollByUser();
+  }
+
+  function rememberTouch(event: TouchEvent) {
+    touchedAt = pointOf(event);
+  }
+
+  function scrollByTouch(event: TouchEvent) {
+    const { x, y } = pointOf(event);
+    if (!isSideways(x - touchedAt.x, y - touchedAt.y)) scrollByUser();
+  }
+
+  function pointOf(event: TouchEvent): { x: number; y: number } {
+    const touch = event.touches[0]!;
+    return { x: touch.clientX, y: touch.clientY };
+  }
+
+  function isSideways(across: number, down: number): boolean {
+    return Math.abs(across) > Math.abs(down);
+  }
+
   function scrollByScrollbar(event: PointerEvent) {
     if (event.target === scroller) scrollByUser();
   }
 
   function scrollByKey(event: KeyboardEvent) {
-    const spaceOnTheList = event.key === " " && event.target === scroller;
-    if ((scrollKeys.has(event.key) || spaceOnTheList) && !event.defaultPrevented) scrollByUser();
+    const scrolls = scrollKeys.has(event.key) || (event.key === " " && !takesSpace(event.target));
+    if (scrolls && !event.defaultPrevented) scrollByUser();
+  }
+
+  function takesSpace(target: EventTarget | null): boolean {
+    return target instanceof Element && target.closest("button, textarea") !== null;
   }
 
   function scrollToBottom() {
@@ -253,6 +282,7 @@
           {look}
           {home}
           {now}
+          columns={shell.terminalSize.cols}
           focused={focus.focused === block.id}
           fullScreen={focus.isFullScreen(block.id)}
           saved={shell.savedLines.includes(block.summary.line)}

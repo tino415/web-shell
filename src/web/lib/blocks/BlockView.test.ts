@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { maxLineLength } from "../../../shared/line-limit";
 import type { BlockSummary } from "../../../shared/protocol";
 import type { PagerKey } from "../keys/key-sequences";
+import { plainOutput } from "../output/rendered-output";
 import { ClientBlock } from "./block-store.svelte";
 import BlockView from "./BlockView.svelte";
 
@@ -40,7 +41,7 @@ function lessBlock(): ClientBlock {
 
 function renderBlock(
   block: ClientBlock,
-  { fullScreen = false, focused = false, saved = false } = {},
+  { fullScreen = false, focused = false, saved = false, columns = 80 } = {},
 ) {
   const pagerKey = vi.fn<(key: PagerKey) => void>();
   const toggleSaved = vi.fn();
@@ -60,19 +61,20 @@ function renderBlock(
     toggleSaved,
     pickWord: () => {},
   };
-  render(BlockView, {
+  const { rerender } = render(BlockView, {
     props: {
       block,
       look: { theme: {}, fontFamily: "monospace", fontSize: 12 },
       home: undefined,
       now: 2,
+      columns,
       focused,
       fullScreen,
       saved,
       handlers,
     },
   });
-  return { pagerKey, toggleSaved };
+  return { pagerKey, toggleSaved, rerender };
 }
 
 const pagerKeys = () => screen.queryByRole("toolbar", { name: "Pager keys" });
@@ -160,5 +162,82 @@ describe("BlockView saving the command", () => {
     renderBlock(lessBlock());
     await openActions();
     expect(screen.queryByRole("menuitem", { name: "Save command" })).toBeNull();
+  });
+});
+
+function finishedWith(text: string, ranAtColumns: number): ClientBlock {
+  const block = finishedBlock();
+  block.finish(plainOutput(text, ranAtColumns));
+  return block;
+}
+
+const sixteen = "1234567890123456";
+const unwrap = () => screen.queryByRole("button", { name: "Unwrap long lines" });
+const wrap = () => screen.queryByRole("button", { name: "Wrap long lines" });
+const drawnOutput = () => screen.getByRole("region", { name: "Output" }).querySelector(".output")!;
+
+describe("BlockView long lines", () => {
+  it("offers to unwrap a line longer than the columns of the screen", () => {
+    renderBlock(finishedWith(`short\n${sixteen}`, 80), { columns: 15 });
+    expect(unwrap()).not.toBeNull();
+    expect(unwrap()!.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("offers nothing when every line fits", () => {
+    renderBlock(finishedWith(`short\n${sixteen}`, 80), { columns: 16 });
+    expect(unwrap()).toBeNull();
+    expect(wrap()).toBeNull();
+  });
+
+  it("offers nothing for a line that fits the screen, though its command ran narrower", () => {
+    renderBlock(finishedWith(sixteen, 15), { columns: 80 });
+    expect(unwrap()).toBeNull();
+  });
+
+  it("offers nothing on a running block", () => {
+    renderBlock(lessBlock(), { columns: 5 });
+    expect(unwrap()).toBeNull();
+  });
+
+  it("unwraps the output and wraps it again", async () => {
+    renderBlock(finishedWith(sixteen, 80), { columns: 15 });
+    expect(drawnOutput().classList.contains("unwrapped")).toBe(false);
+
+    await fireEvent.click(unwrap()!);
+    expect(drawnOutput().classList.contains("unwrapped")).toBe(true);
+    expect(wrap()!.getAttribute("aria-pressed")).toBe("true");
+    expect(unwrap()).toBeNull();
+
+    await fireEvent.click(wrap()!);
+    expect(drawnOutput().classList.contains("unwrapped")).toBe(false);
+    expect(unwrap()).not.toBeNull();
+  });
+
+  it("gives the focus to the block's menu button when the screen gets wide enough", async () => {
+    const { rerender } = renderBlock(finishedWith(sixteen, 80), { columns: 15 });
+    unwrap()!.focus();
+    await rerender({ columns: 80 });
+    expect(unwrap()).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Block actions" }));
+  });
+
+  it("keeps the focus where it is when a button without it goes", async () => {
+    const { rerender } = renderBlock(finishedWith(sixteen, 80), { columns: 15 });
+    await rerender({ columns: 80 });
+    expect(unwrap()).toBeNull();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("keeps the way back to wrapped lines when the screen gets wider", async () => {
+    const { rerender } = renderBlock(finishedWith(sixteen, 80), { columns: 15 });
+    await fireEvent.click(unwrap()!);
+    await rerender({ columns: 80 });
+    expect(wrap()).not.toBeNull();
+
+    wrap()!.focus();
+    await fireEvent.click(wrap()!);
+    expect(wrap()).toBeNull();
+    expect(unwrap()).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Block actions" }));
   });
 });

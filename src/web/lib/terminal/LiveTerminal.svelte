@@ -1,7 +1,7 @@
 <script lang="ts">
   import { FitAddon } from "@xterm/addon-fit";
   import { Terminal } from "@xterm/xterm";
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import type { TerminalSize } from "../../../shared/protocol";
   import type { ClientBlock } from "../blocks/block-store.svelte";
   import type { TerminalLook } from "./terminal-look";
@@ -96,20 +96,28 @@
   });
 
   $effect(() => {
+    if (!terminal) return;
+    terminal.options.fontSize = look.fontSize;
+    if (fullScreen) untrack(fitToHost);
+  });
+
+  $effect(() => {
     if (focused) terminal?.focus();
   });
 
   $effect(() => {
     if (!fullScreen || !terminal) return;
-    const observer = new ResizeObserver(() => {
-      const proposed = fit?.proposeDimensions();
-      if (proposed && proposed.cols > 0 && proposed.rows > 0) {
-        onFitted({ cols: proposed.cols, rows: proposed.rows });
-      }
-    });
+    const observer = new ResizeObserver(fitToHost);
     observer.observe(host);
     return () => observer.disconnect();
   });
+
+  function fitToHost() {
+    const proposed = fit?.proposeDimensions();
+    if (proposed && proposed.cols > 0 && proposed.rows > 0) {
+      onFitted({ cols: proposed.cols, rows: proposed.rows });
+    }
+  }
 
   function measure(target: Terminal) {
     const buffer = target.buffer.active;

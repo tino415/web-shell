@@ -10,9 +10,14 @@
 
   let open = $state(false);
   let root: HTMLDivElement;
+  let toggle: HTMLButtonElement;
   const menuId = $props.id();
 
   const gapPx = 4;
+
+  export function focusToggle() {
+    toggle.focus();
+  }
 
   function keepInView(menu: HTMLElement) {
     const place = () => placeBesideToggle(menu);
@@ -63,6 +68,7 @@
   <button
     type="button"
     class="toggle"
+    bind:this={toggle}
     aria-label="Block actions"
     aria-haspopup="menu"
     aria-expanded={open}

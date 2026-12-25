@@ -42,6 +42,7 @@ export class ShellState {
   readonly blocks: BlockStore;
   private readonly connection: Connection;
   private readonly memory: SessionMemory;
+  private readonly sizesWhenLeft = new Map<SessionId, TerminalSize>();
 
   constructor(options: ShellStateOptions) {
     this.connection = options.connection;
@@ -112,6 +113,7 @@ export class ShellState {
 
   async openSession(sessionId: SessionId): Promise<void> {
     if (sessionId === this.sessionId && this.connection.attachedSessionId === sessionId) return;
+    if (sessionId !== this.sessionId) this.rememberSizeOfTheSessionLeft();
     this.blocks.clear();
     this.sessionId = sessionId;
     this.memory.remember(sessionId);
@@ -221,7 +223,9 @@ export class ShellState {
         this.blocks.attached(message.blocks);
         return;
       case "sessionReplayed":
-        if (message.sessionId === this.sessionId) this.blocks.replayed();
+        if (message.sessionId !== this.sessionId) return;
+        this.blocks.replayed();
+        this.resizeBlocksLeftBehind(message.sessionId);
         return;
       case "blockStarted":
         if (message.block.sessionId === this.sessionId) this.blocks.started(message.block);
@@ -238,6 +242,20 @@ export class ShellState {
       case "blockRemoved":
         this.blocks.removed(message.blockId);
         return;
+    }
+  }
+
+  private rememberSizeOfTheSessionLeft(): void {
+    if (this.sessionId === undefined || this.sizesWhenLeft.has(this.sessionId)) return;
+    this.sizesWhenLeft.set(this.sessionId, this.terminalSize);
+  }
+
+  private resizeBlocksLeftBehind(sessionId: SessionId): void {
+    const sizeWhenLeft = this.sizesWhenLeft.get(sessionId);
+    if (sizeWhenLeft === undefined) return;
+    this.sizesWhenLeft.delete(sessionId);
+    for (const block of this.blocks.running) {
+      if (sameSize(block.summary.size, sizeWhenLeft)) this.resizeBlock(block.id, this.terminalSize);
     }
   }
 
@@ -271,6 +289,7 @@ export class ShellState {
 
   private sessionClosed(sessionId: SessionId): void {
     this.sessions = this.sessions.filter((session) => session.id !== sessionId);
+    this.sizesWhenLeft.delete(sessionId);
     if (sessionId !== this.sessionId) return;
     this.connection.detach();
     this.blocks.clear();

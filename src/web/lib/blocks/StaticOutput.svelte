@@ -8,10 +8,11 @@
 
   interface Props {
     output: RenderedOutput;
+    unwrapped: boolean;
     onPickWord(tapped: TappedWord): void;
   }
 
-  let { output, onPickWord }: Props = $props();
+  let { output, unwrapped, onPickWord }: Props = $props();
 
   const foldAbove = 40;
   const foldedLines = 20;
@@ -65,9 +66,8 @@
 {/if}
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div
-  class="output"
+  class={["output", { unwrapped }]}
   bind:this={outputElement}
-  style:--cols={output.cols}
   onpointerdown={rememberPress}
   onclick={pickTappedWord}
 >
@@ -82,7 +82,6 @@
 
 <style>
   .output {
-    max-inline-size: calc(var(--cols) * 1ch);
     font-family: var(--font-mono);
     font-size: var(--terminal-font-size);
     line-height: 1.2;
@@ -91,6 +90,13 @@
     word-break: break-all;
     user-select: text;
     -webkit-user-select: text;
+  }
+
+  .output.unwrapped {
+    overflow: auto hidden;
+    overscroll-behavior-x: contain;
+    white-space: pre;
+    word-break: normal;
   }
 
   .fold {

@@ -15,6 +15,7 @@
   import { textIsSelected } from "../output/text-is-selected";
   import { WordPick, type TappedWord } from "../output/word-pick.svelte";
   import { readTerminalLook, type TerminalLook } from "../terminal/terminal-look";
+  import { asRem, recallTextSize, rememberTextSize, type TextSize } from "../terminal/text-size";
   import { unreachableSentence } from "./connection-label";
   import DockRow from "./DockRow.svelte";
   import Header from "./Header.svelte";
@@ -50,6 +51,7 @@
   let root: HTMLDivElement;
   let composer: Composer;
   let look = $state.raw<TerminalLook | undefined>(undefined);
+  let textSize = $state<TextSize>(recallTextSize());
   let menuOpen = $state(false);
   let filesOpen = $state(false);
   let composerFolded = $state(false);
@@ -57,7 +59,6 @@
   let now = $state(Date.now());
 
   onMount(() => {
-    look = readTerminalLook(root);
     const colourScheme = matchMedia("(prefers-color-scheme: dark)");
     const restyle = () => (look = readTerminalLook(root));
     colourScheme.addEventListener("change", restyle);
@@ -76,6 +77,11 @@
       document.removeEventListener("visibilitychange", reconnectWhenShown);
       connection.stop();
     };
+  });
+
+  $effect(() => {
+    void textSize;
+    look = readTerminalLook(root);
   });
 
   $effect(() => {
@@ -197,13 +203,23 @@
     return terminal?.modes.applicationCursorKeysMode ?? false;
   }
 
+  function chooseTextSize(size: TextSize) {
+    textSize = size;
+    rememberTextSize(size);
+  }
+
   async function logOutHere() {
     menuOpen = false;
     if (await shell.logOut(logOut)) onLoggedOut();
   }
 </script>
 
-<div class="shell" bind:this={root} style:--dock-height="{dockHeight}px">
+<div
+  class="shell"
+  bind:this={root}
+  style:--dock-height="{dockHeight}px"
+  style:--terminal-font-size={asRem(textSize)}
+>
   <Header
     {shell}
     {menuOpen}
@@ -288,6 +304,8 @@
     {shell}
     open={menuOpen}
     {buildId}
+    {textSize}
+    onTextSize={chooseTextSize}
     onClose={() => (menuOpen = false)}
     onLogOut={logOutHere}
   />

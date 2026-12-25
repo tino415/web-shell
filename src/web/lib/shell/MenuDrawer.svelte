@@ -1,17 +1,21 @@
 <script lang="ts">
   import { shortPath } from "../paths/short-path";
+  import type { TextSize } from "../terminal/text-size";
   import { machineStatus } from "./machine-status";
   import type { ShellState } from "./shell-state.svelte";
+  import TextSizeSetting from "./TextSizeSetting.svelte";
 
   interface Props {
     shell: ShellState;
     open: boolean;
     buildId: string;
+    textSize: TextSize;
+    onTextSize(size: TextSize): void;
     onClose(): void;
     onLogOut(): void;
   }
 
-  let { shell, open, buildId, onClose, onLogOut }: Props = $props();
+  let { shell, open, buildId, textSize, onTextSize, onClose, onLogOut }: Props = $props();
 
   let dialog: HTMLDialogElement;
 
@@ -129,6 +133,9 @@
         </li>
       {/each}
     </ul>
+
+    <h2>Text size</h2>
+    <TextSizeSetting size={textSize} columns={shell.terminalSize.cols} onChange={onTextSize} />
 
     <div class="account">
       <button type="button" class="logout" onclick={onLogOut}>Log out</button>

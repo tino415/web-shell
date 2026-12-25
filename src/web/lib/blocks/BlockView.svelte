@@ -25,6 +25,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import PagerKeys from "../keys/PagerKeys.svelte";
+  import { longestLineOf } from "../output/longest-line";
   import LiveTerminal from "../terminal/LiveTerminal.svelte";
   import type { TerminalLook } from "../terminal/terminal-look";
   import BlockActions, { type BlockAction } from "./BlockActions.svelte";
@@ -39,13 +40,14 @@
     look: TerminalLook;
     home: string | undefined;
     now: number;
+    columns: number;
     focused: boolean;
     fullScreen: boolean;
     saved: boolean;
     handlers: BlockHandlers;
   }
 
-  let { block, look, home, now, focused, fullScreen, saved, handlers }: Props = $props();
+  let { block, look, home, now, columns, focused, fullScreen, saved, handlers }: Props = $props();
 
   const summary = $derived(block.summary);
   const mark = $derived(exitMark(summary.state));
@@ -60,6 +62,19 @@
   );
 
   let liveText = $state<() => string>(() => "");
+
+  let unwrapped = $state(false);
+  let blockActions: BlockActions;
+  let unwrapButton = $state<HTMLButtonElement>();
+  const longestLine = $derived(block.rendered ? longestLineOf(block.rendered.lines) : 0);
+  const wraps = $derived(longestLine > columns);
+  const offersUnwrap = $derived(unwrapped || wraps);
+
+  $effect.pre(() => {
+    const focusWouldBeLost =
+      !offersUnwrap && unwrapButton !== undefined && document.activeElement === unwrapButton;
+    if (focusWouldBeLost) blockActions.focusToggle();
+  });
 
   const quietBeforePagerKeysMs = 1000;
   const running = $derived(block.isRunning);
@@ -172,7 +187,19 @@
           <span aria-hidden="true">{fullScreen ? "⤡" : "⤢"}</span>
         </button>
       {/if}
-      <BlockActions {actions} line={summary.line} />
+      {#if offersUnwrap}
+        <button
+          type="button"
+          class="control unwrap"
+          bind:this={unwrapButton}
+          aria-pressed={unwrapped}
+          aria-label={unwrapped ? "Wrap long lines" : "Unwrap long lines"}
+          onclick={() => (unwrapped = !unwrapped)}
+        >
+          <span aria-hidden="true">&harr;&#xFE0E;</span>
+        </button>
+      {/if}
+      <BlockActions bind:this={blockActions} {actions} line={summary.line} />
     </div>
   </header>
 
@@ -193,7 +220,7 @@
         onReady={terminalReady}
       />
     {:else if block.rendered && block.rendered.lines.length > 0}
-      <StaticOutput output={block.rendered} onPickWord={handlers.pickWord} />
+      <StaticOutput output={block.rendered} {unwrapped} onPickWord={handlers.pickWord} />
     {/if}
   </section>
   {#if offersPagerKeys}
@@ -341,6 +368,11 @@
   .control:hover {
     background: var(--color-raised);
     color: var(--color-text);
+  }
+
+  .unwrap[aria-pressed="true"] {
+    background: var(--color-raised);
+    color: var(--color-accent);
   }
 
   .running .control:first-child {
