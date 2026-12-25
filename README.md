@@ -12,8 +12,8 @@ and builds the command from tap menus fed by the machine's own completions.
 - **Block**: one command line under a terminal of its own, with its output, exit
   status and duration. Several blocks can run side by side.
 - **Target**: a machine. The server reaches it through a bash agent it starts
-  there; on the local machine as a child process, on a remote one over ssh. The
-  agent needs bash and nothing installed by hand.
+  there; on the local machine as a child process, on a remote one over ssh.
+  "Remote machines" lists what the agent needs there.
 - **Exploring**: on connect the agent reports the machine: its commands and
   which completion sources it has.
 - **Completions**: asked from the target for the line typed so far:
@@ -65,6 +65,9 @@ Settings, all environment variables: `WEB_SHELL_HOME` (default
 host), `WEB_SHELL_MACHINE_NAME` (the name the page shows for the local machine;
 default its host name), `WEB_SHELL_SSH_CONFIG` (the ssh config whose hosts the
 page offers; default `~/.ssh/config`, and when set it is passed to ssh as `-F`).
+Give `WEB_SHELL_HOME` and `WEB_SHELL_SSH_CONFIG` as absolute paths. A relative
+one is resolved against the directory `serve` or `enroll` is started in, so the
+two can end up with different homes and the server never sees the code.
 
 ### Nix package
 
@@ -79,20 +82,41 @@ result/bin/web-shell enroll   # prints a one-time code and the address to enter 
 
 Both read the settings above. Run `enroll` as the account the server runs as and
 with the server's settings, so the code lands where the server looks and the
-address is the one the browser uses. Start the server from a login shell of that
-account: commands run in the environment it starts with, and it takes `bash`,
-`ssh` and coreutils from that `PATH`.
+address is the one the browser uses.
+
+Start the server from a login shell of that account: it takes `bash`, `ssh`,
+coreutils and `find` from its `PATH`.
 
 After a change to `pnpm-lock.yaml`, set `hash` in `nix/package.nix` to `""`,
 build, and copy in the hash the error prints.
+
+## Environment of a session
+
+A session does not start with everything the server has set. The agent runs a
+login bash with only these variables and keeps what it exports: `HOME`, `USER`,
+`LOGNAME`, `SHELL`, `PATH`, `LANG`, `LANGUAGE`, `LC_*`, `TZ`, `MAIL`,
+`XDG_RUNTIME_DIR` and `SSH_AUTH_SOCK`. On the local machine their values come
+from the server, on a remote one from the ssh login. `TERM` and `COLORTERM` are
+always `xterm-256color` and `truecolor`.
+
+To give every session a variable, export it in the account's bash profile. The
+profile is read once per connection to a machine, so new sessions see an edit
+after a reconnect, or after a server restart for the local machine.
 
 ## Remote machines
 
 Every `Host` alias of the ssh config of the account the server runs as is
 offered as a machine; wildcard patterns are skipped and `Include` is followed.
 The config is read when the server starts. A machine connects when a session is
-opened on it, and needs bash and coreutils there, nothing else: the agent
-script travels over the connection and leaves nothing installed.
+opened on it, and needs bash 4.2 or later and coreutils there. The agent script
+travels over the connection and leaves nothing installed. Two more programs are
+used where they exist:
+
+- `find` removes the sessions abandoned for 30 days. Without it they stay.
+- `ps` matters only without `/proc`: it finds the program in the foreground, so
+  that a signal reaches one that has a process group of its own.
+
+How the connection behaves:
 
 - One ssh connection per machine carries the agent and every block. Its control
   socket lives in `$WEB_SHELL_HOME/ssh`, or in a private directory under `/tmp`
@@ -105,10 +129,10 @@ script travels over the connection and leaves nothing installed.
   directory and variables.
 - Errors name the machine by its alias alone.
 - What stays on a machine: the agent's scripts in a private directory under
-  `$XDG_RUNTIME_DIR` or `/tmp`, removed when the agent ends, and beside it
-  `web-shell-sessions.<id>`, one directory per session with its directory,
-  aliases, functions and exported variables, which can hold secrets. It goes
-  when the server disconnects from the machine or the session is closed. After
+  `$XDG_RUNTIME_DIR`, else `$TMPDIR`, else `/tmp`, removed when the agent ends,
+  and beside it `web-shell-sessions.<id>`, one directory per session with its
+  directory, aliases, functions and exported variables, which can hold secrets.
+  It goes when the server disconnects from the machine or the session is closed. After
   a lost connection or a server restart the next connection finds it again
   (the id is kept in `$WEB_SHELL_HOME/agent-client-seed`) and removes the
   sessions the server no longer has. A directory nothing touched for 30 days is
