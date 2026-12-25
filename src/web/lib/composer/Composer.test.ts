@@ -391,6 +391,65 @@ describe("another line in place of the whole one", () => {
   );
 });
 
+describe("an edit left open", () => {
+  async function writeText(line: string) {
+    const rendered = renderComposer(line);
+    await tap("Text");
+    await fireEvent.input(screen.getByRole("textbox", { name: "Text" }), {
+      target: { value: "Fix the typo" },
+    });
+    return rendered;
+  }
+
+  const textField = () => screen.queryByRole("textbox", { name: "Text" });
+
+  test("Run takes the text being written with it", async () => {
+    const { onRun } = await writeText("git commit -m ");
+    await tap("Run");
+    expect(onRun).toHaveBeenCalledWith("git commit -m 'Fix the typo'");
+    expect(textField()).toBeNull();
+  });
+
+  test("Run takes the new text of a chip with it", async () => {
+    const { onRun } = renderComposer("cp draft copies/");
+    await tap("draft, argument");
+    await tap("Edit");
+    await fireEvent.input(screen.getByRole("textbox", { name: "New text" }), {
+      target: { value: "final" },
+    });
+    await tap("Run");
+    expect(onRun).toHaveBeenCalledWith("cp final copies/");
+  });
+
+  test("Clear line drops the text being written", async () => {
+    await writeText("git commit -m ");
+    await tap("Clear line");
+    expect(textField()).toBeNull();
+  });
+
+  test("Run in the folded composer shows the line with the text before it runs", async () => {
+    const { onRun } = await writeText("git commit -m ");
+    await tap("Hide the suggestions");
+    await tap("Run");
+    expect(onRun).not.toHaveBeenCalled();
+    expect(screen.getByRole("status").textContent?.trim()).toBe(
+      "The text you were writing is in the line now. Tap Run again to run it.",
+    );
+    const line = "git commit -m 'Fix the typo'";
+    expect(screen.getByRole("button", { name: "Write a command" }).textContent).toContain(line);
+    await tap("Run");
+    expect(onRun).toHaveBeenCalledWith(line);
+  });
+
+  test("an operator comes after the text being written", async () => {
+    const { onRun } = await writeText("git commit -m ");
+    await tap("And then");
+    expect(textField()).toBeNull();
+    expect(chipNames().slice(-2)).toEqual(["'Fix the typo', argument", "&&, operator"]);
+    expect(onRun).not.toHaveBeenCalled();
+  });
+});
+
 describe("the folded composer", () => {
   test("the hide button folds it to the line and Run", async () => {
     const { onRun } = renderComposer("git status");

@@ -251,6 +251,7 @@ export class ComposerState {
   }
 
   addOperator(operator: string): void {
+    this.#settleOpenEdit?.();
     this.#commit(insertOperator(this.#edit, operator), { immediate: true });
   }
 
@@ -259,7 +260,7 @@ export class ComposerState {
   }
 
   clear(): void {
-    this.#commit(emptyEdit, { immediate: true });
+    this.#replaceWhole(emptyEdit);
   }
 
   openLiteral(): void {
@@ -301,14 +302,22 @@ export class ComposerState {
       this.deselectChip();
       return;
     }
-    const chip = this.chips?.find((each) => each.token.start === start);
+    const place = this.literalOpen ? this.#placeWithTheTextAdded(start) : start;
+    const chip = this.chips?.find((each) => each.token.start === place);
     if (chip === undefined) return;
-    this.selectedChipStart = start;
+    this.selectedChipStart = place;
     this.showingAll = new Set();
-    const query = { line: this.line.slice(0, start), cursor: start };
+    const query = { line: this.line.slice(0, place), cursor: place };
     this.#alternativesQuery = query;
     if (swapsFor(chip.role, chip.token.text).length > 0) this.alternatives.cancel();
     else void this.alternatives.ask(query, { now: true });
+  }
+
+  #placeWithTheTextAdded(place: number): number {
+    const isBehind = place >= this.cursor;
+    const fromTheEnd = this.line.length - place;
+    this.#settleOpenEdit?.();
+    return isBehind ? this.line.length - fromTheEnd : place;
   }
 
   retryAlternatives(): void {
@@ -423,7 +432,10 @@ export class ComposerState {
 
   run(): RunOutcome {
     if (!this.canRun) return "refused";
-    if (this.looksUnfinished && !this.runHeld) {
+    const shown = this.line;
+    this.#settleOpenEdit?.();
+    const addedUnseen = this.folded && this.line !== shown;
+    if ((this.looksUnfinished || addedUnseen) && !this.runHeld) {
       this.runHeld = true;
       return "held";
     }

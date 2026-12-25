@@ -13,11 +13,15 @@
   onclick={() => composer.run()}
 >
   <span aria-hidden="true">▶</span>
-  {composer.runHeld ? "Run anyway" : "Run"}
+  {composer.runHeld && composer.looksUnfinished ? "Run anyway" : "Run"}
 </button>
 {#if composer.runHeld}
   <p class="hint" id={hintId} role="status">
-    This line looks unfinished. Tap Run again to run it as it is.
+    {#if composer.looksUnfinished}
+      This line looks unfinished. Tap Run again to run it as it is.
+    {:else}
+      The text you were writing is in the line now. Tap Run again to run it.
+    {/if}
   </p>
 {/if}
 
