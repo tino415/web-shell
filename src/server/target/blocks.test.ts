@@ -1,4 +1,4 @@
-import { readFileSync, realpathSync, statSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
@@ -12,6 +12,7 @@ import {
   freshSession,
   outputSoFar,
   runBlock,
+  runsAsChildOf,
   waitUntil,
 } from "./testing";
 
@@ -222,11 +223,22 @@ describe("a block", () => {
 
   it("runs the line's own exit trap once when its program swallows the interrupt", async () => {
     const session = await freshSession(target);
-    const { output } = await interruptOnceReady(
+    const { output, exit } = await interruptOnceReady(
       session,
       `trap 'sleep 0.2; echo cleaned' EXIT; bash -c 'trap "exit 0" INT; echo ready; while :; do sleep 0.05; done'; echo rest`,
     );
     expect(output).toBe("ready\r\ncleaned\r\n");
+    expect(exit).toEqual({ exitCode: null, signal: "SIGINT" });
+  });
+
+  it("lets a subshell finish its own commands after Interrupt and stops the rest of the line", async () => {
+    const session = await freshSession(target);
+    const { output, exit } = await interruptOnceReady(
+      session,
+      `( bash -c 'trap "exit 0" INT; echo ready; while :; do sleep 0.05; done'; echo inner ); echo rest`,
+    );
+    expect(output).toBe("ready\r\ninner\r\n");
+    expect(exit).toEqual({ exitCode: 0, signal: null });
   });
 
   it("stops the line on Interrupt whatever the line set IFS to", async () => {
@@ -283,6 +295,35 @@ describe("a block", () => {
     expect(output()).not.toContain("not reached");
     expect((await runBlock(target, session, 'pwd; echo "$INTERRUPTED"')).output).toBe(
       `${directory}\r\nbutton\r\n`,
+    );
+  });
+
+  it("saves state when a second Interrupt lands during the save", async () => {
+    const session = await freshSession(target);
+    const directory = directories.make();
+    const block = target.spawnBlock(
+      session,
+      `cd ${directory}; export INTERRUPTED=twice; echo "shell $$"; sleep 37.1`,
+      { cols: 80, rows: 24 },
+    );
+    const output = outputSoFar(block);
+    const done = finished(block);
+    await waitUntil(() => /shell \d+\r\n/.test(output()));
+    const shell = Number(/shell (\d+)/.exec(output())?.[1]);
+    await waitUntil(() => runsAsChildOf(shell, "sleep 37.1"));
+    const lockOfAnotherSave = stateFile(session, "lock");
+    mkdirSync(lockOfAnotherSave);
+    try {
+      block.signal("INT");
+      await waitUntil(() => runsAsChildOf(shell, "sleep 0.02"));
+      block.signal("INT");
+    } finally {
+      rmSync(lockOfAnotherSave, { recursive: true, force: true });
+    }
+    const { exit } = await done;
+    expect(exit).toEqual({ exitCode: null, signal: "SIGINT" });
+    expect((await runBlock(target, session, 'pwd; echo "$INTERRUPTED"')).output).toBe(
+      `${directory}\r\ntwice\r\n`,
     );
   });
 

@@ -54,6 +54,12 @@ export function isRunning(pid: number): boolean {
     .some((line) => Number(line.trim()) === pid);
 }
 
+export function runsAsChildOf(parent: number, command: string): boolean {
+  return execFileSync("ps", ["-eo", "ppid=,args="], { encoding: "utf8" })
+    .split("\n")
+    .some((row) => row.trim().startsWith(`${parent} `) && row.endsWith(command));
+}
+
 export async function waitUntil(condition: () => boolean, timeoutMs = 5_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (!condition()) {

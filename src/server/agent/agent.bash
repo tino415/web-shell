@@ -828,11 +828,13 @@ __ws_block_end() {
 __ws_block_save() {
   builtin trap '' URG
   [[ -z ${__ws_block_saved-} ]] || builtin return 0
+  builtin trap '' INT
   __ws_block_saved=1
   __ws_state_save_changes "$__ws_block_state"
   if [[ -n $__ws_block_launcher_file ]]; then
     "$__ws_state_rm" -f -- "$__ws_block_launcher_file"
   fi
+  builtin trap - INT
 }
 
 __ws_session_main() {
