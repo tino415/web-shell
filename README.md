@@ -52,11 +52,11 @@ account its server runs under, so do not start the server on a host you care
 about without the login in front of it.
 
 ```
-dev-compose up -d
-dev-run pnpm install
-dev-run pnpm build
-dev-run pnpm start            # http://localhost:7482
-dev-run node dist/server/main.js enroll   # prints a one-time code for /enroll
+docker compose up -d
+docker compose exec app pnpm install
+docker compose exec app pnpm build
+docker compose exec app pnpm start            # http://localhost:7482
+docker compose exec app node dist/server/main.js enroll   # prints a one-time code for /enroll
 ```
 
 Settings, all environment variables: `WEB_SHELL_HOME` (default
@@ -117,5 +117,5 @@ script travels over the connection and leaves nothing installed.
 ## Gate
 
 ```
-dev-run pnpm check
+docker compose exec app pnpm check
 ```
