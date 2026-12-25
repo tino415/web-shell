@@ -39,6 +39,41 @@ test.describe("type mode against the machine's own completions", () => {
     await expect(output(ran)).toHaveText(/^\s*\/\S*\s*$/);
   });
 
+  test("a line of several lines keeps its breaks from the history and from its block", async ({
+    shell,
+  }) => {
+    const line = commandLine(shell);
+    const loop = "for f in a b\ndo echo $f\ndone";
+    await line.fill(loop);
+    await line.press("Enter");
+    const ran = shell.getByRole("article", { name: "for f in a b do echo $f done", exact: true });
+    await expect(output(ran)).toHaveText(/^\s*a\s*b\s*$/);
+    await expect(line).toHaveValue("");
+
+    await line.press("ArrowUp");
+    await expect(line).toHaveValue(loop);
+    await line.press("ArrowUp");
+    await line.press("End");
+    await line.pressSequentially("!");
+    await expect(line).toHaveValue("for f in a b\ndo echo $f!\ndone");
+    await line.press("Backspace");
+    await screenshot(shell, "type-several-lines");
+    await line.fill("");
+    await ran.getByRole("button", { name: "Block actions" }).click();
+    await ran.getByRole("menuitem", { name: "Edit in the composer" }).click();
+    await expect(line).toHaveValue(loop);
+
+    await line.focus();
+    await line.press("End");
+    await line.pressSequentially(" | tr a-z A-Z");
+    await line.press("Enter");
+    const edited = shell.getByRole("article", {
+      name: "for f in a b do echo $f done | tr a-z A-Z",
+      exact: true,
+    });
+    await expect(output(edited)).toHaveText(/^\s*A\s*B\s*$/);
+  });
+
   test("Escape closes the history while typing and while tapping", async ({ shell }) => {
     const palette = shell.getByRole("dialog", { name: "History" });
     await commandLine(shell).press("Control+r");

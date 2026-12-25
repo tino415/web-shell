@@ -11,7 +11,9 @@
   const menuId = $props.id();
   const optionId = (index: number) => `${menuId}-${index}`;
   const shownInMenu = 100;
-  let field: HTMLInputElement;
+  const mostRows = 5;
+  const rows = $derived(Math.min(composer.line.split("\n").length, mostRows));
+  let field: HTMLTextAreaElement;
 
   $effect(() => {
     const cursor = composer.cursor;
@@ -30,17 +32,26 @@
     }
   });
 
-  function typed(event: Event & { currentTarget: HTMLInputElement }) {
-    const input = event.currentTarget;
-    composer.typed(input.value, input.selectionStart ?? input.value.length);
+  function typed(event: Event & { currentTarget: HTMLTextAreaElement }) {
+    const field = event.currentTarget;
+    if (event instanceof InputEvent && event.inputType === "insertFromPaste") {
+      dropLineBreaksBeforeCaret(field);
+    }
+    composer.typed(field.value, field.selectionStart);
   }
 
-  function moved(event: Event & { currentTarget: HTMLInputElement }) {
-    composer.moveCursor(event.currentTarget.selectionStart ?? composer.line.length);
+  function dropLineBreaksBeforeCaret(field: HTMLTextAreaElement) {
+    const caret = field.selectionStart;
+    const kept = field.value.slice(0, caret).replace(/\n+$/, "");
+    field.setRangeText("", kept.length, caret, "end");
   }
 
-  function pressed(event: KeyboardEvent) {
-    const action = keyAction(event, composer.line);
+  function moved(event: Event & { currentTarget: HTMLTextAreaElement }) {
+    composer.moveCursor(event.currentTarget.selectionStart);
+  }
+
+  function pressed(event: KeyboardEvent & { currentTarget: HTMLTextAreaElement }) {
+    const action = keyAction(event, event.currentTarget);
     if (action === null) return;
     event.preventDefault();
     if (action === "complete") void composer.tab(1);
@@ -50,10 +61,6 @@
     if (action === "newer") void composer.historyNewer();
     if (action === "close-menu") composer.closeMenu();
     if (action === "search-history") composer.openHistory();
-  }
-
-  function released(event: KeyboardEvent & { currentTarget: HTMLInputElement }) {
-    if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) moved(event);
   }
 </script>
 
@@ -83,11 +90,12 @@
   {/if}
   <div class="row">
     <label class="cwd" for="{menuId}-field" title={cwd}>{shortPath(cwd, home, 40)} $</label>
-    <input
+    <textarea
       bind:this={field}
       id="{menuId}-field"
       class="field"
-      type="text"
+      {rows}
+      wrap="off"
       role="combobox"
       aria-label="Command line"
       aria-expanded={composer.menuOpen}
@@ -105,8 +113,7 @@
       onclick={moved}
       onblur={moved}
       onkeydown={pressed}
-      onkeyup={released}
-    />
+      onkeyup={moved}></textarea>
     <div class="buttons">
       <ModeSwitch {composer} />
       <button
@@ -145,17 +152,22 @@
   }
 
   .field {
+    --row-size: 1.5em;
     flex: 1 1 8rem;
     min-inline-size: 0;
     min-block-size: var(--size-tap);
+    max-block-size: calc(0.2 * var(--viewport-height, 100dvh));
     box-sizing: border-box;
-    padding: 0 var(--space-3);
+    padding: calc((var(--size-tap) - var(--row-size)) / 2 - 1px) var(--space-3);
     border: 1px solid var(--color-border);
     border-radius: var(--radius);
     background: var(--color-bg);
     color: var(--color-text);
     font-family: var(--font-mono);
     font-size: 1em;
+    line-height: var(--row-size);
+    resize: none;
+    scrollbar-width: none;
   }
 
   .field:focus {

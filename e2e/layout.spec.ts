@@ -36,6 +36,25 @@ test.describe("the page fits the screen it is on", () => {
     expect(await runsOutOfItsBox(history), "History fits its button").toBe(false);
   });
 
+  test("Run stays on screen with a typed line of many lines", async ({ shell }) => {
+    await composer(shell).getByRole("button", { name: "Keyboard", pressed: false }).click();
+    const commandLine = composer(shell).getByRole("combobox", { name: "Command line" });
+    await commandLine.fill("true\n".repeat(8) + "ec");
+    await expect(composer(shell).getByRole("listbox", { name: "Suggestions" })).toBeVisible();
+
+    for (const size of [
+      { width: 360, height: 380 },
+      { width: 800, height: 220 },
+    ]) {
+      await shell.setViewportSize(size);
+      await expect(composer(shell).getByRole("button", { name: "Run" })).toBeInViewport({
+        ratio: 1,
+      });
+      await expect(commandLine).toBeInViewport({ ratio: 1 });
+      await screenshot(shell, `layout-many-lines-${size.height}`);
+    }
+  });
+
   test("the list keeps the latest output in view when the screen changes", async ({ shell }) => {
     const long = await runLine(shell, "seq 1 60");
     const lastLine = output(long).getByText("60", { exact: true });

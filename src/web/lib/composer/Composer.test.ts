@@ -259,6 +259,83 @@ describe("type mode", () => {
   });
 });
 
+describe("a line of several lines while typing", () => {
+  const loop = "for f in a b\ndo echo $f\ndone";
+  const edited = "for f in a b c\ndo echo $f\ndone";
+
+  const ranBefore = async () => [
+    { line: loop, cwd: "/", targetId: "local", exitCode: 0, ranAt: 2 },
+    { line: "uptime", cwd: "/", targetId: "local", exitCode: 0, ranAt: 1 },
+  ];
+
+  const commandLine = () =>
+    screen.getByRole("combobox", { name: "Command line" }) as HTMLTextAreaElement;
+
+  const press = (key: string) => fireEvent.keyDown(commandLine(), { key });
+
+  async function pickInHistory() {
+    await tap("History");
+    const palette = within(screen.getByRole("dialog", { name: "History" }));
+    await fireEvent.click(await palette.findByRole("button", { name: loop }));
+  }
+
+  const waysIn: [string, Parameters<typeof renderComposer>, () => Promise<unknown>][] = [
+    ["put there from outside", [loop], async () => {}],
+    ["the older history", ["", [], { searchHistory: ranBefore }], () => press("ArrowUp")],
+    [
+      "the newer history",
+      ["", [], { searchHistory: ranBefore }],
+      async () => {
+        await press("ArrowUp");
+        await waitFor(() => expect(commandLine().value).not.toBe(""));
+        commandLine().setSelectionRange(0, 0);
+        await press("ArrowUp");
+        await waitFor(() => expect(commandLine().value).toBe("uptime"));
+        await press("ArrowDown");
+      },
+    ],
+    ["the history search", ["", [], { searchHistory: ranBefore }], pickInHistory],
+    ["a saved command", ["", [loop], { searchHistory: async () => [] }], pickInHistory],
+  ];
+
+  test.each(waysIn)("%s keeps its line breaks through an edit", async (_way, composer, bringIn) => {
+    const { onRun } = renderComposer(...composer);
+    await tap("Keyboard");
+    await bringIn();
+    await waitFor(() => expect(commandLine().value).toBe(loop));
+
+    const field = commandLine();
+    field.setRangeText(" c", "for f in a b".length, "for f in a b".length, "end");
+    await fireEvent.input(field);
+    await press("Enter");
+    expect(onRun).toHaveBeenCalledWith(edited);
+  });
+
+  test("the break at the end of a pasted line is left out, those inside stay", async () => {
+    const { onRun } = renderComposer();
+    await tap("Keyboard");
+    const field = commandLine();
+    field.setRangeText(loop + "\n", 0, 0, "end");
+    await fireEvent(
+      field,
+      new InputEvent("input", { inputType: "insertFromPaste", bubbles: true }),
+    );
+    expect(field.value).toBe(loop);
+    await press("Enter");
+    expect(onRun).toHaveBeenCalledWith(loop);
+  });
+
+  test("the field shows a row for each line, up to five", async () => {
+    const { rerender } = renderComposer("uptime");
+    await tap("Keyboard");
+    expect(commandLine().rows).toBe(1);
+    await rerender({ line: loop });
+    expect(commandLine().rows).toBe(3);
+    await rerender({ line: "true\n".repeat(9) });
+    expect(commandLine().rows).toBe(5);
+  });
+});
+
 describe("the folded composer", () => {
   test("the hide button folds it to the line and Run", async () => {
     const { onRun } = renderComposer("git status");

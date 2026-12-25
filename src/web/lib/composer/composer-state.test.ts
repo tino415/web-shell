@@ -655,6 +655,19 @@ describe("run", () => {
   });
 });
 
+test("the walk through the history goes on after the caret moved in a line", async () => {
+  const { composer } = composerWith();
+  await composer.historyOlder();
+  const newest = composer.line;
+  composer.moveCursor(1);
+  await composer.historyOlder();
+  const second = composer.line;
+  expect(second).not.toBe(newest);
+  composer.moveCursor(1);
+  await composer.historyNewer();
+  expect(composer.line).toBe(newest);
+});
+
 describe("the bound line", () => {
   test("a line set from outside puts the insertion point at its end", () => {
     const { composer, complete } = composerWith();

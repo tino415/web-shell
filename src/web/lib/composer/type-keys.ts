@@ -6,22 +6,32 @@ type PressedKey = Pick<
   "key" | "shiftKey" | "ctrlKey" | "altKey" | "metaKey" | "isComposing"
 >;
 
-export function keyAction(event: PressedKey, line: string): KeyAction | null {
+type EditedText = Pick<HTMLTextAreaElement, "value" | "selectionStart" | "selectionEnd">;
+
+export function keyAction(event: PressedKey, text: EditedText): KeyAction | null {
   if (event.isComposing || event.altKey || event.metaKey) return null;
   if (event.ctrlKey) return event.key.toLowerCase() === "r" ? "search-history" : null;
   switch (event.key) {
     case "Tab":
-      if (line === "") return null;
+      if (text.value === "") return null;
       return event.shiftKey ? "complete-back" : "complete";
     case "Enter":
       return "run";
     case "ArrowUp":
-      return "older";
+      return isOnTheFirstRow(text) ? "older" : null;
     case "ArrowDown":
-      return "newer";
+      return isOnTheLastRow(text) ? "newer" : null;
     case "Escape":
       return "close-menu";
     default:
       return null;
   }
+}
+
+function isOnTheFirstRow({ value, selectionStart }: EditedText): boolean {
+  return !value.slice(0, selectionStart).includes("\n");
+}
+
+function isOnTheLastRow({ value, selectionEnd }: EditedText): boolean {
+  return !value.slice(selectionEnd).includes("\n");
 }
