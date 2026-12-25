@@ -540,6 +540,22 @@ describe("chips", () => {
   });
 });
 
+describe("the filter beside a word of several lines", () => {
+  test("starts the next word before the one that follows", () => {
+    const { composer } = composerWith({ line: "echo 'one\ntwo' three" });
+    composer.moveCursor("echo 'one\ntwo'".length);
+    composer.typeInFilter("x");
+    expect(composer.line).toBe("echo 'one\ntwo' x three");
+  });
+
+  test("goes on with a word that only continues on the next line", () => {
+    const { composer } = composerWith({ line: "cat foo\\\nbar" });
+    expect(composer.filterText).toBe("foobar");
+    composer.typeInFilter("foobar.txt");
+    expect(composer.line).toBe("cat foobar.txt");
+  });
+});
+
 describe("a chip selected while a text is written", () => {
   test.each(["commit", "file"])("%s is selected with the text in the line", (word) => {
     const line = "git commit -m file";

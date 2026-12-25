@@ -1,9 +1,9 @@
 <script lang="ts">
+  import ArgumentField from "./ArgumentField.svelte";
   import CandidateGroups from "./CandidateGroups.svelte";
   import { chipRoleNames, isWordLike, type Chip } from "./chips";
   import type { ComposerState } from "./composer-state.svelte";
   import PanelNotice from "./PanelNotice.svelte";
-  import { focusOnMount } from "./prompt";
 
   let { composer, chip }: { composer: ComposerState; chip: Chip } = $props();
 
@@ -16,31 +16,25 @@
     composer.editSelectedChip(draft);
   }
 
-  function save(event: SubmitEvent) {
-    event.preventDefault();
+  function save() {
     if (draft !== null) composer.editSelectedChip(draft);
   }
 
-  function cancelOnEscape(event: KeyboardEvent) {
-    if (event.key === "Escape") draft = null;
+  function submit(event: SubmitEvent) {
+    event.preventDefault();
+    save();
   }
 </script>
 
 <div class="panel" role="region" aria-label="{chip.token.text}, {chipRoleNames[chip.role]}">
   <div class="head">
     {#if draft !== null}
-      <form class="edit" aria-label="Edit {chip.token.text}" onsubmit={save}>
-        <input
-          class="field"
-          type="text"
-          aria-label="New text"
-          autocapitalize="off"
-          autocomplete="off"
-          spellcheck="false"
-          enterkeyhint="done"
-          bind:value={draft}
-          onkeydown={cancelOnEscape}
-          {@attach focusOnMount}
+      <form class="edit" aria-label="Edit {chip.token.text}" onsubmit={submit}>
+        <ArgumentField
+          bind:text={draft}
+          label="New text"
+          onDone={save}
+          onCancel={() => (draft = null)}
         />
         <button type="submit" class="primary">Save</button>
         <button type="button" onclick={() => (draft = null)}>Cancel</button>
@@ -145,20 +139,6 @@
     border-color: var(--color-accent);
     background: var(--color-accent);
     color: var(--color-on-accent);
-  }
-
-  .field {
-    flex: 1 1 10rem;
-    min-inline-size: 0;
-    min-block-size: var(--size-tap);
-    box-sizing: border-box;
-    padding: 0 var(--space-3);
-    border: 1px solid var(--color-accent);
-    border-radius: var(--radius);
-    background: var(--color-surface);
-    color: var(--color-text);
-    font-family: var(--font-mono);
-    font-size: 1em;
   }
 
   .scroll {
