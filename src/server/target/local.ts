@@ -45,7 +45,10 @@ export function spawnLocalBlock(
 ): BlockProcess {
   const terminal = openTerminal(argv, size, env);
   return new TerminalBlock(terminal, {
-    deliverSignal: (signal) => signalForegroundJob(terminal.pid, `SIG${signal}`),
+    deliverSignal: (signal) => {
+      signalForegroundJob(terminal.pid, `SIG${signal}`);
+      if (signal === "INT") stopRestOfBlock(terminal.pid);
+    },
   });
 }
 
@@ -58,6 +61,14 @@ function signalForegroundJob(terminalLeader: number, signal: NodeJS.Signals): vo
     } catch {
       continue;
     }
+  }
+}
+
+function stopRestOfBlock(launcher: number): void {
+  try {
+    process.kill(launcher, "SIGURG");
+  } catch {
+    return;
   }
 }
 

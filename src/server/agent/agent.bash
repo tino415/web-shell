@@ -434,9 +434,19 @@ agent_signal_block() {
     return 3
   fi
   group=$(agent_terminal_foreground_group "$launcher")
+  agent_signal_foreground_job "$signal" "$group" "$launcher" || return
+  [[ $signal != INT ]] || agent_stop_rest_of_block "$launcher"
+}
+
+agent_signal_foreground_job() {
+  local signal=$1 group=$2 launcher=$3
   kill -s "$signal" -- "-${group:-$launcher}" 2>/dev/null ||
     kill -s "$signal" -- "-$launcher" 2>/dev/null ||
     kill -s "$signal" -- "$launcher"
+}
+
+agent_stop_rest_of_block() {
+  kill -s URG -- "$1" 2>/dev/null || true
 }
 
 agent_terminal_foreground_group() {
@@ -725,17 +735,58 @@ __ws_block_begin() {
   __ws_state_remember_loaded
   builtin shopt -s expand_aliases
   builtin trap '{ __ws_block_status=$?; builtin set +o xtrace +o verbose; } 2>/dev/null; __ws_block_end' EXIT
+  __ws_block_accept_stop_requests
+}
+
+# `wait` returns early for every trapped signal, so a line that waits would lose its own interrupt
+# trap to the stop request that follows the interrupt.
+__ws_block_accept_stop_requests() {
+  [[ $__ws_block_line != *wait* ]] || builtin return 0
+  builtin trap '{ __ws_block_status=$?; __ws_block_heed_stop_request; } 2>/dev/null; [[ -z $__ws_block_stopping ]] || __ws_block_stop' URG
+}
+
+__ws_block_heed_stop_request() {
+  __ws_block_stopping=
+  [[ -z $(builtin trap -p INT) ]] || builtin return 0
+  __ws_block_stopping=1
+  builtin set +o xtrace +o verbose
+}
+
+__ws_block_stop() {
+  __ws_block_save
+  if __ws_block_line_traps_exit; then
+    __ws_block_run_exit_trap_of_line
+    builtin kill -s INT -- "$$"
+  fi
+  builtin exit "$__ws_block_status"
+}
+
+__ws_block_line_traps_exit() {
+  [[ $(builtin trap -p EXIT) != *__ws_block_end* ]]
+}
+
+# An interrupt that kills the program may have started this trap already, and `exit` would then end
+# the shell without its commands.
+__ws_block_run_exit_trap_of_line() {
+  local __ws_exit_trap
+  builtin eval "__ws_exit_trap=($(builtin trap -p EXIT))"
+  builtin trap - EXIT
+  builtin eval "${__ws_exit_trap[2]-}"
 }
 
 __ws_block_end() {
-  if [[ -z ${__ws_block_saved-} ]]; then
-    __ws_block_saved=1
-    __ws_state_save_changes "$__ws_block_state"
-    if [[ -n $__ws_block_launcher_file ]]; then
-      "$__ws_state_rm" -f -- "$__ws_block_launcher_file"
-    fi
-  fi
+  __ws_block_save
   builtin exit "$__ws_block_status"
+}
+
+__ws_block_save() {
+  builtin trap '' URG
+  [[ -z ${__ws_block_saved-} ]] || builtin return 0
+  __ws_block_saved=1
+  __ws_state_save_changes "$__ws_block_state"
+  if [[ -n $__ws_block_launcher_file ]]; then
+    "$__ws_state_rm" -f -- "$__ws_block_launcher_file"
+  fi
 }
 
 __ws_session_main() {

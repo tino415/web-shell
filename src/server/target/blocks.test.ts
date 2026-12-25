@@ -150,6 +150,142 @@ describe("a block", () => {
     await waitUntil(() => agentProcessesMentioning("sleep 34.").length === 0);
   });
 
+  it("stops the rest of the line when the program swallows the interrupt", async () => {
+    const session = await freshSession(target);
+    const block = target.spawnBlock(
+      session,
+      `bash -c 'trap "exit 0" INT; echo ready; while :; do sleep 0.05; done'; echo rest`,
+      { cols: 80, rows: 24 },
+    );
+    const output = outputSoFar(block);
+    const done = finished(block);
+    await waitUntil(() => output().includes("ready"));
+    block.signal("INT");
+    const { exit } = await done;
+    expect(output()).not.toContain("rest");
+    expect(exit).toEqual({ exitCode: 0, signal: null });
+  });
+
+  it("runs the rest of the line when the line itself traps the interrupt", async () => {
+    const session = await freshSession(target);
+    const block = target.spawnBlock(
+      session,
+      `trap : INT; bash -c 'trap "exit 0" INT; echo ready; while :; do sleep 0.05; done'; echo rest`,
+      { cols: 80, rows: 24 },
+    );
+    const output = outputSoFar(block);
+    const done = finished(block);
+    await waitUntil(() => output().includes("ready"));
+    block.signal("INT");
+    const { exit } = await done;
+    expect(output()).toBe("ready\r\nrest\r\n");
+    expect(exit).toEqual({ exitCode: 0, signal: null });
+  });
+
+  async function interruptOnceReady(session: string, line: string) {
+    const block = target.spawnBlock(session, line, { cols: 80, rows: 24 });
+    const output = outputSoFar(block);
+    const done = finished(block);
+    await waitUntil(() => output().includes("ready"));
+    block.signal("INT");
+    const { exit } = await done;
+    return { output: output(), exit };
+  }
+
+  it("runs the rest of the line when a function of the session traps the interrupt", async () => {
+    const session = await freshSession(target);
+    await runBlock(target, session, "keep_going() { trap : INT; }");
+    const { output } = await interruptOnceReady(
+      session,
+      `keep_going; bash -c 'trap "exit 0" INT; echo ready; while :; do sleep 0.05; done'; echo rest`,
+    );
+    expect(output).toBe("ready\r\nrest\r\n");
+  });
+
+  it("runs the line's own interrupt trap while the line waits for a job", async () => {
+    const session = await freshSession(target);
+    const { output } = await interruptOnceReady(
+      session,
+      "trap 'echo trapped' INT; echo ready; sleep 0.5 & wait; echo first $?; wait; echo second $?",
+    );
+    expect(output).toBe("ready\r\ntrapped\r\nfirst 130\r\nsecond 0\r\n");
+  });
+
+  it("runs the line's own exit trap when Interrupt kills its program", async () => {
+    const session = await freshSession(target);
+    const { output } = await interruptOnceReady(
+      session,
+      "trap 'sleep 0.2; echo cleaned' EXIT; echo ready; sleep 36.1; echo rest",
+    );
+    expect(output).toBe("ready\r\ncleaned\r\n");
+  });
+
+  it("runs the line's own exit trap once when its program swallows the interrupt", async () => {
+    const session = await freshSession(target);
+    const { output } = await interruptOnceReady(
+      session,
+      `trap 'sleep 0.2; echo cleaned' EXIT; bash -c 'trap "exit 0" INT; echo ready; while :; do sleep 0.05; done'; echo rest`,
+    );
+    expect(output).toBe("ready\r\ncleaned\r\n");
+  });
+
+  it("stops the line on Interrupt whatever the line set IFS to", async () => {
+    const session = await freshSession(target);
+    const { output } = await interruptOnceReady(
+      session,
+      `IFS=_; bash -c 'trap "exit 0" INT; echo ready; while :; do sleep 0.05; done'; echo rest`,
+    );
+    expect(output).toBe("ready\r\n");
+  });
+
+  it("saves state when the program swallows the interrupt", async () => {
+    const session = await freshSession(target);
+    const directory = directories.make();
+    await interruptOnceReady(
+      session,
+      `cd ${directory}; export SWALLOWED=yes; bash -c 'trap "exit 0" INT; echo ready; while :; do sleep 0.05; done'; cd /`,
+    );
+    expect((await runBlock(target, session, 'pwd; echo "$SWALLOWED"')).output).toBe(
+      `${directory}\r\nyes\r\n`,
+    );
+  });
+
+  it("shows no launcher work in a trace when Interrupt stops the line", async () => {
+    const session = await freshSession(target);
+    const block = target.spawnBlock(
+      session,
+      `set -x; bash -c 'trap "exit 0" INT; echo ready; while :; do sleep 0.05; done'; echo rest`,
+      { cols: 80, rows: 24 },
+    );
+    const output = outputSoFar(block);
+    const done = finished(block);
+    await waitUntil(() => output().includes("ready"));
+    block.signal("INT");
+    await done;
+    expect(output()).not.toContain("__ws_");
+    expect(output()).not.toContain("rest\r\n");
+  });
+
+  it("saves state after Interrupt", async () => {
+    const session = await freshSession(target);
+    const directory = directories.make();
+    const block = target.spawnBlock(
+      session,
+      `cd ${directory}; export INTERRUPTED=button; echo ready; sleep 35.1; echo not reached`,
+      { cols: 80, rows: 24 },
+    );
+    const output = outputSoFar(block);
+    const done = finished(block);
+    await waitUntil(() => output().includes("ready"));
+    block.signal("INT");
+    const { exit } = await done;
+    expect(exit).toEqual({ exitCode: null, signal: "SIGINT" });
+    expect(output()).not.toContain("not reached");
+    expect((await runBlock(target, session, 'pwd; echo "$INTERRUPTED"')).output).toBe(
+      `${directory}\r\nbutton\r\n`,
+    );
+  });
+
   it("takes terminal input and follows a resize", async () => {
     const session = await freshSession(target);
     const block = target.spawnBlock(
