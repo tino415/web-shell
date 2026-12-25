@@ -1,3 +1,4 @@
+import type { DirectoryReading } from "../../shared/files";
 import type { MachineFacts, TargetSummary } from "../../shared/machine";
 import type {
   BashCompletionAnswer,
@@ -79,6 +80,10 @@ export class FakeCompletionTarget implements Target {
   async listDirectory(_sessionId: string, path: string): Promise<DirectoryEntry[]> {
     this.listed.push(path);
     return this.directories[path] ?? [];
+  }
+
+  async browseDirectory(): Promise<DirectoryReading> {
+    throw new Error("not faked");
   }
 
   capture(options: CaptureOptions): Promise<CapturedRun> {

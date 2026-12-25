@@ -164,6 +164,7 @@ agent_worker_main() {
     signal-block) agent_signal_block "$1" "$2" ;;
     session-cwd) agent_in_session "$1" cwd ;;
     list-directory) agent_in_session "$1" list "$2" 5000 ;;
+    browse-directory) agent_browse_directory "$1" "$2" ;;
     complete) agent_complete "$@" ;;
     capture) agent_capture "$@" ;;
     *)
@@ -499,6 +500,51 @@ agent_capture() {
   printf '%d\0%d\0' "$status" "$timed_out"
   cat -- "$output"
   rm -f -- "$output"
+}
+
+agent_browse_directory() {
+  local path=$1 limit=$2 name
+  local -a names
+  if ! cd -- "$path" 2>/dev/null || ! [[ -r . ]]; then
+    agent_print_why_unopened "$path"
+    return 0
+  fi
+  shopt -s dotglob nullglob
+  shopt -u failglob nocaseglob
+  names=(*)
+  printf 'listed\0%d\0' "${#names[@]}"
+  names=("${names[@]:0:limit}")
+  for name in "${names[@]}"; do
+    agent_print_entry_kind "$name"
+    printf '%s\0' "$name"
+  done
+  printf '\0'
+  agent_print_sizes_and_times "${names[@]/#/./}"
+}
+
+agent_print_why_unopened() {
+  if [[ -d $1 ]]; then
+    printf 'denied\0'
+  elif [[ -e $1 || -L $1 ]]; then
+    printf 'not-a-directory\0'
+  else
+    printf 'missing\0'
+  fi
+}
+
+agent_print_entry_kind() {
+  local kind=o
+  if [[ -d $1 ]]; then kind=d; elif [[ -f $1 ]]; then kind=f; fi
+  [[ -L $1 ]] && kind+=l
+  printf '%s\0' "$kind"
+}
+
+agent_print_sizes_and_times() {
+  local start
+  for ((start = 0; start < $#; start += 500)); do
+    stat -L --printf '%n\0%s\0%Y\0' -- "${@:start + 1:500}" 2>/dev/null
+  done
+  return 0
 }
 
 agent_run_captured() {

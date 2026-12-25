@@ -2,6 +2,7 @@ import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { emptyCompletion } from "../../../shared/completion";
+import type { DirectoryReading } from "../../../shared/files";
 import { maxLineLength } from "../../../shared/line-limit";
 import { websocketPath, type SessionSummary } from "../../../shared/protocol";
 import { TestClient, startTestServer, testOrigin, type TestServer } from "../test-support";
@@ -130,6 +131,25 @@ describe("sessions and blocks over the socket", () => {
       { type: "blockOutput", blockId: started.block.id, offset: 0, data: "file\n" },
     ]);
     expect(exited.block.state).toMatchObject({ status: "exited", exitCode: 0 });
+  });
+
+  test("a browse answers with what the machine read", async () => {
+    const client = await connect();
+    const session = await createSession(client);
+    const reading: DirectoryReading = {
+      opened: true,
+      entries: [{ name: "etc", kind: "directory", isLink: false, size: 4096, modifiedAt: 1000 }],
+      truncated: false,
+    };
+    server.target.readings.set("/", reading);
+
+    client.send({ type: "browse", requestId: "browse", sessionId: session.id, path: "/" });
+
+    expect(await client.waitFor("browsed")).toEqual({
+      type: "browsed",
+      requestId: "browse",
+      reading,
+    });
   });
 
   test("input, resize and signal reach the block", async () => {
@@ -534,6 +554,17 @@ describe("liveness", () => {
 
     expect(await client.waitForClose()).toBe(loggedOutCloseCode);
     expect(server.target.blocks).toEqual([]);
+  });
+
+  test("a browse after the login expired closes the socket and answers nothing", async () => {
+    const client = await connect();
+    const session = await createSession(client);
+    server.clock.advance(31 * 24 * 60 * 60_000);
+
+    client.send({ type: "browse", requestId: "browse", sessionId: session.id, path: "/" });
+
+    expect(await client.waitForClose()).toBe(loggedOutCloseCode);
+    expect(client.ofType("browsed")).toEqual([]);
   });
 
   test("closing the server closes the sockets and disconnects the targets", async () => {

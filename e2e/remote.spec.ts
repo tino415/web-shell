@@ -41,6 +41,26 @@ test.describe("a remote machine over ssh", () => {
     await closeSessionsOn(shell, "remote");
   });
 
+  test("Files walks the remote machine and says which folder is closed to the account", async ({
+    shell,
+  }) => {
+    await newSessionOn(shell, "remote");
+    const cd = await runLine(shell, "cd /usr/share");
+    await expect(status(cd).getByLabel("exit 0")).toBeVisible();
+    await expect(shell.getByRole("banner").getByLabel("Directory /usr/share")).toBeVisible();
+
+    await shell.getByRole("banner").getByRole("button", { name: "Files" }).click();
+    const files = shell.getByRole("dialog", { name: "Files" });
+    await expect(files.getByRole("button", { name: /, folder$/ }).first()).toBeVisible();
+    await files.getByRole("button", { name: "/", exact: true }).click();
+    await files.getByRole("button", { name: "root, folder", exact: true }).click();
+    await expect(files.getByText("No permission to open this folder.")).toBeVisible();
+    await screenshot(shell, "remote-files-denied");
+    await files.getByRole("button", { name: "Close files" }).click();
+    await expect(files).toBeHidden();
+    await closeSessionsOn(shell, "remote");
+  });
+
   test("a local and a remote session run side by side and tell their machines apart", async ({
     shell,
   }) => {
