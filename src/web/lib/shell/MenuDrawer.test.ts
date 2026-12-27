@@ -5,6 +5,7 @@ import type { ClientMessage, SessionSummary } from "../../../shared/protocol";
 import { Connection } from "../connection/connection";
 import { FakeSockets, type FakeSocket } from "../connection/fake-socket";
 import { plainOutput } from "../output/rendered-output";
+import type { SlideList } from "../picker/slide-list";
 import type { TextSize } from "../terminal/text-size";
 import MenuDrawer from "./MenuDrawer.svelte";
 import { ShellState } from "./shell-state.svelte";
@@ -26,6 +27,7 @@ let socket: FakeSocket;
 let shell: ShellState;
 let onClose: () => void;
 let onTextSize: (size: TextSize) => void;
+let onSlideList: (list: SlideList) => void;
 
 beforeEach(async () => {
   vi.useFakeTimers();
@@ -50,12 +52,15 @@ beforeEach(async () => {
     this.open = true;
   };
   onTextSize = vi.fn();
+  onSlideList = vi.fn();
   render(MenuDrawer, {
     shell,
     open: true,
     buildId: "test",
     textSize: 13,
     onTextSize,
+    slideList: "all",
+    onSlideList,
     onClose,
     onLogOut: () => undefined,
   });
@@ -138,5 +143,13 @@ describe("the text size in the menu", () => {
     expect(textSize.getByRole("status").textContent).toBe("Size 13, 80 columns");
     await fireEvent.click(textSize.getByRole("button", { name: "Larger text" }));
     expect(onTextSize).toHaveBeenCalledWith(14);
+  });
+});
+
+describe("the slide list in the menu", () => {
+  it("shows the group and passes a new list on", async () => {
+    const slideList = within(screen.getByRole("group", { name: "Slide list" }));
+    await fireEvent.click(slideList.getByRole("button", { name: "What fits" }));
+    expect(onSlideList).toHaveBeenCalledWith("fits");
   });
 });

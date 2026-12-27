@@ -1,5 +1,5 @@
+import { commandCandidate } from "../../shared/command-candidate";
 import type { Candidate } from "../../shared/completion";
-import { quoteWord } from "../../shared/shell";
 import { fileCandidates } from "./files";
 import type { LayerRequest } from "./layer";
 import type { UsageRanking } from "./ranking";
@@ -16,12 +16,13 @@ export async function commandCandidates(
     ? await deadline.race(ranking.timesRun(summary.id), new Map<string, number>())
     : new Map<string, number>();
   return rankCommandNames(summary.facts?.commandNames ?? [], typed, timesRun).map((name) => ({
-    insertText: quoteWord(name),
-    label: name,
-    kind: "command",
-    source: "commands",
-    appendSpace: true,
+    ...commandCandidate(name),
+    ...(isUsual(name, timesRun) ? { usual: true as const } : {}),
   }));
+}
+
+function isUsual(name: string, timesRun: ReadonlyMap<string, number>): boolean {
+  return (timesRun.get(name) ?? 0) > 0 || everydayCommands.includes(name);
 }
 
 export function rankCommandNames(

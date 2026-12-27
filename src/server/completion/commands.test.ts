@@ -1,5 +1,8 @@
 import { describe, expect, test } from "vitest";
-import { rankCommandNames } from "./commands";
+import { completionContext } from "../../shared/shell";
+import { commandCandidates, rankCommandNames } from "./commands";
+import { FakeCompletionTarget } from "./fakeTarget";
+import { Deadline } from "./layer";
 
 describe("rankCommandNames", () => {
   const names = ["agit", "gimp", "git", "git-lfs", "gitk", "legit", "ls"];
@@ -68,6 +71,30 @@ describe("rankCommandNames", () => {
       "[[",
       "]]",
       "{",
+    ]);
+  });
+});
+
+describe("commandCandidates", () => {
+  test("marks the commands run here and the everyday ones as usual", async () => {
+    const target = new FakeCompletionTarget();
+    target.commandNames = ["awk", "ls", "zip"];
+    const request = {
+      target,
+      sessionId: "s1",
+      cwd: null,
+      context: completionContext("", 0),
+      deadline: new Deadline(1000),
+    };
+    const ranking = {
+      timesRun: async () => new Map([["zip", 1]]),
+      timesFollowed: async () => new Map<string, number>(),
+    };
+    const candidates = await commandCandidates(request, ranking);
+    expect(candidates.map(({ label, usual }) => [label, usual])).toEqual([
+      ["zip", true],
+      ["ls", true],
+      ["awk", undefined],
     ]);
   });
 });

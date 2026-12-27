@@ -1,8 +1,10 @@
 <script lang="ts">
   import { shortPath } from "../paths/short-path";
+  import type { SlideList } from "../picker/slide-list";
   import type { TextSize } from "../terminal/text-size";
   import { machineStatus } from "./machine-status";
   import type { ShellState } from "./shell-state.svelte";
+  import SlideListSetting from "./SlideListSetting.svelte";
   import TextSizeSetting from "./TextSizeSetting.svelte";
 
   interface Props {
@@ -11,11 +13,23 @@
     buildId: string;
     textSize: TextSize;
     onTextSize(size: TextSize): void;
+    slideList: SlideList;
+    onSlideList(list: SlideList): void;
     onClose(): void;
     onLogOut(): void;
   }
 
-  let { shell, open, buildId, textSize, onTextSize, onClose, onLogOut }: Props = $props();
+  let {
+    shell,
+    open,
+    buildId,
+    textSize,
+    onTextSize,
+    slideList,
+    onSlideList,
+    onClose,
+    onLogOut,
+  }: Props = $props();
 
   let dialog: HTMLDialogElement;
 
@@ -136,6 +150,11 @@
 
     <h2>Text size</h2>
     <TextSizeSetting size={textSize} columns={shell.terminalSize.cols} onChange={onTextSize} />
+
+    <section class="touch-only">
+      <h2>Slide list</h2>
+      <SlideListSetting list={slideList} onChange={onSlideList} />
+    </section>
 
     <div class="account">
       <button type="button" class="logout" onclick={onLogOut}>Log out</button>
@@ -317,6 +336,16 @@
     color: var(--color-fail);
     font-size: 0.8125rem;
     overflow-wrap: anywhere;
+  }
+
+  .touch-only {
+    display: contents;
+  }
+
+  @media (pointer: fine), (pointer: none) {
+    .touch-only {
+      display: none;
+    }
   }
 
   .account {

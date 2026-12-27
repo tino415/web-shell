@@ -1,3 +1,4 @@
+import { commandCandidate } from "../../../shared/command-candidate";
 import type {
   Candidate,
   CandidateKind,
@@ -17,6 +18,7 @@ import {
   distinctCandidates,
   groupCandidates,
   inGroupOrder,
+  kindOrder,
   type CandidateGroup,
 } from "./candidate-groups";
 import { caretIndex, chipsOf, indexOfChipBeingBuilt, KindMemory, wordPathAt } from "./chips";
@@ -87,6 +89,7 @@ export class ComposerState {
   showingAll = $state.raw<ReadonlySet<CandidateKind>>(new Set());
   recent = $state.raw<string[]>([]);
   savedLines = $state.raw<string[]>([]);
+  commandNames = $state.raw<readonly string[]>([]);
   tabCycle = $state.raw<TabCycle | null>(null);
   tabIndex = $state(-1);
 
@@ -112,6 +115,9 @@ export class ComposerState {
     }),
   );
   readonly cutShort = $derived(this.#offerCutShort());
+  readonly pickable: Candidate[] = $derived(this.#suggestionsToSlideThrough());
+  readonly everyPickable: Candidate[] = $derived(this.#everythingToSlideThrough());
+  readonly everyPickableCutShort = $derived(this.cutShort && !this.#everyCommandIsKnown());
   readonly menu: readonly Candidate[] = $derived(
     this.tabCycle?.candidates ?? inGroupOrder(this.offer?.candidates ?? []),
   );
@@ -247,6 +253,23 @@ export class ComposerState {
     this.expanded = new Set();
     this.showingAll = new Set();
     this.#commit(edit, { immediate: true });
+  }
+
+  pick(candidate: Candidate): void {
+    this.folded = false;
+    this.choose(candidate);
+  }
+
+  lineAround(candidate: Candidate): { before: string; word: string; after: string } {
+    const range = this.offer?.range ?? {
+      replaceStart: this.line.length,
+      replaceEnd: this.line.length,
+    };
+    return {
+      before: this.line.slice(0, range.replaceStart),
+      word: candidate.insertText,
+      after: this.line.slice(range.replaceEnd),
+    };
   }
 
   toggleGroup(kind: CandidateKind): void {
@@ -587,6 +610,31 @@ export class ComposerState {
 
   #offerCutShort(): boolean {
     return this.offer?.exact === true && this.completions.answer?.result.truncated === true;
+  }
+
+  #suggestionsToSlideThrough(): Candidate[] {
+    if (this.mode !== "tap" || this.disabled) return [];
+    if (this.selectedChip !== null || this.literalOpen) return [];
+    return groupCandidates(this.offer?.candidates ?? [], {
+      expanded: this.expanded,
+      showingAll: new Set(kindOrder),
+      typed: this.offer?.typed ?? "",
+    }).flatMap((group) => group.shown);
+  }
+
+  #everythingToSlideThrough(): Candidate[] {
+    if (this.pickable.length === 0 || !this.#everyCommandIsKnown()) return this.pickable;
+    const typed = unquoteWord(this.offer?.typed ?? "");
+    return this.commandNames.filter((name) => name.includes(typed)).map(commandCandidate);
+  }
+
+  #everyCommandIsKnown(): boolean {
+    const offered = this.offer?.candidates ?? [];
+    return (
+      this.completions.answer?.result.truncated === true &&
+      this.commandNames.length > 0 &&
+      offered.every((candidate) => candidate.source === "commands")
+    );
   }
 
   #alternativesForChip(): Candidate[] | null {

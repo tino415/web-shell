@@ -19,6 +19,7 @@ export interface Candidate {
   kind: CandidateKind;
   source: CompletionSource;
   appendSpace: boolean;
+  usual?: true;
 }
 
 export interface CompletionRequest {

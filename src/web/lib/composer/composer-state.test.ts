@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import type { CompletionRequest, CompletionResult } from "../../../shared/completion";
+import { commandCandidate } from "../../../shared/command-candidate";
+import type { Candidate, CompletionRequest, CompletionResult } from "../../../shared/completion";
 import { fakeMachine } from "../../demo/fake-machine";
 import { ComposerState, type ComposerOptions } from "./composer-state.svelte";
 
@@ -792,4 +793,145 @@ describe("a word added from outside", () => {
       expect(composer.line.trimEnd()).toBe("echo 'to copy:' source again");
     },
   );
+});
+
+describe("what a slide can pick", () => {
+  const names = (candidates: readonly Candidate[]) => candidates.map(({ label }) => label);
+
+  function answeredWith(answer: Partial<CompletionResult>, options: ComposerOptions = {}) {
+    const complete = async ({ cursor }: CompletionRequest): Promise<CompletionResult> => ({
+      replaceStart: cursor,
+      replaceEnd: cursor,
+      candidates: [],
+      truncated: false,
+      ...answer,
+    });
+    return new ComposerState(
+      {
+        complete,
+        searchHistory: async () => [],
+        onRun: vi.fn(),
+        onSave: vi.fn(),
+        onForget: vi.fn(),
+      },
+      { timing, ...options },
+    );
+  }
+
+  const file = (label: string): Candidate => ({
+    insertText: label,
+    label,
+    kind: "file",
+    source: "files",
+    appendSpace: true,
+  });
+
+  test("leaves the flags out while their group is folded", async () => {
+    const { composer } = composerWith({ line: "git " });
+    await settle();
+    const flags = composer.offer!.candidates.filter(({ kind }) => kind === "flag");
+    expect(flags.length).toBeGreaterThan(0);
+    const flagsPicked = () => composer.pickable.filter(({ kind }) => kind === "flag");
+    expect(flagsPicked()).toEqual([]);
+    composer.toggleGroup("flag");
+    expect(flagsPicked()).toEqual(flags);
+  });
+
+  test("is every member of a group, more than the panel's twelve", async () => {
+    const files = Array.from({ length: 30 }, (_, index) => file(`file-${index}`));
+    const composer = answeredWith({ candidates: files }, { line: "cat " });
+    await settle();
+    expect(composer.groups[0]!.shown).toHaveLength(12);
+    expect(composer.pickable).toEqual(files);
+  });
+
+  test("is nothing with a chip selected, a text open, in type mode or disabled", async () => {
+    const { composer } = composerWith({ line: "git " });
+    await settle();
+    expect(composer.pickable.length).toBeGreaterThan(0);
+
+    composer.selectChip(0);
+    expect(composer.pickable).toEqual([]);
+    expect(composer.everyPickable).toEqual([]);
+    composer.deselectChip();
+    expect(composer.pickable.length).toBeGreaterThan(0);
+
+    composer.openLiteral();
+    expect(composer.pickable).toEqual([]);
+    composer.closeLiteral();
+
+    composer.setMode("type");
+    expect(composer.pickable).toEqual([]);
+    composer.setMode("tap");
+    expect(composer.pickable.length).toBeGreaterThan(0);
+
+    composer.disabled = true;
+    expect(composer.pickable).toEqual([]);
+  });
+
+  test("is every known command holding the text when the answer was cut short", async () => {
+    const composer = answeredWith(
+      { replaceStart: 0, replaceEnd: 1, candidates: [commandCandidate("git")], truncated: true },
+      { line: "g" },
+    );
+    composer.commandNames = ["agit", "git", "gzip", "ls"];
+    await settle();
+    expect(composer.cutShort).toBe(true);
+    expect(names(composer.pickable)).toEqual(["git"]);
+    expect(names(composer.everyPickable)).toEqual(["agit", "git", "gzip"]);
+    expect(composer.everyPickableCutShort).toBe(false);
+  });
+
+  test("is every known command holding the text before the answer for it is in", async () => {
+    const composer = answeredWith(
+      { replaceStart: 0, replaceEnd: 1, candidates: [commandCandidate("git")], truncated: true },
+      { line: "g" },
+    );
+    composer.commandNames = ["agit", "git", "gitk", "gzip"];
+    await settle();
+    composer.typeWord("gi");
+    expect(names(composer.pickable)).toEqual(["git"]);
+    expect(names(composer.everyPickable)).toEqual(["agit", "git", "gitk"]);
+  });
+
+  test("is what the panel holds when the answer is whole or no names are known", async () => {
+    const whole = answeredWith({ candidates: [commandCandidate("git")] });
+    whole.commandNames = ["git", "ls"];
+    const unknown = answeredWith({ candidates: [commandCandidate("git")], truncated: true });
+    await settle();
+    expect(names(whole.everyPickable)).toEqual(["git"]);
+    expect(whole.everyPickableCutShort).toBe(false);
+    expect(names(unknown.everyPickable)).toEqual(["git"]);
+    expect(unknown.everyPickableCutShort).toBe(true);
+  });
+
+  test("is the first files of a folder whose answer was cut short", async () => {
+    const composer = answeredWith({ candidates: [file("a"), file("b")], truncated: true });
+    composer.commandNames = ["git", "ls"];
+    await settle();
+    expect(composer.everyPickable).toEqual(composer.pickable);
+    expect(names(composer.everyPickable)).toEqual(["a", "b"]);
+    expect(composer.everyPickableCutShort).toBe(true);
+  });
+
+  test("goes into the line and unfolds the composer", async () => {
+    const { composer, onRun } = composerWith();
+    await settle();
+    composer.folded = true;
+    composer.pick(candidateNamed(composer, "git"));
+    expect(composer.folded).toBe(false);
+    expect(composer.line).toBe("git ");
+    expect(onRun).not.toHaveBeenCalled();
+  });
+
+  test("shows the line as it will read", async () => {
+    const { composer } = composerWith({ line: "gi | wc" });
+    composer.moveCursor(2);
+    await settle();
+    expect(composer.lineAround(candidateNamed(composer, "git"))).toEqual({
+      before: "",
+      word: "git",
+      after: " | wc",
+    });
+  });
 });
