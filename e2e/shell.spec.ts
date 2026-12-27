@@ -596,7 +596,7 @@ test("a sideways scroll in an unwrapped output leaves the list at the latest", a
   const long = await runLine(shell, "seq -s, 1 200");
   await long.getByRole("button", { name: "Unwrap long lines", exact: true }).click();
   const line = output(long).getByText(/^1,2,3,.*,199,200$/);
-  const { x, y } = (await line.boundingBox())!;
+  const { x, y } = await boxOnceStill(line);
 
   if (isMobile) await swipeLeft(shell, { x: x + 300, y: y + 8 }, 200);
   else {
@@ -711,6 +711,20 @@ async function scrollTheListAsTheLayoutDoes(page: Page): Promise<void> {
     blocks.closest(".list")!.scrollTop -= 40;
     await new Promise((frame) => requestAnimationFrame(() => requestAnimationFrame(frame)));
   });
+}
+
+async function boxOnceStill(shown: Locator): Promise<{ x: number; y: number }> {
+  let before = await shown.boundingBox();
+  await expect(async () => {
+    await shown.evaluate(
+      () => new Promise((frame) => requestAnimationFrame(() => requestAnimationFrame(frame))),
+    );
+    const now = await shown.boundingBox();
+    const isStill = now !== null && now.x === before?.x && now.y === before.y;
+    before = now;
+    expect(isStill).toBe(true);
+  }).toPass();
+  return before!;
 }
 
 async function swipeLeft(page: Page, from: { x: number; y: number }, by: number): Promise<void> {
