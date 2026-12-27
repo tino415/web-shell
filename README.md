@@ -42,6 +42,13 @@ A tap on a word in the output of a finished block picks it: a row above the
 composer adds the word to the command line, copies it, or opens it when it is a
 web address. A word such as `src/main.ts:12` also offers its pieces.
 
+A slide in from the right edge of the screen picks the next word: slide in,
+then up or down through the list in letter order, and lift on the word. When
+the list is too long for the screen, up and down goes by letter and a slide to
+the left goes name by name. Sliding back to the right edge and lifting there
+cancels. Slide list in the menu switches to a list of only what fits the
+screen, the most used first.
+
 ## Layout
 
 | Path                     | What                                                                                      |

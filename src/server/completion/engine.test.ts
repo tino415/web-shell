@@ -35,7 +35,14 @@ describe("command position", () => {
     const result = await completeAt(target, "ls | gi");
     expect(result).toMatchObject({ replaceStart: 5, replaceEnd: 7, truncated: false });
     expect(result.candidates).toEqual([
-      { insertText: "git", label: "git", kind: "command", source: "commands", appendSpace: true },
+      {
+        insertText: "git",
+        label: "git",
+        kind: "command",
+        source: "commands",
+        appendSpace: true,
+        usual: true,
+      },
       { insertText: "gitk", label: "gitk", kind: "command", source: "commands", appendSpace: true },
       { insertText: "agit", label: "agit", kind: "command", source: "commands", appendSpace: true },
     ]);

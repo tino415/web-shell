@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
+  import { defaultSlideList } from "../picker/slide-list";
+  import SlidePicker from "../picker/SlidePicker.svelte";
   import { ComposerState } from "./composer-state.svelte";
   import type { ComposerProps } from "./contract";
   import HistoryPalette from "./HistoryPalette.svelte";
@@ -16,6 +18,8 @@
     session,
     savedLines,
     pickedWord,
+    commandNames,
+    slideList,
     complete,
     searchHistory,
     onRun,
@@ -77,8 +81,15 @@
   });
 
   $effect.pre(() => {
+    const fromOutside = commandNames ?? [];
+    untrack(() => (composer.commandNames = fromOutside));
+  });
+
+  $effect.pre(() => {
     if (pickedWord !== undefined) untrack(() => composer.closeMenu());
   });
+
+  const everything = $derived((slideList ?? defaultSlideList) === "all");
 
   let section: HTMLElement;
 
@@ -118,6 +129,15 @@
   {/if}
   {#if composer.history.isOpen}
     <HistoryPalette {composer} />
+  {/if}
+  {#if composer.mode === "tap" && !composer.history.isOpen}
+    <SlidePicker
+      list={slideList ?? defaultSlideList}
+      items={everything ? composer.everyPickable : composer.pickable}
+      moreOnTheMachine={everything ? composer.everyPickableCutShort : composer.cutShort}
+      lineAround={(candidate) => composer.lineAround(candidate)}
+      onPick={(candidate) => composer.pick(candidate)}
+    />
   {/if}
 </section>
 

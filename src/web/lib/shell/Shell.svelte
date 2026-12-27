@@ -14,6 +14,7 @@
   import { offscreenRenderer } from "../output/output-renderer";
   import { textIsSelected } from "../output/text-is-selected";
   import { WordPick, type TappedWord } from "../output/word-pick.svelte";
+  import { recallSlideList, rememberSlideList, type SlideList } from "../picker/slide-list";
   import { readTerminalLook, type TerminalLook } from "../terminal/terminal-look";
   import { asRem, recallTextSize, rememberTextSize, type TextSize } from "../terminal/text-size";
   import { unreachableSentence } from "./connection-label";
@@ -52,6 +53,7 @@
   let composer: Composer;
   let look = $state.raw<TerminalLook | undefined>(undefined);
   let textSize = $state<TextSize>(recallTextSize());
+  let slideList = $state<SlideList>(recallSlideList());
   let menuOpen = $state(false);
   let filesOpen = $state(false);
   let composerFolded = $state(false);
@@ -208,6 +210,11 @@
     rememberTextSize(size);
   }
 
+  function chooseSlideList(list: SlideList) {
+    slideList = list;
+    rememberSlideList(list);
+  }
+
   async function logOutHere() {
     menuOpen = false;
     if (await shell.logOut(logOut)) onLoggedOut();
@@ -293,6 +300,8 @@
         session={shell.sessionId}
         savedLines={shell.savedLines}
         pickedWord={wordPick.current}
+        {slideList}
+        commandNames={shell.target?.facts?.commandNames}
         complete={(request) => shell.complete(request)}
         searchHistory={(query, limit) => shell.searchHistory(query, limit)}
         onRun={run}
@@ -307,6 +316,8 @@
     {buildId}
     {textSize}
     onTextSize={chooseTextSize}
+    {slideList}
+    onSlideList={chooseSlideList}
     onClose={() => (menuOpen = false)}
     onLogOut={logOutHere}
   />
