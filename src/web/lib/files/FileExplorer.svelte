@@ -1,13 +1,16 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
+  import { SvelteSet } from "svelte/reactivity";
   import type { BrowsedEntry, UnopenedReason } from "../../../shared/files";
   import type { SessionId } from "../../../shared/protocol";
   import type { ShellState } from "../shell/shell-state.svelte";
   import { childOf, crumbsOf } from "./crumbs";
-  import { formatModified, formatSize, kindWords } from "./entry-format";
+  import { kindWords, metaOf } from "./entry-format";
   import EntryIcon from "./EntryIcon.svelte";
   import { FileExplorerState } from "./file-explorer.svelte";
+  import { FileViewerState } from "./file-viewer.svelte";
   import FileName from "./FileName.svelte";
+  import FileViewer from "./FileViewer.svelte";
   import { spellFromHome, spellFromSession } from "./spelled-path";
 
   interface Props {
@@ -15,12 +18,14 @@
     open: boolean;
     onRun(line: string): void;
     onClose(): void;
-    onAddWord(word: string): void;
+    onAddWord(word: string): boolean;
   }
 
   let { shell, open, onRun, onClose, onAddWord }: Props = $props();
 
   const explorer = new FileExplorerState((sessionId, path) => shell.browse(sessionId, path));
+  const viewer = new FileViewerState((sessionId, path) => shell.readFile(sessionId, path));
+  const added = new SvelteSet<string>();
 
   const whyUnopened: Record<UnopenedReason, string> = {
     missing: "This folder is no longer there.",
@@ -33,12 +38,15 @@
   let entries: HTMLUListElement;
   let openedIn: SessionId | undefined;
   let followed: string | undefined;
+  let lastRead = $state<string | undefined>();
+  let pressedOutside = false;
 
   const sessionDirectory = $derived(shell.session?.cwd ?? "/");
   const home = $derived(shell.target?.facts?.home);
   const crumbs = $derived(crumbsOf(explorer.path, home));
   const listing = $derived(explorer.listing);
   const opened = $derived(listing.shows === "entries");
+  const reading = $derived(viewer.file !== undefined);
 
   $effect(() => {
     if (open) untrack(openAtTheSession);
@@ -48,7 +56,7 @@
   $effect(() => {
     if (!open) return;
     if (shell.sessionId !== openedIn) onClose();
-    else if (sessionDirectory !== followed) untrack(followTheSession);
+    else if (viewer.file === undefined && sessionDirectory !== followed) untrack(followTheSession);
   });
 
   $effect(() => {
@@ -60,11 +68,14 @@
     if (openedIn === undefined) return onClose();
     if (!dialog.open) dialog.showModal();
     followed = sessionDirectory;
+    lastRead = undefined;
+    added.clear();
     explorer.open(openedIn, sessionDirectory);
   }
 
   function leave() {
     if (dialog.open) dialog.close();
+    viewer.leave();
     explorer.leave();
   }
 
@@ -80,7 +91,32 @@
 
   function tapEntry(entry: BrowsedEntry) {
     if (entry.kind === "directory") enterFolder(entry.name);
-    else addPath(childOf(explorer.path, entry.name));
+    else openFile(entry);
+  }
+
+  function openFile(entry: BrowsedEntry) {
+    if (openedIn === undefined || listing.shows !== "entries") return;
+    viewer.open(openedIn, explorer.path, listing.files, entry);
+  }
+
+  async function backToTheFolder() {
+    lastRead = viewer.path;
+    if (!rowPaths().includes(lastRead)) explorer.drawAll();
+    viewer.leave();
+    await tick();
+    const row = entries.querySelector<HTMLElement>(".last-read .entry");
+    (row ?? entries).focus();
+  }
+
+  function rowPaths(): string[] {
+    if (listing.shows !== "entries") return [];
+    return listing.rows.map((entry) => childOf(explorer.path, entry.name));
+  }
+
+  function stepBack(event: Event) {
+    if (viewer.file === undefined) return;
+    event.preventDefault();
+    void backToTheFolder();
   }
 
   function enterFolder(name: string) {
@@ -89,8 +125,9 @@
   }
 
   function addPath(path: string) {
-    onAddWord(spellFromSession(path, { directory: sessionDirectory, home }));
-    onClose();
+    const word = spellFromSession(path, { directory: sessionDirectory, home });
+    if (onAddWord(word)) added.add(path);
+    else onClose();
   }
 
   function changeDirectory() {
@@ -98,16 +135,12 @@
     onClose();
   }
 
-  function metaOf(entry: BrowsedEntry): string {
-    const parts: string[] = [];
-    if (entry.isLink) parts.push("link");
-    if (entry.kind !== "directory" && entry.size !== null) parts.push(formatSize(entry.size));
-    if (entry.modifiedAt !== null) parts.push(formatModified(entry.modifiedAt, Date.now()));
-    return parts.join(" · ");
+  function rememberPress(event: PointerEvent) {
+    pressedOutside = event.target === dialog;
   }
 
   function closeOnBackdrop(event: MouseEvent) {
-    if (event.target === dialog) onClose();
+    if (pressedOutside && event.target === dialog) onClose();
   }
 </script>
 
@@ -116,117 +149,156 @@
   class="explorer"
   aria-label="Files"
   onclose={onClose}
+  oncancel={stepBack}
+  onpointerdown={rememberPress}
   onclick={closeOnBackdrop}
 >
   <div class="sheet">
-    <div class="head">
-      <h2>Files</h2>
-      <button
-        type="button"
-        class="toggle"
-        aria-pressed={explorer.showsHidden}
-        onclick={() => (explorer.showsHidden = !explorer.showsHidden)}
-      >
-        Hidden
-      </button>
-      <button type="button" class="close" aria-label="Close files" onclick={onClose}>✕</button>
-    </div>
-    <nav class="trail" aria-label="Folder">
-      <button
-        type="button"
-        class="up"
-        aria-label="Up one folder"
-        disabled={explorer.path === "/"}
-        onclick={() => explorer.up()}
-      >
-        ↑
-      </button>
-      <ol class="crumbs" bind:this={trail}>
-        {#each crumbs as crumb, index (crumb.path)}
-          <li class={{ root: crumb.path === "/" }}>
-            <button
-              type="button"
-              class="crumb"
-              aria-current={index === crumbs.length - 1 ? "true" : undefined}
-              onclick={() => explorer.show(crumb.path)}
-            >
-              <FileName name={crumb.label} />
-            </button>
-          </li>
-        {/each}
-      </ol>
-    </nav>
-    <ul class="entries" aria-label="Entries" tabindex="-1" bind:this={entries}>
-      {#if listing.shows === "loading"}
-        {#if listing.slow}
-          <li class="notice">Still asking the machine…</li>
-        {/if}
-      {:else if listing.shows === "failed"}
-        <li class="notice">
-          <span>Could not read this folder.</span>
-          <button type="button" onclick={() => explorer.retry()}>Try again</button>
-        </li>
-      {:else if listing.shows === "unopened"}
-        <li class="notice">{whyUnopened[listing.reason]}</li>
-      {:else}
-        {#each listing.rows as entry}
-          <li>
-            <button
-              type="button"
-              class="entry"
-              data-kind={entry.kind}
-              aria-label="{entry.name}, {kindWords(entry)}"
-              onclick={() => tapEntry(entry)}
-            >
-              <span class="icon"><EntryIcon kind={entry.kind} /></span>
-              <span class="names">
-                <span class="name"><FileName name={entry.name} /></span>
-                <span class="meta">{metaOf(entry)}</span>
-              </span>
-              {#if entry.kind === "directory"}
-                <span class="chevron" aria-hidden="true">›</span>
-              {/if}
-            </button>
-          </li>
-        {:else}
-          {#if listing.hidden > 0}
-            <li class="notice">
-              <span>Only hidden entries here.</span>
-              <button type="button" onclick={() => (explorer.showsHidden = true)}>
-                Show hidden
+    <div class="browser" inert={reading} aria-hidden={reading}>
+      <div class="head">
+        <h2>Files</h2>
+        <button
+          type="button"
+          class="toggle"
+          aria-pressed={explorer.showsHidden}
+          onclick={() => (explorer.showsHidden = !explorer.showsHidden)}
+        >
+          Hidden
+        </button>
+        <button type="button" class="close" aria-label="Close files" onclick={onClose}>✕</button>
+      </div>
+      <nav class="trail" aria-label="Folder">
+        <button
+          type="button"
+          class="up"
+          aria-label="Up one folder"
+          disabled={explorer.path === "/"}
+          onclick={() => explorer.up()}
+        >
+          ↑
+        </button>
+        <ol class="crumbs" bind:this={trail}>
+          {#each crumbs as crumb, index (crumb.path)}
+            <li class={{ root: crumb.path === "/" }}>
+              <button
+                type="button"
+                class="crumb"
+                aria-current={index === crumbs.length - 1 ? "true" : undefined}
+                onclick={() => explorer.show(crumb.path)}
+              >
+                <FileName name={crumb.label} />
               </button>
             </li>
-          {:else}
-            <li class="notice">This folder is empty.</li>
+          {/each}
+        </ol>
+      </nav>
+      <ul class="entries" aria-label="Entries" tabindex="-1" bind:this={entries}>
+        {#if listing.shows === "loading"}
+          {#if listing.slow}
+            <li class="notice">Still asking the machine…</li>
           {/if}
-        {/each}
-        {#if listing.notDrawn > 0}
+        {:else if listing.shows === "failed"}
           <li class="notice">
-            <button type="button" onclick={() => explorer.drawAll()}>
-              Show all {listing.rows.length + listing.notDrawn}
-            </button>
+            <span>Could not read this folder.</span>
+            <button type="button" onclick={() => explorer.retry()}>Try again</button>
           </li>
+        {:else if listing.shows === "unopened"}
+          <li class="notice">{whyUnopened[listing.reason]}</li>
+        {:else}
+          {#each listing.rows as entry}
+            {const path = $derived(childOf(explorer.path, entry.name))}
+            <li class={["item", { "last-read": path === lastRead }]}>
+              <button
+                type="button"
+                class="entry"
+                data-kind={entry.kind}
+                aria-label="{entry.name}, {kindWords(entry)}"
+                onclick={() => tapEntry(entry)}
+              >
+                <span class="icon"><EntryIcon kind={entry.kind} /></span>
+                <span class="names">
+                  <span class="name"><FileName name={entry.name} /></span>
+                  <span class="meta">{metaOf(entry, Date.now())}</span>
+                </span>
+                {#if entry.kind === "directory"}
+                  <span class="chevron" aria-hidden="true">›</span>
+                {/if}
+              </button>
+              {#if entry.kind !== "directory"}
+                <button
+                  type="button"
+                  class="put"
+                  aria-label="Add {entry.name}"
+                  disabled={added.has(path)}
+                  onclick={() => addPath(path)}
+                >
+                  {added.has(path) ? "✓" : "+"}
+                </button>
+              {/if}
+            </li>
+          {:else}
+            {#if listing.hidden > 0}
+              <li class="notice">
+                <span>Only hidden entries here.</span>
+                <button type="button" onclick={() => (explorer.showsHidden = true)}>
+                  Show hidden
+                </button>
+              </li>
+            {:else}
+              <li class="notice">This folder is empty.</li>
+            {/if}
+          {/each}
+          {#if listing.notDrawn > 0}
+            <li class="notice">
+              <button type="button" onclick={() => explorer.drawAll()}>
+                Show all {listing.rows.length + listing.notDrawn}
+              </button>
+            </li>
+          {/if}
+          {#if listing.truncated}
+            <li class="notice">
+              The machine sent the first {listing.rows.length + listing.notDrawn + listing.hidden} entries.
+            </li>
+          {/if}
         {/if}
-        {#if listing.truncated}
-          <li class="notice">
-            The machine sent the first {listing.rows.length + listing.notDrawn + listing.hidden} entries.
-          </li>
-        {/if}
+      </ul>
+      {#if added.size > 0}
+        <div class="added">
+          <span role="status">
+            {added.size === 1 ? "1 path added" : `${added.size} paths added`}
+          </span>
+          <button type="button" class="done" onclick={onClose}>Done</button>
+        </div>
       {/if}
-    </ul>
-    <div class="foot">
-      <button type="button" class="add" disabled={!opened} onclick={() => addPath(explorer.path)}>
-        Add path
-      </button>
-      <button
-        type="button"
-        class="go"
-        disabled={!opened || explorer.path === sessionDirectory}
-        onclick={changeDirectory}
-      >
-        cd here
-      </button>
+      <div class="foot">
+        <button
+          type="button"
+          class="add"
+          disabled={!opened || added.has(explorer.path)}
+          onclick={() => addPath(explorer.path)}
+        >
+          {added.has(explorer.path) ? "✓ Added" : "Add path"}
+        </button>
+        <button
+          type="button"
+          class="go"
+          disabled={!opened || added.size > 0 || explorer.path === sessionDirectory}
+          onclick={changeDirectory}
+        >
+          cd here
+        </button>
+      </div>
     </div>
+    {#if viewer.file}
+      <FileViewer
+        {viewer}
+        file={viewer.file}
+        added={added.has(viewer.path)}
+        onAdd={() => addPath(viewer.path)}
+        onBack={() => void backToTheFolder()}
+        {onClose}
+      />
+    {/if}
   </div>
 </dialog>
 
@@ -248,8 +320,8 @@
   }
 
   .sheet {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
     block-size: 85dvh;
     padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
     border: 1px solid var(--color-border);
@@ -257,6 +329,16 @@
     border-radius: var(--radius) var(--radius) 0 0;
     background: var(--color-surface);
     overflow: hidden;
+  }
+
+  .sheet > :global(*) {
+    grid-area: 1 / 1;
+  }
+
+  .browser {
+    display: flex;
+    flex-direction: column;
+    min-block-size: 0;
   }
 
   button {
@@ -390,15 +472,25 @@
     background: var(--color-bg);
   }
 
+  .item {
+    display: flex;
+    align-items: stretch;
+    border-block-end: 1px solid color-mix(in srgb, var(--color-border) 50%, transparent);
+  }
+
+  .item.last-read {
+    box-shadow: inset 3px 0 0 var(--color-accent);
+  }
+
   .entry {
     display: flex;
+    flex: 1 1 auto;
     align-items: center;
     gap: var(--space-3);
-    inline-size: 100%;
+    min-inline-size: 0;
     min-block-size: 52px;
     padding: var(--space-1) var(--space-3);
     border: 0;
-    border-block-end: 1px solid color-mix(in srgb, var(--color-border) 50%, transparent);
     background: none;
     text-align: start;
   }
@@ -452,6 +544,25 @@
     color: var(--color-muted);
   }
 
+  .put {
+    flex: none;
+    inline-size: 52px;
+    border: 0;
+    border-inline-start: 1px solid color-mix(in srgb, var(--color-border) 50%, transparent);
+    background: none;
+    color: var(--color-accent);
+    font-size: 1.25rem;
+  }
+
+  .put:focus-visible {
+    outline-offset: -2px;
+  }
+
+  .put:disabled {
+    color: var(--color-ok);
+    font-size: 1rem;
+  }
+
   .notice {
     display: flex;
     flex-wrap: wrap;
@@ -465,6 +576,26 @@
   .notice button {
     min-block-size: var(--size-tap);
     padding: 0 var(--space-3);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius);
+    background: var(--color-raised);
+    color: var(--color-text);
+  }
+
+  .added {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: space-between;
+    padding: var(--space-1) var(--space-3);
+    border-block-start: 1px solid var(--color-border);
+    color: var(--color-ok);
+    font-size: 0.875rem;
+  }
+
+  .done {
+    min-block-size: var(--size-tap);
+    padding: 0 var(--space-4);
     border: 1px solid var(--color-border);
     border-radius: var(--radius);
     background: var(--color-raised);

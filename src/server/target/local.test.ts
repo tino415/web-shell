@@ -206,6 +206,95 @@ describe("browseDirectory", () => {
   });
 });
 
+describe("readFile", () => {
+  function fileWith(content: string | Buffer, name = "file"): string {
+    const path = join(directories.make(), name);
+    writeFileSync(path, content);
+    return path;
+  }
+
+  it("brings a short text back whole", async () => {
+    expect(await target.readFile(fileWith("café\ntwo lines\n"))).toEqual({
+      read: true,
+      text: "café\ntwo lines\n",
+      truncated: false,
+    });
+  });
+
+  it("cuts a file one byte above the limit and none at the limit", async () => {
+    const whole = "x".repeat(128_000);
+    expect(await target.readFile(fileWith(whole))).toEqual({
+      read: true,
+      text: whole,
+      truncated: false,
+    });
+    expect(await target.readFile(fileWith(`${whole}y`))).toEqual({
+      read: true,
+      text: whole,
+      truncated: true,
+    });
+  });
+
+  it("leaves out a character the limit cuts in half", async () => {
+    const before = "x".repeat(127_999);
+    expect(await target.readFile(fileWith(`${before}é and more`))).toEqual({
+      read: true,
+      text: before,
+      truncated: true,
+    });
+  });
+
+  it("reads UTF-16 with its mark in both byte orders", async () => {
+    const littleEndian = Buffer.from("\ufeff<batch>é</batch>", "utf16le");
+    const bigEndian = Buffer.from(littleEndian).swap16();
+    const reading = { read: true, text: "<batch>é</batch>", truncated: false };
+    expect(await target.readFile(fileWith(littleEndian))).toEqual(reading);
+    expect(await target.readFile(fileWith(bigEndian))).toEqual(reading);
+  });
+
+  it("takes a file with a zero byte for no text", async () => {
+    expect(await target.readFile(fileWith("PNG\0data"))).toEqual({
+      read: false,
+      reason: "notText",
+    });
+  });
+
+  it("opens no pipe, folder or broken link", async () => {
+    const directory = directories.make();
+    execFileSync("mkfifo", [join(directory, "pipe")]);
+    symlinkSync("nowhere", join(directory, "broken"));
+    const refused = { read: false, reason: "notAFile" };
+    expect(await target.readFile(join(directory, "pipe"))).toEqual(refused);
+    expect(await target.readFile(directory)).toEqual(refused);
+    expect(await target.readFile(join(directory, "broken"))).toEqual(refused);
+  });
+
+  it("says that a file is gone", async () => {
+    expect(await target.readFile(join(directories.make(), "gone"))).toEqual({
+      read: false,
+      reason: "missing",
+    });
+  });
+
+  it.skipIf(process.getuid?.() === 0)("is denied a locked file", async () => {
+    const locked = fileWith("secret");
+    chmodSync(locked, 0o000);
+    expect(await target.readFile(locked)).toEqual({ read: false, reason: "denied" });
+  });
+
+  it.each(["-dash", "a b", "new\nline"])("reads a file named %j", async (name) => {
+    expect(await target.readFile(fileWith("text", name))).toMatchObject({ text: "text" });
+  });
+
+  it("reads a file whose size the machine gives as zero", async () => {
+    expect(await target.readFile("/proc/version")).toEqual({
+      read: true,
+      text: expect.stringMatching(/^Linux version /),
+      truncated: false,
+    });
+  });
+});
+
 describe("capture", () => {
   it("returns stdout and the exit code, drops stderr and reads nothing", async () => {
     expect(

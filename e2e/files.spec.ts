@@ -26,13 +26,32 @@ test("Files walks folders, runs cd and adds a path to the line", async ({ shell 
 
   await openFiles(shell);
   await files.getByRole("button", { name: "Up one folder" }).click();
-  await files.getByRole("button", { name: "two words.txt, file" }).click();
+  await files.getByRole("button", { name: "Add two words.txt" }).click();
+  await screenshot(shell, "files-added");
+  await files.getByRole("button", { name: "Done" }).click();
   await expect(files).toBeHidden();
   await expect(composer(shell).getByRole("combobox", { name: "Command line" })).toHaveValue(
     "'/tmp/files-walk/two words.txt'",
   );
   const cleared = await runLine(shell, "cd && rm -rf /tmp/files-walk");
   await expect(status(cleared).getByLabel("exit 0")).toBeVisible();
+});
+
+test("a file is read, and Escape goes back to the list before it closes the sheet", async ({
+  shell,
+}) => {
+  await inAFolderWith(shell, "a.xml", "b.xml");
+  const files = await openFiles(shell);
+  await files.getByRole("button", { name: "a.xml, file", exact: true }).click();
+  const text = files.getByRole("region", { name: "Text of the file" });
+  await expect(text).toHaveText("one");
+  await expect(text).toBeFocused();
+  await expect(rows(files)).toHaveCount(0);
+  await shell.keyboard.press("Escape");
+  await expect(rows(files)).toHaveCount(2);
+  await expect(rows(files).nth(0)).toBeFocused();
+  await shell.keyboard.press("Escape");
+  await expect(files).toBeHidden();
 });
 
 test("a tap outside the sheet closes it and a tap inside does not", async ({ shell }) => {
@@ -84,7 +103,9 @@ test("a line that ends in a backslash takes no file", async ({ shell }) => {
   await inAFolderWith(shell, "second.txt");
   const commandLine = commandLineOf(shell);
   await commandLine.fill("cat first\\");
-  await pickFile(shell, "second.txt");
+  const files = await openFiles(shell);
+  await files.getByRole("button", { name: "Add second.txt" }).click();
+  await expect(files).toBeHidden();
   await expect(
     shell.getByRole("status").filter({ hasText: "Could not add the path" }),
   ).toBeVisible();
@@ -123,7 +144,8 @@ async function inAFolderWith(page: Page, ...names: string[]): Promise<void> {
 
 async function pickFile(page: Page, name: string): Promise<void> {
   const files = await openFiles(page);
-  await files.getByRole("button", { name: `${name}, file`, exact: true }).click();
+  await files.getByRole("button", { name: `Add ${name}`, exact: true }).click();
+  await files.getByRole("button", { name: "Done" }).click();
   await expect(files).toBeHidden();
 }
 
@@ -139,7 +161,9 @@ async function openFiles(page: Page): Promise<Locator> {
 }
 
 function rows(files: Locator): Locator {
-  return files.getByRole("list", { name: "Entries" }).getByRole("button");
+  return files.getByRole("list", { name: "Entries" }).getByRole("button", {
+    name: /, (folder|file)$/,
+  });
 }
 
 function directoryInHeader(page: Page, directory: string): Locator {

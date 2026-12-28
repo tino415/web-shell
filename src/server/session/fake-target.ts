@@ -1,4 +1,4 @@
-import type { DirectoryReading } from "../../shared/files";
+import type { DirectoryReading, FileReading } from "../../shared/files";
 import type { MachineFacts, TargetStatus, TargetSummary } from "../../shared/machine";
 import type { BlockSignal, HistoryEntry, SessionId, TerminalSize } from "../../shared/protocol";
 import type {
@@ -63,6 +63,7 @@ export class FakeTarget implements Target {
   readonly closedSessions: SessionId[] = [];
   readonly blocks: FakeBlockProcess[] = [];
   readonly readings = new Map<string, DirectoryReading>();
+  readonly files = new Map<string, FileReading>();
   private readonly statusListeners = new Set<(summary: TargetSummary) => void>();
 
   constructor(readonly id = "local") {}
@@ -130,6 +131,10 @@ export class FakeTarget implements Target {
 
   async browseDirectory(path: string): Promise<DirectoryReading> {
     return this.readings.get(path) ?? { opened: false, reason: "missing" };
+  }
+
+  async readFile(path: string): Promise<FileReading> {
+    return this.files.get(path) ?? { read: false, reason: "missing" };
   }
 
   async capture(): Promise<CapturedRun> {

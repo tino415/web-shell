@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
-import type { DirectoryReading } from "../../shared/files";
+import type { DirectoryReading, FileReading } from "../../shared/files";
+import { fileReadLimit } from "../../shared/file-read-limit";
 import type { MachineFacts, TargetKind, TargetStatus, TargetSummary } from "../../shared/machine";
 import type { BlockSignal, SessionId, TerminalSize } from "../../shared/protocol";
 import {
@@ -19,6 +20,7 @@ import {
 } from "./blockSignals";
 import { completionWords } from "./completionWords";
 import { parseDirectoryReading } from "./directory-reading";
+import { parseFileReading } from "./file-reading";
 import { PendingBlock } from "./pendingBlock";
 import type {
   BashCompletionAnswer,
@@ -48,6 +50,7 @@ const captureMarginMs = 5_000;
 const signalCommandDeadlineMs = 5_000;
 const browseLimit = 5000;
 const browseTimeoutMs = 5_000;
+const readTimeoutMs = 5_000;
 
 const answerWithoutSpec: BashCompletionAnswer = {
   words: [],
@@ -208,6 +211,13 @@ export class AgentTarget implements Target {
   async browseDirectory(path: string): Promise<DirectoryReading> {
     return parseDirectoryReading(
       await this.#client.request("browse-directory", [path, String(browseLimit)], browseTimeoutMs),
+    );
+  }
+
+  async readFile(path: string): Promise<FileReading> {
+    return parseFileReading(
+      await this.#client.request("read-file", [path, String(fileReadLimit + 1)], readTimeoutMs),
+      fileReadLimit,
     );
   }
 

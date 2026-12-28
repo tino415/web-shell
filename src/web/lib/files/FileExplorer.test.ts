@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { BrowsedEntry, DirectoryReading, EntryKind } from "../../../shared/files";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import type { BrowsedEntry, DirectoryReading, EntryKind, FileReading } from "../../../shared/files";
 import type { MachineFacts, TargetSummary } from "../../../shared/machine";
 import type { ClientMessage, SessionSummary } from "../../../shared/protocol";
 import { Connection } from "../connection/connection";
@@ -35,7 +35,7 @@ let connection: Connection;
 let socket: FakeSocket;
 let shell: ShellState;
 let onClose: () => void;
-let onAddWord: (word: string) => void;
+let onAddWord: Mock<(word: string) => boolean>;
 let setOpen: (open: boolean) => Promise<void>;
 
 beforeEach(async () => {
@@ -62,7 +62,7 @@ beforeEach(async () => {
   });
   await settle();
   onClose = vi.fn();
-  onAddWord = vi.fn();
+  onAddWord = vi.fn(() => true);
   HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
     this.open = true;
   };
@@ -109,6 +109,38 @@ async function answer(reading: DirectoryReading): Promise<void> {
 
 async function answerWith(...entries: BrowsedEntry[]): Promise<void> {
   await answer({ opened: true, entries, truncated: false });
+}
+
+function readPaths(): string[] {
+  return socket.sent.flatMap((message) => (message.type === "readFile" ? [message.path] : []));
+}
+
+async function answerRead(reading: FileReading): Promise<void> {
+  socket.receive({ type: "fileRead", requestId: requestIdOf(socket.lastSent()), reading });
+  await settle();
+}
+
+async function answerWithText(text: string): Promise<void> {
+  await answerRead({ read: true, text, truncated: false });
+}
+
+async function failLastRequest(): Promise<void> {
+  const requestId = requestIdOf(socket.lastSent());
+  socket.receive({ type: "failed", requestId, message: "took longer than 5000 ms" });
+  await settle();
+}
+
+async function goBackByGesture(): Promise<{ closes: boolean }> {
+  const closes = await fireEvent(
+    screen.getByRole("dialog", { name: "Files" }),
+    new Event("cancel", { cancelable: true }),
+  );
+  await settle();
+  return { closes };
+}
+
+function shownText(): string {
+  return screen.getByRole("region", { name: "Text of the file" }).textContent?.trim() ?? "";
 }
 
 async function tap(name: string): Promise<void> {
@@ -183,18 +215,48 @@ describe("walking folders", () => {
 });
 
 describe("using a path", () => {
-  it("adds a tapped file and closes", async () => {
-    await answerWith(entry("two words.txt"));
-    await tap("two words.txt, file");
+  it("adds a file by the plus on its row and stays open", async () => {
+    await answerWith(entry("two words.txt"), entry("b.xml"));
+    await tap("Add two words.txt");
     expect(onAddWord).toHaveBeenCalledExactlyOnceWith("'two words.txt'");
+    expect(isOff("Add two words.txt")).toBe(true);
+    expect(screen.getByRole("status").textContent).toBe("1 path added");
+    await tap("Add b.xml");
+    expect(screen.getByRole("status").textContent).toBe("2 paths added");
+    expect(onClose).not.toHaveBeenCalled();
+    await tap("Done");
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it("closes when the line takes no path, whose message is under the sheet", async () => {
+    onAddWord.mockReturnValue(false);
+    await answerWith(entry("a.xml"));
+    await tap("Add a.xml");
+    expect(onClose).toHaveBeenCalled();
+    expect(isOff("Add a.xml")).toBe(false);
+  });
+
+  it("has no plus on a folder", async () => {
+    await answerWith(entry("src", "directory"));
+    expect(screen.queryByRole("button", { name: "Add src" })).toBeNull();
+  });
+
+  it("forgets what was added when it opens again", async () => {
+    await answerWith(entry("a.xml"));
+    await tap("Add a.xml");
+    await setOpen(false);
+    await setOpen(true);
+    await answerWith(entry("a.xml"));
+    expect(isOff("Add a.xml")).toBe(false);
+    expect(screen.queryByRole("status")).toBeNull();
   });
 
   it("adds the folder shown", async () => {
     await answerWith();
     await tap("Add path");
     expect(onAddWord).toHaveBeenCalledExactlyOnceWith(".");
-    expect(onClose).toHaveBeenCalled();
+    expect(isOff("✓ Added")).toBe(true);
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it("runs cd to the folder shown and closes", async () => {
@@ -210,10 +272,175 @@ describe("using a path", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it("has no cd once a path was added", async () => {
+    await answerWith(entry("a.xml"), entry("src", "directory"));
+    await tap("Add a.xml");
+    await tap("src, folder");
+    await answerWith();
+    expect(isOff("cd here")).toBe(true);
+  });
+
   it("has no cd to the session's own folder", async () => {
     await answerWith();
     expect(isOff("cd here")).toBe(true);
     expect(isOff("Add path")).toBe(false);
+  });
+});
+
+describe("reading a file", () => {
+  const threeFiles = [entry("a.xml"), entry("b.xml"), entry("c.xml")];
+
+  it("shows the text of a tapped file and adds nothing", async () => {
+    await answerWith(entry("a.xml"));
+    await tap("a.xml, file");
+    expect(socket.lastSent()).toMatchObject({
+      type: "readFile",
+      sessionId: "s1",
+      path: `${directory}/a.xml`,
+    });
+    await answerWithText("<batch>&amp;</batch>\n");
+    expect(shownText()).toBe("<batch>&amp;</batch>");
+    expect(onAddWord).not.toHaveBeenCalled();
+  });
+
+  it("adds the file shown", async () => {
+    await answerWith(entry("a.xml"));
+    await tap("a.xml, file");
+    await tap("Add path");
+    expect(onAddWord).toHaveBeenCalledExactlyOnceWith("a.xml");
+    expect(isOff("✓ Added")).toBe(true);
+    expect(onClose).not.toHaveBeenCalled();
+    await tap("Back to the folder");
+    expect(isOff("Add a.xml")).toBe(true);
+  });
+
+  it("walks the files beside it and skips folders", async () => {
+    await answerWith(entry("src", "directory"), entry("a.xml"), entry("b.xml"));
+    await tap("a.xml, file");
+    await answerWithText("first");
+    expect(screen.getByText(/^1 of 2 · /)).toBeTruthy();
+    expect(isOff("Previous file")).toBe(true);
+    await tap("Next file");
+    expect(shownText()).toBe("");
+    await answerWithText("second");
+    expect(shownText()).toBe("second");
+    expect(readPaths()).toEqual([`${directory}/a.xml`, `${directory}/b.xml`]);
+    expect(isOff("Next file")).toBe(true);
+    expect(isOff("Previous file")).toBe(false);
+  });
+
+  it("asks only for the last file of several taps on Next", async () => {
+    await answerWith(...threeFiles);
+    await tap("a.xml, file");
+    await tap("Next file");
+    await tap("Next file");
+    expect(readPaths()).toEqual([`${directory}/a.xml`]);
+    await answerWithText("first");
+    expect(shownText()).toBe("");
+    expect(readPaths()).toEqual([`${directory}/a.xml`, `${directory}/c.xml`]);
+    await answerWithText("third");
+    expect(shownText()).toBe("third");
+  });
+
+  it("goes back to the list by the back gesture and closes by the next one", async () => {
+    await answerWith(...threeFiles);
+    await tap("a.xml, file");
+    expect(screen.queryByRole("list", { name: "Entries" })).toBeNull();
+    expect(await goBackByGesture()).toEqual({ closes: false });
+    expect(rowNames()).toEqual(["a.xml, file", "b.xml, file", "c.xml, file"]);
+    expect(await goBackByGesture()).toEqual({ closes: true });
+  });
+
+  it("puts the focus on the file read last when it goes back", async () => {
+    await answerWith(...threeFiles);
+    await tap("a.xml, file");
+    expect(document.activeElement).toBe(screen.getByRole("region", { name: "Text of the file" }));
+    await tap("Next file");
+    await tap("Back to the folder");
+    await settle();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "b.xml, file" }));
+  });
+
+  it("draws the row of a file read beyond the first 300", async () => {
+    await answerWith(...Array.from({ length: 302 }, (_, index) => entry(`file${index}`)));
+    await tap("file299, file");
+    await tap("Next file");
+    await tap("Back to the folder");
+    await settle();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "file300, file" }));
+  });
+
+  it("follows a cd of the session only after Back", async () => {
+    await answerWith(entry("a.xml"));
+    await tap("a.xml, file");
+    await answerWithText("first");
+    socket.receive({ type: "sessionChanged", session: { ...inTheRepo, cwd: "/etc" } });
+    await settle();
+    expect(shownText()).toBe("first");
+    expect(browsedPaths()).toEqual([directory]);
+    await tap("Back to the folder");
+    await settle();
+    expect(browsedPaths()).toEqual([directory, "/etc"]);
+    expect(document.activeElement).toBe(screen.getByRole("list", { name: "Entries" }));
+  });
+
+  it("opens on the list after it was closed on a file", async () => {
+    await answerWith(entry("a.xml"));
+    await tap("a.xml, file");
+    await setOpen(false);
+    await setOpen(true);
+    await answerWith(entry("a.xml"));
+    expect(rowNames()).toEqual(["a.xml, file"]);
+    expect(screen.queryByRole("region", { name: "File" })).toBeNull();
+  });
+
+  it.each([
+    [5_300_000, "The first 128 kB of 5.3 MB."],
+    [128_001, "The first 128 kB."],
+    [0, "The first 128 kB."],
+    [null, "The first 128 kB."],
+  ])("says how much of a cut file of %s bytes it shows", async (size, words) => {
+    await answerWith({ ...entry("dump.xml"), size });
+    await tap("dump.xml, file");
+    await answerRead({ read: true, text: "<dump>", truncated: true });
+    expect(screen.getByText(words)).toBeTruthy();
+  });
+
+  it.each([
+    ["missing", "This file is no longer there."],
+    ["notAFile", "This is not a regular file."],
+    ["denied", "No permission to read this file."],
+    ["notText", "This is not a text file."],
+  ] as const)("says why a %s file is not shown", async (reason, words) => {
+    await answerWith(entry("a.xml"));
+    await tap("a.xml, file");
+    await answerRead({ read: false, reason });
+    expect(shownText()).toBe(words);
+  });
+
+  it("says that a file is empty", async () => {
+    await answerWith(entry("a.xml"));
+    await tap("a.xml, file");
+    await answerWithText("");
+    expect(shownText()).toBe("This file is empty.");
+  });
+
+  it("asks again after a failure", async () => {
+    await answerWith(entry("a.xml"));
+    await tap("a.xml, file");
+    await failLastRequest();
+    expect(screen.getByText("Could not read this file.")).toBeTruthy();
+    await tap("Try again");
+    await answerWithText("read now");
+    expect(shownText()).toBe("read now");
+    expect(readPaths()).toEqual([`${directory}/a.xml`, `${directory}/a.xml`]);
+  });
+
+  it("says that the machine is still being asked after a second and a half", async () => {
+    await answerWith(entry("a.xml"));
+    await tap("a.xml, file");
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(shownText()).toBe("Still asking the machine…");
   });
 });
 
@@ -250,12 +477,7 @@ describe("what a folder shows", () => {
   });
 
   it("asks again after a failure", async () => {
-    socket.receive({
-      type: "failed",
-      requestId: requestIdOf(socket.lastSent()),
-      message: "browse-directory took longer than 5000 ms",
-    });
-    await settle();
+    await failLastRequest();
     expect(screen.getByText("Could not read this folder.")).toBeTruthy();
     const askedBefore = browsedPaths();
     await tap("Try again");
@@ -280,7 +502,9 @@ describe("spaces in names", () => {
   const spacesMarkedIn = (element: Element) =>
     [...element.querySelectorAll(".space")].map((space) => space.textContent);
   const entryButtons = () =>
-    within(screen.getByRole("list", { name: "Entries" })).getAllByRole("button");
+    within(screen.getByRole("list", { name: "Entries" })).getAllByRole("button", {
+      name: / (folder|file)$/,
+    });
 
   it("marks the spaces of a row that would be lost in the text", async () => {
     await answerWith(entry("a b"), entry("a  b"), entry("c "), entry("d\ne"));

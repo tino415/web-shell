@@ -45,6 +45,7 @@ export interface AnswerTo {
   complete: MessageOf<"completion">;
   history: MessageOf<"historyResult">;
   browse: MessageOf<"browsed">;
+  readFile: MessageOf<"fileRead">;
   connectTarget: MessageOf<"ok">;
   saveCommand: MessageOf<"ok">;
   forgetCommand: MessageOf<"ok">;

@@ -1,5 +1,5 @@
 import type { CompletionRequest, CompletionResult } from "./completion";
-import type { DirectoryReading } from "./files";
+import type { DirectoryReading, FileReading } from "./files";
 import type { TargetSummary } from "./machine";
 
 export type SessionId = string;
@@ -59,6 +59,7 @@ export type ClientMessage =
   | ({ type: "complete"; requestId: RequestId; sessionId: SessionId } & CompletionRequest)
   | { type: "history"; requestId: RequestId; sessionId: SessionId; query: string; limit: number }
   | { type: "browse"; requestId: RequestId; sessionId: SessionId; path: string }
+  | { type: "readFile"; requestId: RequestId; sessionId: SessionId; path: string }
   | { type: "connectTarget"; requestId: RequestId; targetId: string }
   | { type: "saveCommand"; requestId: RequestId; line: string }
   | { type: "forgetCommand"; requestId: RequestId; line: string };
@@ -83,6 +84,7 @@ export type ServerMessage =
   | { type: "completion"; requestId: RequestId; result: CompletionResult }
   | { type: "historyResult"; requestId: RequestId; entries: HistoryEntry[] }
   | { type: "browsed"; requestId: RequestId; reading: DirectoryReading }
+  | { type: "fileRead"; requestId: RequestId; reading: FileReading }
   | { type: "savedCommands"; commands: SavedCommand[] }
   | { type: "ok"; requestId: RequestId }
   | { type: "failed"; requestId: RequestId; message: string };

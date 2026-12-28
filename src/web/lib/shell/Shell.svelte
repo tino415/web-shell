@@ -126,9 +126,11 @@
     await closeRow();
   }
 
-  function addPath(raw: string) {
-    if (!composer.addWord(raw)) return tellNotAdded("path");
-    showComposer();
+  function addPath(raw: string): boolean {
+    const added = composer.addWord(raw);
+    if (added) showComposer();
+    else tellNotAdded("path");
+    return added;
   }
 
   function tellNotAdded(what: string) {

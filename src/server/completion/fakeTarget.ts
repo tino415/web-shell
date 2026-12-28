@@ -1,4 +1,4 @@
-import type { DirectoryReading } from "../../shared/files";
+import type { DirectoryReading, FileReading } from "../../shared/files";
 import type { MachineFacts, TargetSummary } from "../../shared/machine";
 import type {
   BashCompletionAnswer,
@@ -83,6 +83,10 @@ export class FakeCompletionTarget implements Target {
   }
 
   async browseDirectory(): Promise<DirectoryReading> {
+    throw new Error("not faked");
+  }
+
+  async readFile(): Promise<FileReading> {
     throw new Error("not faked");
   }
 
