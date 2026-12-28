@@ -4,7 +4,7 @@ export const focusRow = 46;
 export const fineRow = 14;
 export const rowsEnlargedEachSide = 3.5;
 
-const tallestTopMargin = 78;
+const topMargin = 78;
 const tallestBottomMargin = 84;
 const smallestRowDrawn = 3;
 const smallestRowDrawnFarFromTheFocus = 4;
@@ -40,7 +40,7 @@ export interface RowBox {
 
 export function trackFor(screenHeight: number): Track {
   return {
-    top: Math.min(tallestTopMargin, screenHeight * 0.12),
+    top: topMargin,
     bottom: screenHeight - Math.min(tallestBottomMargin, screenHeight * 0.13),
   };
 }

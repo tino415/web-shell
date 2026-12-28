@@ -24,9 +24,9 @@ describe("the track", () => {
     expect(track).toEqual({ top: 78, bottom: 698 });
   });
 
-  it("gives a low screen smaller margins", () => {
+  it("keeps the banner's room on a low screen", () => {
     const low = trackFor(400);
-    expect(low.top).toBeCloseTo(48);
+    expect(low.top).toBe(78);
     expect(low.bottom).toBeCloseTo(348);
   });
 
