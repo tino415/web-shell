@@ -107,20 +107,32 @@ describe("the rows drawn", () => {
     const end = fisheye.top + count * fisheye.row;
     for (let height = fisheye.top; height < end; height += 0.5) {
       const focus = placeAtHeight(height, fisheye, track);
-      const rows = rowsAround({ focus, focusHeight: height, row: fisheye.row }, count, 782);
+      const rows = rowsAround(
+        { focus, focusHeight: height, row: fisheye.row, ceiling: 0 },
+        count,
+        782,
+      );
       expect(rowHolding(rows, height)).toBe(Math.floor(focus));
     }
   });
 
   it("are at least 14px high for the focus and two each side in a list of 6px rows", () => {
-    const rows = rowsAround({ focus: 50.5, focusHeight: 388, row: 6 }, 103, screenHeight);
+    const rows = rowsAround(
+      { focus: 50.5, focusHeight: 388, row: 6, ceiling: 0 },
+      103,
+      screenHeight,
+    );
     const enlarged = rows.filter(({ index }) => index >= 48 && index <= 52);
     expect(enlarged.map(({ index }) => index)).toEqual([48, 49, 50, 51, 52]);
     for (const { height } of enlarged) expect(height).toBeGreaterThanOrEqual(14);
   });
 
   it("follow each other without a gap", () => {
-    const rows = rowsAround({ focus: 50.2, focusHeight: 388, row: 6 }, 103, screenHeight);
+    const rows = rowsAround(
+      { focus: 50.2, focusHeight: 388, row: 6, ceiling: 0 },
+      103,
+      screenHeight,
+    );
     rows.slice(1).forEach((row, before) => {
       expect(row.index).toBe(rows[before]!.index + 1);
       expect(row.top).toBeCloseTo(rows[before]!.top + rows[before]!.height);
@@ -128,7 +140,68 @@ describe("the rows drawn", () => {
   });
 
   it("are only the enlarged ones in a list too long to read", () => {
-    const rows = rowsAround({ focus: 630.5, focusHeight: 388, row: 0.5 }, 1260, screenHeight);
+    const rows = rowsAround(
+      { focus: 630.5, focusHeight: 388, row: 0.5, ceiling: 0 },
+      1260,
+      screenHeight,
+    );
     expect(rows.map(({ index }) => index)).toEqual([628, 629, 630, 631, 632]);
+  });
+});
+
+describe("the rows drawn under a ceiling", () => {
+  const underTheCeiling = { focusHeight: 80, row: 0.3, ceiling: 78 };
+  const rowOf = (rows: RowBox[], index: number) => rows.find((row) => row.index === index)!;
+
+  it("hold the name under the finger a row below the ceiling", () => {
+    const rows = rowsAround({ ...underTheCeiling, focus: 4.5 }, 878, screenHeight);
+    expect(rowOf(rows, 4).top).toBeCloseTo(101);
+    expect(rowOf(rows, 4).height).toBeCloseTo(46);
+  });
+
+  it("start the first name at the ceiling", () => {
+    const rows = rowsAround({ ...underTheCeiling, focus: 0.9 }, 878, screenHeight);
+    expect(rowOf(rows, 0).top).toBeCloseTo(78);
+  });
+
+  it("never start the name under the finger above the ceiling", () => {
+    for (let focus = 0; focus < 12; focus += 0.01) {
+      const rows = rowsAround({ ...underTheCeiling, focus }, 878, screenHeight);
+      expect(rowOf(rows, Math.floor(focus)).top).toBeGreaterThanOrEqual(78 - 1e-9);
+    }
+  });
+
+  it("move no row by a jump when the next name comes under the finger", () => {
+    const before = rowsAround({ ...underTheCeiling, focus: 4.999 }, 878, screenHeight);
+    const after = rowsAround({ ...underTheCeiling, focus: 5.001 }, 878, screenHeight);
+    expect(Math.abs(rowOf(after, 5).top - rowOf(before, 5).top)).toBeLessThan(0.2);
+    const first = rowsAround({ ...underTheCeiling, focus: 0.999 }, 878, screenHeight);
+    const second = rowsAround({ ...underTheCeiling, focus: 1.001 }, 878, screenHeight);
+    expect(Math.abs(rowOf(second, 1).top - rowOf(first, 1).top)).toBeLessThan(0.2);
+  });
+
+  it("push the name under the finger no further down than the screen has room for", () => {
+    const lowScreen = 151;
+    for (let focus = 0; focus < 12; focus += 0.01) {
+      const rows = rowsAround({ ...underTheCeiling, ceiling: 108, focus }, 878, lowScreen);
+      const { top, height } = rowOf(rows, Math.floor(focus));
+      expect(top + height).toBeLessThanOrEqual(lowScreen + 1e-9);
+    }
+  });
+
+  it("leave the rows at the finger's height on a screen with no room below the ceiling", () => {
+    for (let focus = 0; focus < 12; focus += 0.01) {
+      const view = { ...underTheCeiling, focus };
+      expect(rowsAround(view, 878, 110)).toEqual(rowsAround({ ...view, ceiling: 0 }, 878, 110));
+    }
+  });
+
+  it("leave the rows at the finger's height further down", () => {
+    const rows = rowsAround(
+      { ...underTheCeiling, focusHeight: 300, focus: 4.5 },
+      878,
+      screenHeight,
+    );
+    expect(rowOf(rows, 4).top).toBeCloseTo(277);
   });
 });

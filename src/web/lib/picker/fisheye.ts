@@ -30,6 +30,7 @@ export interface View {
   focus: number;
   focusHeight: number;
   row: number;
+  ceiling: number;
 }
 
 export interface RowBox {
@@ -101,7 +102,8 @@ export function rowsAround(view: View, count: number, screenHeight: number): Row
   const focused = Math.floor(view.focus);
   const heightOf = (index: number) => rowHeight(index, view);
   const reach = view.row < smallestRowDrawnFarFromTheFocus ? enlargedReach : count;
-  const focusedTop = view.focusHeight - (view.focus - focused) * heightOf(focused);
+  const focusHeight = focusHeightBelowTheCeiling(view, screenHeight);
+  const focusedTop = focusHeight - (view.focus - focused) * heightOf(focused);
 
   const above: RowBox[] = [];
   let bottom = focusedTop;
@@ -127,6 +129,21 @@ export function rowsAround(view: View, count: number, screenHeight: number): Row
 }
 
 const enlargedReach = Math.ceil(rowsEnlargedEachSide) + 1;
+
+function focusHeightBelowTheCeiling(view: View, screenHeight: number): number {
+  const room = Math.min(focusRow, heightOfTheListAboveTheFocus(view));
+  const lowestWithTheRowOnTheScreen = screenHeight - focusRow;
+  return Math.max(view.focusHeight, Math.min(view.ceiling + room, lowestWithTheRowOnTheScreen));
+}
+
+function heightOfTheListAboveTheFocus(view: View): number {
+  const focused = Math.floor(view.focus);
+  let height = (view.focus - focused) * rowHeight(focused, view);
+  for (let index = focused - 1; index >= 0 && height < focusRow; index--) {
+    height += rowHeight(index, view);
+  }
+  return height;
+}
 
 function placeAroundAnchor(
   height: number,

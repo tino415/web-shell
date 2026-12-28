@@ -193,8 +193,19 @@ test.describe("a slide in from the right edge picks the next word", () => {
     await finger.down({ x: finger.width - 6, y: 50 });
     await finger.slideTo({ x: finger.width * 0.7, y: 50 });
     const bannerBox = (await banner(shell).boundingBox())!;
-    const focusedRow = (await picker(shell).locator(".row.focus").boundingBox())!;
-    expect(focusedRow.y).toBeGreaterThanOrEqual(bannerBox.y + bannerBox.height);
+    const focusedRowBox = (await focusedRow(shell).boundingBox())!;
+    expect(focusedRowBox.y).toBeGreaterThanOrEqual(bannerBox.y + bannerBox.height);
+    await finger.takenAway();
+  });
+
+  test("near the top the name under the finger is drawn below the banner", async ({ shell }) => {
+    await writeByTap(shell);
+    const finger = await fingerOn(shell);
+    await finger.down({ x: finger.width - 6, y: 79 });
+    await finger.slideTo({ x: finger.width * 0.7, y: 79 });
+    const bannerBox = (await banner(shell).boundingBox())!;
+    const highestTopOfTheFocusedRow = await highestTopWhileSliding(shell, finger, 79, 125);
+    expect(highestTopOfTheFocusedRow).toBeGreaterThanOrEqual(bannerBox.y + bannerBox.height);
     await finger.takenAway();
   });
 
@@ -352,12 +363,30 @@ async function pickWithASlide(page: Page): Promise<string> {
   return word;
 }
 
+async function highestTopWhileSliding(
+  page: Page,
+  finger: Finger,
+  from: number,
+  to: number,
+): Promise<number> {
+  let highest = Infinity;
+  for (let y = from; y <= to; y += 0.5) {
+    await finger.slideTo({ x: finger.width * 0.7, y });
+    highest = Math.min(highest, (await focusedRow(page).boundingBox())!.y);
+  }
+  return highest;
+}
+
 function picker(page: Page): Locator {
   return composer(page).locator(".slide-picker");
 }
 
 function banner(page: Page): Locator {
   return picker(page).locator(".banner");
+}
+
+function focusedRow(page: Page): Locator {
+  return picker(page).locator(".row.focus");
 }
 
 async function wordInTheBanner(page: Page): Promise<string> {
