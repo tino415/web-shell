@@ -180,6 +180,7 @@
   function openAt(startedAt: Point, at: Point) {
     const height = root.clientHeight;
     const screen = { width: root.clientWidth, track: trackFor(height) };
+    if (!root.checkVisibility() || rowsThatFit(screen.track) < 1) return letGo();
     const shown =
       list === "fits"
         ? listed(items, rowsThatFit(screen.track))

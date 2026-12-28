@@ -142,14 +142,32 @@ test.describe("a slide in from the right edge picks the next word", () => {
     await finger.takenAway();
   });
 
+  test("a program that takes the screen before the list opens ends the slide", async ({
+    shell,
+  }) => {
+    const pageErrors: Error[] = [];
+    shell.on("pageerror", (error) => pageErrors.push(error));
+    await chooseWhatFits(shell);
+    await runLine(shell, "sleep 3; printf '\\033[?1049h'; sleep 2");
+    await writeByTap(shell);
+    const finger = await fingerOn(shell);
+    const edge = finger.atTheEdge();
+    const backToTheCommandLine = shell.getByRole("button", { name: "Back to the command line" });
+
+    await finger.down(edge);
+    await finger.slideTo({ x: edge.x - 8, y: edge.y });
+    expect(await backToTheCommandLine.count()).toBe(0);
+    await expect(backToTheCommandLine).toBeVisible();
+    await finger.slideTo({ x: finger.width * 0.6, y: edge.y });
+    await expect(banner(shell)).toHaveCount(0);
+    await finger.lift();
+
+    expect(pageErrors).toEqual([]);
+    await expect(banner(shell)).toHaveCount(0);
+  });
+
   test("What fits lists one level and is kept over a reload", async ({ shell }) => {
-    await shell.getByRole("button", { name: "Menu" }).click();
-    const whatFits = shell.getByRole("button", { name: "What fits" });
-    await whatFits.scrollIntoViewIfNeeded();
-    await screenshot(shell, "slide-pick-setting");
-    await whatFits.click();
-    await expect(whatFits).toHaveAttribute("aria-pressed", "true");
-    await shell.getByRole("button", { name: "Close the menu" }).click();
+    const whatFits = await chooseWhatFits(shell);
 
     await writeByTap(shell);
     const finger = await fingerOn(shell);
@@ -280,6 +298,17 @@ async function writeByTap(page: Page): Promise<void> {
   await expect(
     composer(page).getByRole("region", { name: "Suggestions" }).getByRole("listitem").first(),
   ).toBeVisible();
+}
+
+async function chooseWhatFits(page: Page): Promise<Locator> {
+  await page.getByRole("button", { name: "Menu" }).click();
+  const whatFits = page.getByRole("button", { name: "What fits" });
+  await whatFits.scrollIntoViewIfNeeded();
+  await screenshot(page, "slide-pick-setting");
+  await whatFits.click();
+  await expect(whatFits).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Close the menu" }).click();
+  return whatFits;
 }
 
 async function pickWithASlide(page: Page): Promise<string> {
