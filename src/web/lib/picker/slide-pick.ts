@@ -109,8 +109,16 @@ function trailWith(trail: readonly TrailPoint[], at: Point): readonly TrailPoint
 }
 
 function isSideways(trail: readonly TrailPoint[]): boolean {
-  const [oldest, newest] = [trail[0]!, trail.at(-1)!];
-  return Math.abs(newest.x - oldest.x) > Math.abs(newest.y - oldest.y);
+  const from = pointTravelledBack(trail, travelThatShowsDirection);
+  const newest = trail.at(-1)!;
+  return Math.abs(newest.x - from.x) > Math.abs(newest.y - from.y);
+}
+
+function pointTravelledBack(trail: readonly TrailPoint[], travel: number): Point {
+  const [oldest, next] = [trail[0]!, trail[1]!];
+  const wanted = trail.at(-1)!.travelled - travel;
+  const share = Math.max(0, (wanted - oldest.travelled) / (next.travelled - oldest.travelled));
+  return { x: oldest.x + (next.x - oldest.x) * share, y: oldest.y + (next.y - oldest.y) * share };
 }
 
 function levelAt(level: Level, { x }: Point, { width }: Screen): Level {
