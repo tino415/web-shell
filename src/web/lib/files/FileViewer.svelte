@@ -161,7 +161,9 @@
   }
 
   h2 {
+    max-block-size: 25cqb;
     margin: 0;
+    overflow-y: auto;
     font-family: var(--font-mono);
     font-size: 0.9375rem;
     overflow-wrap: anywhere;

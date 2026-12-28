@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import {
   addVirtualAuthenticator,
   connectionStatus,
@@ -19,6 +20,12 @@ test("logging out and in again", async ({ page }) => {
   await addVirtualAuthenticator(page);
   await enroll(page);
 
+  await page.getByRole("button", { name: "Files" }).click();
+  const files = page.getByRole("dialog", { name: "Files" });
+  await expect(files.getByRole("button", { name: "Add path" })).toBeEnabled();
+  await files.getByRole("button", { name: "Close files" }).click();
+  await expect.poll(() => rememberedFolders(page)).not.toBeNull();
+
   await page.getByRole("button", { name: "Menu" }).click();
   const menu = page.getByRole("dialog", { name: "Menu" });
   await expect(menu.getByText(/^Build \S+/)).toBeVisible();
@@ -26,9 +33,20 @@ test("logging out and in again", async ({ page }) => {
 
   const logIn = page.getByRole("button", { name: "Log in with a passkey" });
   await expect(logIn).toBeVisible();
+  expect(await rememberedFolders(page)).toBeNull();
   await screenshot(page, "login");
   await logIn.click();
   await expect(connectionStatus(page)).toHaveText("Connected");
+});
+
+test("a login that ended while the page was closed leaves no folders", async ({ page }) => {
+  await addVirtualAuthenticator(page);
+  await enroll(page);
+  await page.evaluate(() => localStorage.setItem("web-shell.folders", '{"local":["/srv"]}'));
+  await page.context().clearCookies();
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Log in with a passkey" })).toBeVisible();
+  expect(await rememberedFolders(page)).toBeNull();
 });
 
 test("a wrong enroll code is refused", async ({ page }) => {
@@ -41,3 +59,7 @@ test("a wrong enroll code is refused", async ({ page }) => {
   );
   await screenshot(page, "enroll-refused");
 });
+
+function rememberedFolders(page: Page): Promise<string | null> {
+  return page.evaluate(() => localStorage.getItem("web-shell.folders"));
+}

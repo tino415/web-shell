@@ -8,6 +8,7 @@ import { FakeSockets, type FakeSocket } from "../connection/fake-socket";
 import { plainOutput } from "../output/rendered-output";
 import { ShellState } from "../shell/shell-state.svelte";
 import FileExplorer from "./FileExplorer.svelte";
+import { recallFolders } from "./recent-folders";
 
 const directory = "/home/dev/src/web-shell";
 const facts: MachineFacts = {
@@ -30,6 +31,8 @@ const machine: TargetSummary = {
 };
 const inTheRepo: SessionSummary = { id: "s1", targetId: "local", cwd: directory, createdAt: 1 };
 const elsewhere: SessionSummary = { id: "s2", targetId: "local", cwd: "/etc", createdAt: 2 };
+const otherMachine: TargetSummary = { ...machine, id: "remote", kind: "ssh", label: "far" };
+const onTheOther: SessionSummary = { id: "s3", targetId: "remote", cwd: "/srv", createdAt: 3 };
 
 let connection: Connection;
 let socket: FakeSocket;
@@ -57,8 +60,8 @@ beforeEach(async () => {
   socket.receive({
     type: "ready",
     user: "dev",
-    targets: [machine],
-    sessions: [inTheRepo, elsewhere],
+    targets: [machine, otherMachine],
+    sessions: [inTheRepo, elsewhere, onTheOther],
   });
   await settle();
   onClose = vi.fn();
@@ -84,6 +87,7 @@ afterEach(() => {
   cleanup();
   connection.stop();
   vi.useRealTimers();
+  localStorage.clear();
 });
 
 async function settle(): Promise<void> {
@@ -151,6 +155,35 @@ function rowNames(): string[] {
   return within(screen.getByRole("list", { name: "Entries" }))
     .queryAllByRole("button", { name: /, (folder|file)$/ })
     .map((row) => row.getAttribute("aria-label") ?? "");
+}
+
+function endingButtons(): string[] {
+  const group = screen.queryByRole("group", { name: "Files ending in" });
+  if (group === null) return [];
+  return within(group)
+    .getAllByRole("button")
+    .map((button) => button.textContent?.trim() ?? "");
+}
+
+function placeNames(): string[] {
+  return within(screen.getByRole("list", { name: "Places" }))
+    .getAllByRole("button")
+    .map((place) => place.querySelector(".name")?.textContent?.trim() ?? "");
+}
+
+async function tapPlace(name: string): Promise<void> {
+  const list = within(screen.getByRole("list", { name: "Places" }));
+  await fireEvent.click(list.getByText(name));
+}
+
+function nameFilter(): HTMLElement {
+  return screen.getByRole("searchbox", { name: "Part of a name" });
+}
+
+async function filterByName(part: string): Promise<void> {
+  await tap("Filter by name");
+  await settle();
+  await fireEvent.input(nameFilter(), { target: { value: part } });
 }
 
 function isOff(name: string): boolean {
@@ -248,7 +281,7 @@ describe("using a path", () => {
     await setOpen(true);
     await answerWith(entry("a.xml"));
     expect(isOff("Add a.xml")).toBe(false);
-    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByRole("status").textContent).toBe("");
   });
 
   it("adds the folder shown", async () => {
@@ -309,6 +342,7 @@ describe("reading a file", () => {
     await tap("Add path");
     expect(onAddWord).toHaveBeenCalledExactlyOnceWith("a.xml");
     expect(isOff("✓ Added")).toBe(true);
+    expect(screen.getByRole("status").textContent).toBe("1 path added");
     expect(onClose).not.toHaveBeenCalled();
     await tap("Back to the folder");
     expect(isOff("Add a.xml")).toBe(true);
@@ -495,6 +529,175 @@ describe("what a folder shows", () => {
   it("says when the machine cut the folder", async () => {
     await answer({ opened: true, entries: [entry("a"), entry(".b")], truncated: true });
     expect(screen.getByText("The machine sent the first 2 entries.")).toBeTruthy();
+  });
+});
+
+describe("files of one ending", () => {
+  const exports = [entry("a.xml"), entry("old", "directory"), entry("b.XML"), entry("c.log")];
+
+  it("leaves the folders and the files with the ending, which Next then walks", async () => {
+    await answerWith(...exports);
+    expect(endingButtons()).toEqual([".xml 2", ".log 1"]);
+    await tap(".xml 2");
+    expect(rowNames()).toEqual(["old, folder", "a.xml, file", "b.XML, file"]);
+    await tap("a.xml, file");
+    await answerWithText("one");
+    await tap("Next file");
+    expect(readPaths()).toEqual([`${directory}/a.xml`, `${directory}/b.XML`]);
+    expect(isOff("Next file")).toBe(true);
+  });
+
+  it("shows every file again after a second tap", async () => {
+    await answerWith(...exports);
+    await tap(".xml 2");
+    await tap(".xml 2");
+    expect(rowNames()).toHaveLength(4);
+  });
+
+  it("offers no choice in a folder with one ending", async () => {
+    await answerWith(entry("a.xml"), entry("b.xml"), entry("README"));
+    expect(endingButtons()).toEqual([]);
+  });
+
+  it("holds in the next folder, which says that it has none", async () => {
+    await answerWith(...exports);
+    await tap(".xml 2");
+    await tap("old, folder");
+    expect(endingButtons()).toEqual([".xml"]);
+    const entries = [entry("older", "directory"), entry("d.log")];
+    await answer({ opened: true, entries, truncated: true });
+    expect(rowNames()).toEqual(["older, folder"]);
+    expect(screen.getByText("No .xml files here.")).toBeTruthy();
+    expect(screen.getByText("The machine sent the first 2 entries.")).toBeTruthy();
+    await tap("Show all files");
+    expect(rowNames()).toEqual(["older, folder", "d.log, file"]);
+  });
+
+  it("is over when the sheet opens again", async () => {
+    await answerWith(...exports);
+    await tap(".xml 2");
+    await setOpen(false);
+    await setOpen(true);
+    await answerWith(...exports);
+    expect(rowNames()).toHaveLength(4);
+  });
+
+  it("says that a folder is empty while an ending is picked", async () => {
+    await answerWith(...exports);
+    await tap(".xml 2");
+    await tap("old, folder");
+    await answerWith();
+    expect(screen.getByText("This folder is empty.")).toBeTruthy();
+    expect(screen.queryByText("No .xml files here.")).toBeNull();
+  });
+});
+
+describe("filtering by name", () => {
+  it("leaves the names with the part in any case until a folder is entered", async () => {
+    await answerWith(entry("README.md"), entry("Memes", "directory"), entry("src", "directory"));
+    await filterByName("ME");
+    expect(document.activeElement).toBe(nameFilter());
+    expect(rowNames()).toEqual(["Memes, folder", "README.md, file"]);
+    await tap("Memes, folder");
+    await answerWith(entry("a.txt"));
+    expect(rowNames()).toEqual(["a.txt, file"]);
+    expect(screen.queryByRole("searchbox")).toBeNull();
+  });
+
+  it("says that no name has the part", async () => {
+    await answerWith(entry("README.md"));
+    await filterByName("foo");
+    expect(rowNames()).toEqual([]);
+    expect(screen.getByText("No name here contains “foo”.")).toBeTruthy();
+  });
+
+  it("names the picked ending when no file with it has the part", async () => {
+    await answerWith(entry("a.xml"), entry("README.md"));
+    await tap(".xml 1");
+    await filterByName("read");
+    expect(screen.getByText("No .xml name here contains “read”.")).toBeTruthy();
+    await tap("Show all files");
+    expect(rowNames()).toEqual(["README.md, file"]);
+  });
+
+  it("keeps the filter on Enter and stops it by its button", async () => {
+    await answerWith(entry("README.md"), entry("a.txt"));
+    await filterByName("me");
+    await fireEvent.submit(nameFilter());
+    expect(document.activeElement).not.toBe(nameFilter());
+    expect(rowNames()).toEqual(["README.md, file"]);
+    await tap("Stop filtering");
+    expect(rowNames()).toHaveLength(2);
+  });
+
+  it("stops on Escape in the field", async () => {
+    await answerWith(entry("README.md"), entry("a.txt"));
+    await filterByName("me");
+    await fireEvent.keyDown(nameFilter(), { key: "Escape" });
+    expect(screen.queryByRole("searchbox")).toBeNull();
+    expect(rowNames()).toHaveLength(2);
+  });
+
+  it("goes back to the plain list by the back gesture", async () => {
+    await answerWith(entry("README.md"), entry("a.txt"));
+    await filterByName("me");
+    expect(await goBackByGesture()).toEqual({ closes: false });
+    expect(rowNames()).toHaveLength(2);
+    expect(await goBackByGesture()).toEqual({ closes: true });
+  });
+});
+
+describe("places", () => {
+  it("shows the session's folder, home and root, and goes home", async () => {
+    await answerWith(entry("a.txt"));
+    await tap("Places");
+    expect(placeNames()).toEqual(["This session's folder", "Home", "Root"]);
+    await tapPlace("Home");
+    expect(browsedPaths().at(-1)).toBe("/home/dev");
+    await answerWith(entry("b.txt"));
+    expect(rowNames()).toEqual(["b.txt, file"]);
+  });
+
+  it("goes back to the plain list by the back gesture", async () => {
+    await answerWith(entry("a.txt"));
+    await tap("Places");
+    expect(await goBackByGesture()).toEqual({ closes: false });
+    expect(rowNames()).toEqual(["a.txt, file"]);
+  });
+
+  it("has a folder whose file was read once the sheet opens again", async () => {
+    await answerWith(entry("exports", "directory"));
+    await tap("exports, folder");
+    await answerWith(entry("a.xml"));
+    await tap("a.xml, file");
+    await answerWithText("one");
+    await tap("Back to the folder");
+    await tap("Up one folder");
+    await setOpen(false);
+    await setOpen(true);
+    await answerWith();
+    await tap("Places");
+    expect(placeNames()).toEqual(["This session's folder", "Home", "Root", "exports"]);
+  });
+
+  it("has no folder that did not open", async () => {
+    await answerWith(entry("secret", "directory"));
+    await tap("secret, folder");
+    await answer({ opened: false, reason: "denied" });
+    await setOpen(false);
+    expect(recallFolders("local")).toEqual([]);
+  });
+
+  it("keeps the folder under the machine it was shown on", async () => {
+    await answerWith(entry("exports", "directory"));
+    await tap("exports, folder");
+    await answerWith(entry("a.xml"));
+    void shell.openSession("s3");
+    await settle();
+    expect(onClose).toHaveBeenCalled();
+    await setOpen(false);
+    expect(recallFolders("local")).toEqual([`${directory}/exports`]);
+    expect(recallFolders("remote")).toEqual([]);
   });
 });
 
