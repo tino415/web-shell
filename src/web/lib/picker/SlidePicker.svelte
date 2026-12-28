@@ -247,7 +247,8 @@
     const focusHeight = levels ? heightOnTrack(at.y, track) : heightOfPlace(focus, fisheye, track);
     const namesEnd = Math.min(width - 100, Math.max(width * 0.36, at.x - namesLeftOfTheFinger));
     const focused = Math.floor(focus);
-    const boxes = rowsAround({ focus, focusHeight, row }, fisheye.count, shown.height);
+    const ceiling = track.top;
+    const boxes = rowsAround({ focus, focusHeight, row, ceiling }, fisheye.count, shown.height);
     const rowOf = (box: RowBox) => rowDrawing(box, shown, { row, namesEnd, focused, cancelling });
     const item = shown.items[focused]!;
     const focusedBox = boxes.find(({ index }) => index === focused)!;
