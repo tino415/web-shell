@@ -28,6 +28,14 @@ function shownParts(modified: Date, now: Date): Intl.DateTimeFormatOptions {
   return { day: "numeric", month: "short", year: "numeric" };
 }
 
+export function metaOf(entry: BrowsedEntry, now: number): string {
+  const parts: string[] = [];
+  if (entry.isLink) parts.push("link");
+  if (entry.kind !== "directory" && entry.size !== null) parts.push(formatSize(entry.size));
+  if (entry.modifiedAt !== null) parts.push(formatModified(entry.modifiedAt, now));
+  return parts.join(" · ");
+}
+
 const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
 export function byFoldersFirst(a: BrowsedEntry, b: BrowsedEntry): number {

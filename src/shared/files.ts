@@ -13,3 +13,8 @@ export type UnopenedReason = "missing" | "notADirectory" | "denied";
 export type DirectoryReading =
   | { opened: true; entries: BrowsedEntry[]; truncated: boolean }
   | { opened: false; reason: UnopenedReason };
+
+export type UnreadReason = "missing" | "notAFile" | "denied" | "notText";
+
+export type FileReading =
+  { read: true; text: string; truncated: boolean } | { read: false; reason: UnreadReason };

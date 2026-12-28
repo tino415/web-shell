@@ -33,10 +33,11 @@ and gives the program a terminal. The loop, the parser, the session and the
 completion table are the shell's own.
 
 The folder button in the header opens Files, a sheet that walks the machine's
-folders from the session's own. A tap on a folder enters it, a tap on a file
-adds its path to the command line, and "cd here" runs a `cd` to the folder
-shown. The agent on the machine lists each folder, so it works the same on a
-remote one.
+folders from the session's own. A tap on a folder enters it and "cd here" runs
+a `cd` to it. A tap on a file shows the first 128 kB of its text, with
+Previous and Next for the files beside it. The plus on a row adds the path to
+the command line and leaves the sheet open for the next one. The agent on the
+machine lists and reads, so it works the same on a remote one.
 
 A tap on a word in the output of a finished block picks it: a row above the
 composer adds the word to the command line, copies it, or opens it when it is a

@@ -2,7 +2,7 @@ import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { emptyCompletion } from "../../../shared/completion";
-import type { DirectoryReading } from "../../../shared/files";
+import type { DirectoryReading, FileReading } from "../../../shared/files";
 import { maxLineLength } from "../../../shared/line-limit";
 import { websocketPath, type SessionSummary } from "../../../shared/protocol";
 import { TestClient, startTestServer, testOrigin, type TestServer } from "../test-support";
@@ -148,6 +148,21 @@ describe("sessions and blocks over the socket", () => {
     expect(await client.waitFor("browsed")).toEqual({
       type: "browsed",
       requestId: "browse",
+      reading,
+    });
+  });
+
+  test("a read answers with the text of the file", async () => {
+    const client = await connect();
+    const session = await createSession(client);
+    const reading: FileReading = { read: true, text: "<batch/>\n", truncated: false };
+    server.target.files.set("/a.xml", reading);
+
+    client.send({ type: "readFile", requestId: "read", sessionId: session.id, path: "/a.xml" });
+
+    expect(await client.waitFor("fileRead")).toEqual({
+      type: "fileRead",
+      requestId: "read",
       reading,
     });
   });
@@ -565,6 +580,17 @@ describe("liveness", () => {
 
     expect(await client.waitForClose()).toBe(loggedOutCloseCode);
     expect(client.ofType("browsed")).toEqual([]);
+  });
+
+  test("a read after the login expired closes the socket and answers nothing", async () => {
+    const client = await connect();
+    const session = await createSession(client);
+    server.clock.advance(31 * 24 * 60 * 60_000);
+
+    client.send({ type: "readFile", requestId: "read", sessionId: session.id, path: "/a.xml" });
+
+    expect(await client.waitForClose()).toBe(loggedOutCloseCode);
+    expect(client.ofType("fileRead")).toEqual([]);
   });
 
   test("closing the server closes the sockets and disconnects the targets", async () => {

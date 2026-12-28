@@ -165,6 +165,7 @@ agent_worker_main() {
     session-cwd) agent_in_session "$1" cwd ;;
     list-directory) agent_in_session "$1" list "$2" 5000 ;;
     browse-directory) agent_browse_directory "$1" "$2" ;;
+    read-file) agent_read_file "$1" "$2" ;;
     complete) agent_complete "$@" ;;
     capture) agent_capture "$@" ;;
     *)
@@ -545,6 +546,26 @@ agent_print_sizes_and_times() {
     stat -L --printf '%n\0%s\0%Y\0' -- "${@:start + 1:500}" 2>/dev/null
   done
   return 0
+}
+
+agent_read_file() {
+  local path=$1 limit=$2
+  if ! [[ -f $path && -r $path ]]; then
+    agent_print_why_unread "$path"
+    return 0
+  fi
+  printf 'read\0'
+  head -c "$limit" <"$path"
+}
+
+agent_print_why_unread() {
+  if [[ -f $1 ]]; then
+    printf 'denied\0'
+  elif [[ -e $1 || -L $1 ]]; then
+    printf 'not-a-file\0'
+  else
+    printf 'missing\0'
+  fi
 }
 
 agent_run_captured() {

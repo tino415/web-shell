@@ -56,6 +56,14 @@ test.describe("a remote machine over ssh", () => {
     await files.getByRole("button", { name: "root, folder", exact: true }).click();
     await expect(files.getByText("No permission to open this folder.")).toBeVisible();
     await screenshot(shell, "remote-files-denied");
+    await files.getByRole("button", { name: "/", exact: true }).click();
+    await files.getByRole("button", { name: "etc, folder", exact: true }).click();
+    const text = files.getByRole("region", { name: "Text of the file" });
+    await files.getByRole("button", { name: "hostname, file", exact: true }).click();
+    await expect(text).toHaveText(/^\S+\s*$/);
+    await files.getByRole("button", { name: "Back to the folder" }).click();
+    await files.getByRole("button", { name: "shadow, file", exact: true }).click();
+    await expect(text).toHaveText("No permission to read this file.");
     await files.getByRole("button", { name: "Close files" }).click();
     await expect(files).toBeHidden();
     await closeSessionsOn(shell, "remote");

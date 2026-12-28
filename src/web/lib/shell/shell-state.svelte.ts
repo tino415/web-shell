@@ -1,5 +1,5 @@
 import type { CompletionRequest, CompletionResult } from "../../../shared/completion";
-import type { DirectoryReading } from "../../../shared/files";
+import type { DirectoryReading, FileReading } from "../../../shared/files";
 import type { TargetSummary } from "../../../shared/machine";
 import type {
   BlockId,
@@ -166,6 +166,11 @@ export class ShellState {
 
   async browse(sessionId: SessionId, path: string): Promise<DirectoryReading> {
     const { reading } = await this.connection.request({ type: "browse", sessionId, path });
+    return reading;
+  }
+
+  async readFile(sessionId: SessionId, path: string): Promise<FileReading> {
+    const { reading } = await this.connection.request({ type: "readFile", sessionId, path });
     return reading;
   }
 

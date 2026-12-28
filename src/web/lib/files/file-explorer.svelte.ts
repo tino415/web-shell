@@ -16,6 +16,7 @@ export type Listing =
   | {
       shows: "entries";
       rows: BrowsedEntry[];
+      files: BrowsedEntry[];
       notDrawn: number;
       hidden: number;
       truncated: boolean;
@@ -93,6 +94,7 @@ export class FileExplorerState {
     return {
       shows: "entries",
       rows,
+      files: shown.filter((entry) => entry.kind !== "directory"),
       notDrawn: shown.length - rows.length,
       hidden: reading.entries.length - shown.length,
       truncated: reading.truncated,

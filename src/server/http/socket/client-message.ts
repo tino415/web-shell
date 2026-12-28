@@ -100,6 +100,12 @@ const parsers: { [K in ClientMessage["type"]]: ParserOf<K> } = {
     sessionId: identifier(m, "sessionId"),
     path: absolutePath(m, "path"),
   }),
+  readFile: (m) => ({
+    type: "readFile",
+    requestId: identifier(m, "requestId"),
+    sessionId: identifier(m, "sessionId"),
+    path: absolutePath(m, "path"),
+  }),
   connectTarget: (m) => ({
     type: "connectTarget",
     requestId: identifier(m, "requestId"),
