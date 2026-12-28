@@ -167,6 +167,25 @@ test.describe("a slide in from the right edge picks the next word", () => {
     await expect(banner(shell)).toHaveCount(0);
   });
 
+  test("a program that takes the screen ends a slide whose list is open", async ({ shell }) => {
+    await runLine(shell, "sleep 4; printf '\\033[?1049h'; sleep 3");
+    await writeByTap(shell);
+    const finger = await fingerOn(shell);
+    const backToTheCommandLine = shell.getByRole("button", { name: "Back to the command line" });
+
+    await finger.down(finger.atTheEdge());
+    await finger.slideTo({ x: finger.width * 0.7, y: finger.height * 0.4 });
+    await expect(banner(shell)).toBeVisible();
+    expect(await backToTheCommandLine.count()).toBe(0);
+    await expect(backToTheCommandLine).toBeVisible();
+    await expect(backToTheCommandLine).toHaveCount(0);
+    await expect(composer(shell)).toBeVisible();
+
+    await expect(banner(shell)).toHaveCount(0);
+    await finger.lift();
+    await expect(chips(shell)).toHaveCount(0);
+  });
+
   test("on a low screen the first name is drawn below the banner", async ({ shell }) => {
     await writeByTap(shell);
     await shell.setViewportSize({ width: 412, height: 400 });
