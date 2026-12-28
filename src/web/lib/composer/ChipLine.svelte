@@ -14,6 +14,15 @@
   }
 </script>
 
+{#snippet insertionPoint()}
+  {#if composer.swipePreview !== null}
+    <span class="chip to-be-added" data-role={composer.swipePreview.kind} aria-hidden="true">
+      {composer.lineAround(composer.swipePreview).word}
+    </span>
+  {/if}
+  <span class="caret" aria-hidden="true"></span>
+{/snippet}
+
 {#if composer.chips === null}
   <textarea
     class="plain"
@@ -30,22 +39,24 @@
   <div class="chips" role="group" aria-label="Command line">
     {#each composer.chips as chip, index (chip.token.start)}
       {#if index === composer.caret}
-        <span class="caret" aria-hidden="true"></span>
+        {@render insertionPoint()}
       {/if}
-      <button
-        type="button"
-        class={["chip", { building: index === composer.chipBeingBuilt }]}
-        data-role={chip.role}
-        aria-pressed={composer.selectedChip?.token.start === chip.token.start}
-        aria-label="{chip.token.text}, {chipRoleNames[chip.role]}"
-        onclick={() => composer.selectChip(chip.token.start)}
-      >
-        {chip.token.text}
-      </button>
+      {#if index !== composer.chipBeingBuilt || composer.swipePreview === null}
+        <button
+          type="button"
+          class={["chip", { building: index === composer.chipBeingBuilt }]}
+          data-role={chip.role}
+          aria-pressed={composer.selectedChip?.token.start === chip.token.start}
+          aria-label="{chip.token.text}, {chipRoleNames[chip.role]}"
+          onclick={() => composer.selectChip(chip.token.start)}
+        >
+          {chip.token.text}
+        </button>
+      {/if}
     {/each}
     {#if composer.caret >= composer.chips.length}
-      <span class="caret" aria-hidden="true"></span>
-      {#if composer.chips.length === 0}
+      {@render insertionPoint()}
+      {#if composer.chips.length === 0 && composer.swipePreview === null}
         <span class="placeholder">Pick a command below</span>
       {/if}
     {:else}
@@ -134,6 +145,15 @@
 
   .chip.building {
     border-style: dashed;
+  }
+
+  .chip.to-be-added {
+    display: inline-flex;
+    align-items: center;
+    box-sizing: border-box;
+    border-color: var(--color-accent);
+    border-style: dashed;
+    opacity: 0.85;
   }
 
   .chip[aria-pressed="true"] {

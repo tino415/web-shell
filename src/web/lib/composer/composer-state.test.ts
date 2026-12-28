@@ -945,3 +945,287 @@ describe("what a slide can pick", () => {
     expect(composer.line).toBe("cat a b");
   });
 });
+
+describe("a swipe on the keys", () => {
+  const names = (candidates: readonly Candidate[] | undefined) =>
+    candidates?.map(({ label }) => label);
+  const theseFirst =
+    (...wanted: string[]) =>
+    (words: readonly Candidate[]) =>
+      wanted.map((label) => {
+        const word = words.find((each) => each.label === label);
+        if (word === undefined) throw new Error(`${label} cannot be swiped`);
+        return word;
+      });
+  const chipTexts = (composer: ComposerState) => composer.chips?.map(({ token }) => token.text);
+
+  async function swipedLine(line: string, ...wanted: string[]) {
+    const made = composerWith({ line });
+    await settle();
+    expect(await made.composer.addSwiped(theseFirst(...wanted))).toBe("added");
+    return made;
+  }
+
+  test("the panel starts on the list, or on what the options say", () => {
+    expect(composerWith().composer.panelBody).toBe("list");
+    expect(composerWith({ panelBody: "keys" }).composer.panelBody).toBe("keys");
+  });
+
+  test("may pick the flags while their group is folded, but no word under two letters", async () => {
+    const { composer } = composerWith({ line: "git commit " });
+    await settle();
+    expect(names(composer.offer?.candidates)).toEqual(expect.arrayContaining(["-m", "--amend"]));
+    expect(names(composer.swipeable)).toEqual(expect.arrayContaining(["--amend", "--no-edit"]));
+    expect(names(composer.swipeable)).not.toContain("-m");
+  });
+
+  test("may pick every command, the offered ones first and each once", async () => {
+    const composer = new ComposerState(
+      {
+        complete: async ({ cursor }) => ({
+          replaceStart: 0,
+          replaceEnd: cursor,
+          candidates: ["zip", "git"].map(commandCandidate),
+          truncated: true,
+        }),
+        searchHistory: async () => [],
+        onRun: vi.fn(),
+        onSave: vi.fn(),
+        onForget: vi.fn(),
+      },
+      { timing },
+    );
+    composer.commandNames = ["cat", "git", "w", "zip"];
+    await settle();
+    expect(names(composer.swipeable)).toEqual(["zip", "git", "cat"]);
+  });
+
+  test("may pick nothing with a chip selected, a text open, in type mode or disabled", async () => {
+    const { composer } = composerWith({ line: "git " });
+    await settle();
+    expect(composer.swipeable.length).toBeGreaterThan(0);
+
+    composer.selectChip(0);
+    expect(composer.swipeable).toEqual([]);
+    composer.deselectChip();
+
+    composer.openLiteral();
+    expect(composer.swipeable).toEqual([]);
+    composer.closeLiteral();
+
+    composer.setMode("type");
+    expect(composer.swipeable).toEqual([]);
+    composer.setMode("tap");
+
+    composer.disabled = true;
+    expect(composer.swipeable).toEqual([]);
+  });
+
+  test("a tapped key types into the filter and space ends the word", async () => {
+    const { composer } = composerWith({ line: "git " });
+    await settle();
+    composer.typeOnKeys("c");
+    composer.typeOnKeys("h");
+    expect(composer.filterText).toBe("ch");
+    expect(labels(composer)).toEqual(["checkout", "cherry-pick"]);
+    composer.typeOnKeys(" ");
+    expect(composer.line).toBe("git ch ");
+    composer.typeOnKeys(" ");
+    expect(composer.line).toBe("git ch ");
+  });
+
+  test.each([
+    ["git ch", "git c"],
+    ["git c", "git "],
+    ["git ", ""],
+    ["git status ", "git "],
+    ["echo 'one\ntw", "echo 'one\nt"],
+    ["cat a/😀", "cat a/"],
+  ])("erase at the end of %j leaves %j", (line, left) => {
+    const { composer } = composerWith({ line });
+    composer.eraseOnKeys();
+    expect(composer.line).toBe(left);
+  });
+
+  test("erase at the end of `cat 'a b'` keeps the space in the word", () => {
+    const { composer } = composerWith({ line: "cat 'a b'" });
+    composer.eraseOnKeys();
+    expect(chipTexts(composer)).toHaveLength(2);
+    expect(composer.filterText).toBe("a ");
+  });
+
+  test("adds the best word and holds up to six others", async () => {
+    const wanted = ["commit", "clone", "checkout", "fetch", "log", "merge", "pull", "push"];
+    const { composer, onRun } = await swipedLine("git co", "commit");
+    expect(composer.line).toBe("git commit ");
+    expect(composer.swiped?.others).toEqual([]);
+    expect(onRun).not.toHaveBeenCalled();
+
+    const { composer: another } = await swipedLine("git ", ...wanted);
+    expect(another.swiped).toMatchObject({
+      before: { line: "git ", cursor: 4 },
+      added: { label: "commit" },
+    });
+    expect(names(another.swiped?.others)).toEqual(wanted.slice(1, 7));
+  });
+
+  test("remembers the kind of the word it adds", async () => {
+    const { composer } = await swipedLine("git ", "commit");
+    expect(composer.chips?.map((chip) => chip.role)).toEqual(["command", "subcommand"]);
+  });
+
+  test("adds nothing when no word fits", async () => {
+    const { composer } = composerWith({ line: "git " });
+    await settle();
+    expect(await composer.addSwiped(() => [])).toBe("nothing fits");
+    expect(composer.line).toBe("git ");
+    expect(composer.swiped).toBeNull();
+  });
+
+  test("waits for what the machine offers to the line as it stands", async () => {
+    const { composer } = composerWith({ line: "git " });
+    await settle();
+    composer.choose(candidateNamed(composer, "commit"));
+    const bestFirst = vi.fn(theseFirst("--amend"));
+    const outcome = composer.addSwiped(bestFirst);
+    expect(bestFirst).not.toHaveBeenCalled();
+    await settle();
+    expect(await outcome).toBe("added");
+    expect(composer.line).toBe("git commit --amend ");
+  });
+
+  test.each<[string, (composer: ComposerState) => void]>([
+    ["line", (composer) => composer.typeOnKeys("s")],
+    ["cursor", (composer) => composer.moveCursor(0)],
+  ])("adds nothing once the %s changed while it waited", async (_what, change) => {
+    const { composer } = composerWith({ line: "git " });
+    const outcome = composer.addSwiped(theseFirst("commit"));
+    change(composer);
+    const { line } = composer;
+    await settle();
+    expect(await outcome).toBe("line moved on");
+    expect(composer.line).toBe(line);
+    expect(composer.swiped).toBeNull();
+  });
+
+  test("adds nothing when the machine does not answer", async () => {
+    const composer = new ComposerState(
+      {
+        complete: () => Promise.reject(new Error("no session")),
+        searchHistory: async () => [],
+        onRun: vi.fn(),
+        onSave: vi.fn(),
+        onForget: vi.fn(),
+      },
+      { timing },
+    );
+    const outcome = composer.addSwiped(theseFirst("git"));
+    await settle();
+    expect(await outcome).toBe("line moved on");
+    expect(composer.line).toBe("");
+  });
+
+  test("a second one waits for the first and is added after it", async () => {
+    const { composer } = composerWith();
+    const outcomes = [
+      composer.addSwiped(theseFirst("git")),
+      composer.addSwiped(theseFirst("commit")),
+    ];
+    await settle();
+    expect(await Promise.all(outcomes)).toEqual(["added", "added"]);
+    expect(composer.line).toBe("git commit ");
+  });
+
+  test("a change of the line drops every one that waits", async () => {
+    const { composer } = composerWith();
+    const outcomes = [
+      composer.addSwiped(theseFirst("git")),
+      composer.addSwiped(theseFirst("commit")),
+    ];
+    composer.typeOnKeys("l");
+    await settle();
+    expect(await Promise.all(outcomes)).toEqual(["line moved on", "line moved on"]);
+    expect(composer.line).toBe("l");
+  });
+
+  test("space keeps the space that erase left at the end of a quoted word", async () => {
+    const { composer } = composerWith({ line: "cat 'a b'" });
+    await settle();
+    composer.eraseOnKeys();
+    expect(composer.line).toBe("cat 'a '");
+    composer.typeOnKeys(" ");
+    expect(composer.line).toBe("cat 'a ' ");
+  });
+
+  test("one that waits behind a swipe that fits nothing is not added in its place", async () => {
+    const { composer } = composerWith();
+    const outcomes = [composer.addSwiped(() => []), composer.addSwiped(theseFirst("git"))];
+    await settle();
+    expect(await Promise.all(outcomes)).toEqual(["nothing fits", "nothing fits"]);
+    expect(composer.line).toBe("");
+    expect(await composer.addSwiped(theseFirst("git"))).toBe("added");
+  });
+
+  test("erase drops only the one that waits last", async () => {
+    const { composer } = composerWith();
+    await settle();
+    await composer.addSwiped(theseFirst("git"));
+    const outcomes = [
+      composer.addSwiped(theseFirst("commit")),
+      composer.addSwiped(theseFirst("--amend")),
+    ];
+    composer.eraseOnKeys();
+    await settle();
+    expect(await Promise.all(outcomes)).toEqual(["added", "line moved on"]);
+    expect(composer.line).toBe("git commit ");
+  });
+
+  test("one made after a change of the line does not wait for the dropped ones", async () => {
+    const { composer } = composerWith();
+    const dropped = composer.addSwiped(theseFirst("git"));
+    composer.typeOnKeys("l");
+    const next = composer.addSwiped(theseFirst("ls"));
+    await settle();
+    expect(await Promise.all([dropped, next])).toEqual(["line moved on", "added"]);
+    expect(composer.line).toBe("ls ");
+  });
+
+  test("one of the others takes the place of the swiped word", async () => {
+    const { composer } = await swipedLine("git ", "commit", "clone", "checkout");
+    composer.takeInstead(composer.swiped!.others[1]!);
+    expect(composer.line).toBe("git checkout ");
+    expect(composer.chips?.map((chip) => chip.role)).toEqual(["command", "subcommand"]);
+    expect(composer.swiped?.added.label).toBe("checkout");
+    expect(names(composer.swiped?.others)).toEqual(["clone", "commit"]);
+
+    composer.takeInstead(composer.swiped!.others[1]!);
+    expect(composer.line).toBe("git commit ");
+  });
+
+  test("erase right after it takes the word back, with what was typed before it", async () => {
+    const { composer } = await swipedLine("git co", "commit");
+    composer.eraseOnKeys();
+    expect(composer.line).toBe("git co");
+    expect(composer.cursor).toBe(6);
+    composer.eraseOnKeys();
+    expect(composer.line).toBe("git c");
+  });
+
+  test.each<[string, (composer: ComposerState) => void]>([
+    ["a typed key", (composer) => composer.typeOnKeys("-")],
+    ["a moved cursor", (composer) => composer.moveCursor(3)],
+    ["an operator", (composer) => composer.addOperator("|")],
+    ["another folder", (composer) => composer.movedTo("s1", "/etc")],
+    ["another session", (composer) => composer.movedTo("s2", "/srv")],
+    ["another panel body", (composer) => composer.showInThePanel("list")],
+  ])("%s ends its other words and its preview", async (_what, change) => {
+    const { composer } = composerWith({ line: "git " });
+    composer.movedTo("s1", "/srv");
+    await settle();
+    await composer.addSwiped(theseFirst("commit", "clone"));
+    composer.swipePreview = composer.swiped!.others[0]!;
+    change(composer);
+    expect(composer.swiped).toBeNull();
+    expect(composer.swipePreview).toBeNull();
+  });
+});

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { MediaQuery } from "svelte/reactivity";
+  import SwipeKeys from "../swipe/SwipeKeys.svelte";
   import CandidateGroups from "./CandidateGroups.svelte";
   import type { ComposerState } from "./composer-state.svelte";
   import LiteralWord from "./LiteralWord.svelte";
@@ -6,6 +8,11 @@
   import ReadyLines from "./ReadyLines.svelte";
 
   let { composer }: { composer: ComposerState } = $props();
+
+  const tallEnoughForKeys = new MediaQuery("(min-height: 560px)");
+  const showsKeys = $derived(
+    tallEnoughForKeys.current && composer.panelBody === "keys" && !composer.literalOpen,
+  );
 
   let list = $state<HTMLElement>();
   $effect(() => startAtTheTop(composer.filterText));
@@ -26,7 +33,7 @@
   }
 </script>
 
-<div class="panel" role="region" aria-label="Suggestions">
+<div class="panel" role="region" aria-label="Suggestions" data-body={showsKeys ? "keys" : "list"}>
   <div class="head">
     {#if composer.literalOpen}
       <LiteralWord {composer} />
@@ -40,6 +47,7 @@
         autocomplete="off"
         spellcheck="false"
         enterkeyhint="next"
+        inputmode={showsKeys ? "none" : undefined}
         value={composer.filterText}
         oninput={filter}
         onkeydown={acceptOnEnter}
@@ -47,31 +55,46 @@
       <button type="button" class="literal" onclick={() => composer.openLiteral()}>
         <span aria-hidden="true">“…”</span> Text
       </button>
+      {#if tallEnoughForKeys.current}
+        <button
+          type="button"
+          class="body-switch"
+          aria-pressed={composer.panelBody === "keys"}
+          aria-label={composer.panelBody === "keys" ? "Show the list" : "Show the swipe keys"}
+          onclick={() => composer.showInThePanel(composer.panelBody === "keys" ? "list" : "keys")}
+        >
+          <span aria-hidden="true">〰</span> Swipe
+        </button>
+      {/if}
     {/if}
   </div>
   <div class="progress" data-status={composer.completions.status} aria-hidden="true"></div>
-  <div class="scroll" bind:this={list}>
-    {#if composer.line === "" && composer.savedLines.length > 0}
-      <ReadyLines {composer} title="Saved" lines={composer.savedLines} />
-    {/if}
-    {#if composer.line === "" && composer.recent.length > 0}
-      <ReadyLines {composer} title="Recent" lines={composer.recent} />
-    {/if}
-    <CandidateGroups
-      groups={composer.groups}
-      onChoose={(candidate) => composer.choose(candidate)}
-      onToggle={(kind) => composer.toggleGroup(kind)}
-      onMore={(kind) => composer.showAllOf(kind)}
-    />
-    {#if composer.cutShort}
-      <p class="cut-short">The machine has more. Type in the filter to find the rest.</p>
-    {/if}
-    <PanelNotice
-      status={composer.completions.status}
-      offered={composer.offer}
-      onRetry={() => composer.retry()}
-    />
-  </div>
+  {#if showsKeys}
+    <SwipeKeys {composer} />
+  {:else}
+    <div class="scroll" bind:this={list}>
+      {#if composer.line === "" && composer.savedLines.length > 0}
+        <ReadyLines {composer} title="Saved" lines={composer.savedLines} />
+      {/if}
+      {#if composer.line === "" && composer.recent.length > 0}
+        <ReadyLines {composer} title="Recent" lines={composer.recent} />
+      {/if}
+      <CandidateGroups
+        groups={composer.groups}
+        onChoose={(candidate) => composer.choose(candidate)}
+        onToggle={(kind) => composer.toggleGroup(kind)}
+        onMore={(kind) => composer.showAllOf(kind)}
+      />
+      {#if composer.cutShort}
+        <p class="cut-short">The machine has more. Type in the filter to find the rest.</p>
+      {/if}
+      <PanelNotice
+        status={composer.completions.status}
+        offered={composer.offer}
+        onRetry={() => composer.retry()}
+      />
+    </div>
+  {/if}
 </div>
 
 <style>
@@ -84,6 +107,11 @@
     overflow: hidden;
     border-block: 1px solid var(--color-border);
     background: var(--color-bg);
+  }
+
+  .panel[data-body="keys"] {
+    flex: none;
+    block-size: auto;
   }
 
   .head {
@@ -106,13 +134,19 @@
     font-size: 1em;
   }
 
-  .literal {
+  .literal,
+  .body-switch {
     flex: none;
     min-block-size: var(--size-tap);
     padding: 0 var(--space-3);
     border: 1px solid var(--color-border);
     border-radius: var(--radius);
     background: var(--color-raised);
+  }
+
+  .body-switch[aria-pressed="true"] {
+    border-color: var(--color-accent);
+    color: var(--color-accent);
   }
 
   .progress {
