@@ -339,7 +339,7 @@
         <p class="will" style:--kind-color={colourOf(drawing.item)}>
           <span class="before">$ {onOneRow(drawing.line.before)}</span>
           <b>{onOneRow(drawing.line.word)}</b>
-          <span class="after">{onOneRow(drawing.line.after)}</span>
+          <span class="after">{onOneRow(drawing.line.after).trimEnd()}</span>
         </p>
         <p class="say">{drawing.says}</p>
       </div>

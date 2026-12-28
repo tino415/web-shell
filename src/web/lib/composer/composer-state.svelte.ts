@@ -265,11 +265,10 @@ export class ComposerState {
       replaceStart: this.line.length,
       replaceEnd: this.line.length,
     };
-    return {
-      before: this.line.slice(0, range.replaceStart),
-      word: candidate.insertText,
-      after: this.line.slice(range.replaceEnd),
-    };
+    const before = this.line.slice(0, range.replaceStart);
+    const picked = applyCandidate(this.line, range, candidate).line;
+    const after = picked.slice(before.length + candidate.insertText.length);
+    return { before, word: candidate.insertText, after };
   }
 
   toggleGroup(kind: CandidateKind): void {
