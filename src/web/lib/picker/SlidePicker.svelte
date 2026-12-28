@@ -77,6 +77,7 @@
   let railAnchor = $state.raw<Anchor>();
   let shareOfNames = $state(0);
   let heightOnScreen = $state(0);
+  let bannerEnd = $state(0);
 
   const atTheNames = $derived(slide?.level === "names");
   const drawing = $derived(open && slide ? drawingOf(open, slide) : undefined);
@@ -247,7 +248,7 @@
     const focusHeight = levels ? heightOnTrack(at.y, track) : heightOfPlace(focus, fisheye, track);
     const namesEnd = Math.min(width - 100, Math.max(width * 0.36, at.x - namesLeftOfTheFinger));
     const focused = Math.floor(focus);
-    const ceiling = track.top;
+    const ceiling = Math.max(track.top, bannerEnd);
     const boxes = rowsAround({ focus, focusHeight, row, ceiling }, fisheye.count, shown.height);
     const rowOf = (box: RowBox) => rowDrawing(box, shown, { row, namesEnd, focused, cancelling });
     const item = shown.items[focused]!;
@@ -347,13 +348,15 @@
   {#if drawing}
     <div class={["list", { cancelling: drawing.cancelling }]}>
       <div class="scrim"></div>
-      <div class="banner">
-        <p class="will" style:--kind-color={colourOf(drawing.item)}>
-          <span class="before">$ {onOneRow(drawing.line.before)}</span>
-          <b>{onOneRow(drawing.line.word)}</b>
-          <span class="after">{onOneRow(drawing.line.after).trimEnd()}</span>
-        </p>
-        <p class="say">{drawing.says}</p>
+      <div class="banner-room" bind:offsetHeight={bannerEnd}>
+        <div class="banner">
+          <p class="will" style:--kind-color={colourOf(drawing.item)}>
+            <span class="before">$ {onOneRow(drawing.line.before)}</span>
+            <b>{onOneRow(drawing.line.word)}</b>
+            <span class="after">{onOneRow(drawing.line.after).trimEnd()}</span>
+          </p>
+          <p class="say">{drawing.says}</p>
+        </div>
       </div>
       <p class="cancel-zone"><b>✕</b><span>lift here to cancel</span></p>
       {#if drawing.levelLine}
@@ -452,11 +455,15 @@
     );
   }
 
-  .banner {
+  .banner-room {
     position: absolute;
     z-index: 3;
-    inset-block-start: max(8px, env(safe-area-inset-top));
-    inset-inline: 8px;
+    inset-block-start: 0;
+    inset-inline: 0;
+    padding: max(8px, env(safe-area-inset-top)) 8px 0;
+  }
+
+  .banner {
     padding: 8px 12px;
     border: 1px solid var(--color-border);
     border-radius: var(--radius);
