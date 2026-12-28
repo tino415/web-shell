@@ -167,6 +167,18 @@ test.describe("a slide in from the right edge picks the next word", () => {
     await expect(banner(shell)).toHaveCount(0);
   });
 
+  test("on a low screen the first name is drawn below the banner", async ({ shell }) => {
+    await writeByTap(shell);
+    await shell.setViewportSize({ width: 412, height: 400 });
+    const finger = await fingerOn(shell);
+    await finger.down({ x: finger.width - 6, y: 50 });
+    await finger.slideTo({ x: finger.width * 0.7, y: 50 });
+    const bannerBox = (await banner(shell).boundingBox())!;
+    const focusedRow = (await picker(shell).locator(".row.focus").boundingBox())!;
+    expect(focusedRow.y).toBeGreaterThanOrEqual(bannerBox.y + bannerBox.height);
+    await finger.takenAway();
+  });
+
   test("What fits lists one level and is kept over a reload", async ({ shell }) => {
     const whatFits = await chooseWhatFits(shell);
 
