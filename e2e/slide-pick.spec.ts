@@ -209,6 +209,22 @@ test.describe("a slide in from the right edge picks the next word", () => {
     await finger.takenAway();
   });
 
+  test("under a taller banner the name under the finger is still drawn below it", async ({
+    shell,
+  }) => {
+    await writeByTap(shell);
+    await shell.evaluate(() => {
+      document.documentElement.style.fontSize = "200%";
+    });
+    const finger = await fingerOn(shell);
+    await finger.down({ x: finger.width - 6, y: 90 });
+    await finger.slideTo({ x: finger.width * 0.7, y: 90 });
+    const highestTopOfTheFocusedRow = await highestTopWhileSliding(shell, finger, 79, 200);
+    const bannerBox = (await banner(shell).boundingBox())!;
+    expect(highestTopOfTheFocusedRow).toBeGreaterThanOrEqual(bannerBox.y + bannerBox.height);
+    await finger.takenAway();
+  });
+
   test("What fits lists one level and is kept over a reload", async ({ shell }) => {
     const whatFits = await chooseWhatFits(shell);
 
