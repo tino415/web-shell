@@ -104,6 +104,13 @@ describe("a move of the finger", () => {
     expect(moved.focus).toBe(opened().focus);
   });
 
+  it("judges a turn after a fast stroke over its last 8px alone", () => {
+    const strokedDown = slideMovedTo(opened(), { x: 350, y: 408 }, everyCommand, screen);
+    const turned = slideMovedTo(strokedDown, { x: 344, y: 409 }, everyCommand, screen);
+    expect(turned.focus).toBe(strokedDown.focus);
+    expect(turned.anchor).toEqual({ height: 409, focus: strokedDown.focus });
+  });
+
   it("changes nothing when the finger stays", () => {
     const slide = atTheNames();
     expect(slideMovedTo(slide, { ...slide.at }, everyCommand, screen)).toBe(slide);
