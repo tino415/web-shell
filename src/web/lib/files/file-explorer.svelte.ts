@@ -6,6 +6,7 @@ import {
   type RequestTiming,
 } from "../composer/latest-request.svelte";
 import { childOf, parentOf } from "./crumbs";
+import { endingOf, endingsOf, mostFrequent, type Ending } from "./endings";
 import { byFoldersFirst } from "./entry-format";
 import { oneAtATime, type OneAtATime } from "./one-at-a-time";
 
@@ -19,20 +20,28 @@ export type Listing =
       files: BrowsedEntry[];
       notDrawn: number;
       hidden: number;
+      received: number;
       truncated: boolean;
     };
+
+type InsteadOfPlainList = "places" | "nameFilter";
 
 const drawnAtFirst = 300;
 
 export class FileExplorerState {
   path = $state("/");
   showsHidden = $state(false);
+  nameFilter = $state("");
+  ending = $state<string | undefined>();
+  #inUse = $state<InsteadOfPlainList | undefined>();
   #drawsAll = $state(false);
   #sessionId: SessionId | undefined;
   #turns: OneAtATime<string, DirectoryReading> = oneAtATime(() => {
     throw new Error("no session is open");
   });
   readonly #request: LatestRequest<string, DirectoryReading>;
+  readonly #unhidden = $derived.by(() => this.#unhiddenEntries());
+  readonly #endings = $derived(mostFrequent(endingsOf(this.#unhidden, this.ending), this.ending));
   readonly #listing = $derived.by(() => this.#currentListing());
 
   constructor(
@@ -46,11 +55,37 @@ export class FileExplorerState {
     return this.#listing;
   }
 
+  get endings(): Ending[] {
+    return this.#endings;
+  }
+
+  get showsPlaces(): boolean {
+    return this.#inUse === "places";
+  }
+
+  get filtersByName(): boolean {
+    return this.#inUse === "nameFilter";
+  }
+
+  togglePlaces(): void {
+    this.#toggle("places");
+  }
+
+  toggleNameFilter(): void {
+    this.#toggle("nameFilter");
+  }
+
+  showPlainList(): void {
+    this.#inUse = undefined;
+    this.nameFilter = "";
+  }
+
   open(sessionId: SessionId, path: string): void {
     if (sessionId !== this.#sessionId) {
       this.#sessionId = sessionId;
       this.#turns = oneAtATime((folder) => this.browse(sessionId, folder));
     }
+    this.ending = undefined;
     this.show(path);
   }
 
@@ -62,6 +97,7 @@ export class FileExplorerState {
   show(path: string): void {
     this.path = path;
     this.#drawsAll = false;
+    this.showPlainList();
     void this.#request.ask(path, { now: true });
   }
 
@@ -81,14 +117,20 @@ export class FileExplorerState {
     this.#drawsAll = true;
   }
 
+  #toggle(use: InsteadOfPlainList): void {
+    const wasInUse = this.#inUse === use;
+    this.showPlainList();
+    if (!wasInUse) this.#inUse = use;
+  }
+
   #currentListing(): Listing {
     const { status, answer } = this.#request;
     if (status === "failed") return { shows: "failed" };
     if (status !== "ready" || answer === null) return { shows: "loading", slow: status === "slow" };
     const reading = answer.result;
     if (!reading.opened) return { shows: "unopened", reason: reading.reason };
-    const shown = reading.entries
-      .filter((entry) => this.showsHidden || !isHidden(entry))
+    const shown = this.#unhidden
+      .filter((entry) => this.#hasTheName(entry) && this.#hasTheEnding(entry))
       .sort(byFoldersFirst);
     const rows = this.#drawsAll ? shown : shown.slice(0, drawnAtFirst);
     return {
@@ -96,9 +138,25 @@ export class FileExplorerState {
       rows,
       files: shown.filter((entry) => entry.kind !== "directory"),
       notDrawn: shown.length - rows.length,
-      hidden: reading.entries.length - shown.length,
+      hidden: reading.entries.length - this.#unhidden.length,
+      received: reading.entries.length,
       truncated: reading.truncated,
     };
+  }
+
+  #unhiddenEntries(): BrowsedEntry[] {
+    const { status, answer } = this.#request;
+    if (status !== "ready" || !answer?.result.opened) return [];
+    return answer.result.entries.filter((entry) => this.showsHidden || !isHidden(entry));
+  }
+
+  #hasTheName(entry: BrowsedEntry): boolean {
+    return entry.name.toLowerCase().includes(this.nameFilter.toLowerCase());
+  }
+
+  #hasTheEnding(entry: BrowsedEntry): boolean {
+    if (this.ending === undefined || entry.kind === "directory") return true;
+    return endingOf(entry.name) === this.ending;
   }
 }
 

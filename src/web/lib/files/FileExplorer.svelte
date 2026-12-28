@@ -3,6 +3,7 @@
   import { SvelteSet } from "svelte/reactivity";
   import type { BrowsedEntry, UnopenedReason } from "../../../shared/files";
   import type { SessionId } from "../../../shared/protocol";
+  import { shortPath } from "../paths/short-path";
   import type { ShellState } from "../shell/shell-state.svelte";
   import { childOf, crumbsOf } from "./crumbs";
   import { kindWords, metaOf } from "./entry-format";
@@ -11,6 +12,8 @@
   import { FileViewerState } from "./file-viewer.svelte";
   import FileName from "./FileName.svelte";
   import FileViewer from "./FileViewer.svelte";
+  import { placesOf } from "./places";
+  import { recallFolders, rememberFolder } from "./recent-folders";
   import { spellFromHome, spellFromSession } from "./spelled-path";
 
   interface Props {
@@ -36,7 +39,9 @@
   let dialog: HTMLDialogElement;
   let trail: HTMLOListElement;
   let entries: HTMLUListElement;
+  let search = $state<HTMLInputElement>();
   let openedIn: SessionId | undefined;
+  let openedOn: string | undefined;
   let followed: string | undefined;
   let lastRead = $state<string | undefined>();
   let pressedOutside = false;
@@ -47,6 +52,20 @@
   const listing = $derived(explorer.listing);
   const opened = $derived(listing.shows === "entries");
   const reading = $derived(viewer.file !== undefined);
+  const addedCount = $derived(
+    added.size === 0 ? "" : added.size === 1 ? "1 path added" : `${added.size} paths added`,
+  );
+  const showsEndings = $derived(
+    !explorer.showsPlaces && (explorer.endings.length > 1 || explorer.ending !== undefined),
+  );
+  const noFileHasTheEnding = $derived(
+    explorer.endings.some(({ ending, count }) => ending === explorer.ending && count === 0),
+  );
+  const places = $derived(
+    explorer.showsPlaces
+      ? placesOf({ sessionDirectory, home, visited: recallFolders(openedOn ?? "") })
+      : [],
+  );
 
   $effect(() => {
     if (open) untrack(openAtTheSession);
@@ -63,8 +82,16 @@
     if (open && crumbs.length > 0) trail.scrollLeft = trail.scrollWidth;
   });
 
+  $effect(() => {
+    void explorer.ending;
+    void explorer.nameFilter;
+    void explorer.showsPlaces;
+    entries.scrollTop = 0;
+  });
+
   function openAtTheSession() {
     openedIn = shell.sessionId;
+    openedOn = shell.target?.id;
     if (openedIn === undefined) return onClose();
     if (!dialog.open) dialog.showModal();
     followed = sessionDirectory;
@@ -75,8 +102,14 @@
 
   function leave() {
     if (dialog.open) dialog.close();
+    rememberTheFolder();
     viewer.leave();
     explorer.leave();
+  }
+
+  function rememberTheFolder() {
+    if (!opened || openedOn === undefined || shell.status.kind === "loggedOut") return;
+    rememberFolder(openedOn, explorer.path);
   }
 
   function followTheSession() {
@@ -97,6 +130,7 @@
   function openFile(entry: BrowsedEntry) {
     if (openedIn === undefined || listing.shows !== "entries") return;
     viewer.open(openedIn, explorer.path, listing.files, entry);
+    rememberTheFolder();
   }
 
   async function backToTheFolder() {
@@ -114,20 +148,64 @@
   }
 
   function stepBack(event: Event) {
-    if (viewer.file === undefined) return;
+    if (reading) void backToTheFolder();
+    else if (explorer.showsPlaces || explorer.filtersByName) showPlainList();
+    else return;
     event.preventDefault();
-    void backToTheFolder();
+  }
+
+  function showPlainList() {
+    explorer.showPlainList();
+    focusTheList();
+  }
+
+  async function toggleNameFilter() {
+    explorer.toggleNameFilter();
+    await tick();
+    search?.focus();
+  }
+
+  function stopFilteringOnEscape(event: KeyboardEvent) {
+    if (event.key !== "Escape" || event.isComposing) return;
+    event.preventDefault();
+    showPlainList();
+  }
+
+  function closeTheKeyboard(event: SubmitEvent) {
+    event.preventDefault();
+    search?.blur();
+  }
+
+  function toggleEnding(ending: string) {
+    explorer.ending = ending === explorer.ending ? undefined : ending;
+  }
+
+  function whatIsMissing(shownRows: number): string | undefined {
+    if (noFileHasTheEnding) return `No ${explorer.ending} files here.`;
+    if (shownRows > 0) return undefined;
+    const kind = explorer.ending === undefined ? "name" : `${explorer.ending} name`;
+    return `No ${kind} here contains “${explorer.nameFilter}”.`;
   }
 
   function enterFolder(name: string) {
     explorer.enter(name);
+    focusTheList();
+  }
+
+  function goToPlace(path: string) {
+    explorer.show(path);
+    focusTheList();
+  }
+
+  function focusTheList() {
     entries.focus({ preventScroll: true });
   }
 
   function addPath(path: string) {
     const word = spellFromSession(path, { directory: sessionDirectory, home });
-    if (onAddWord(word)) added.add(path);
-    else onClose();
+    if (!onAddWord(word)) return onClose();
+    added.add(path);
+    rememberTheFolder();
   }
 
   function changeDirectory() {
@@ -153,10 +231,35 @@
   onpointerdown={rememberPress}
   onclick={closeOnBackdrop}
 >
-  <div class="sheet">
+  <div class={["sheet", { filtering: explorer.filtersByName }]}>
     <div class="browser" inert={reading} aria-hidden={reading}>
       <div class="head">
         <h2>Files</h2>
+        <button
+          type="button"
+          class="toggle magnifier"
+          aria-label="Filter by name"
+          aria-pressed={explorer.filtersByName}
+          onclick={toggleNameFilter}
+        >
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+            <path
+              d="M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13z M15.5 15.5 20 20"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+            />
+          </svg>
+        </button>
+        <button
+          type="button"
+          class="toggle"
+          aria-pressed={explorer.showsPlaces}
+          onclick={() => explorer.togglePlaces()}
+        >
+          Places
+        </button>
         <button
           type="button"
           class="toggle"
@@ -192,8 +295,45 @@
           {/each}
         </ol>
       </nav>
-      <ul class="entries" aria-label="Entries" tabindex="-1" bind:this={entries}>
-        {#if listing.shows === "loading"}
+      {#if showsEndings}
+        <div class="endings" role="group" aria-label="Files ending in">
+          {#each explorer.endings as { ending, count } (ending)}
+            <button
+              type="button"
+              class="ending"
+              aria-pressed={ending === explorer.ending}
+              onclick={() => toggleEnding(ending)}
+            >
+              {opened ? `${ending} ${count}` : ending}
+            </button>
+          {/each}
+        </div>
+      {/if}
+      <ul
+        class="entries"
+        aria-label={explorer.showsPlaces ? "Places" : "Entries"}
+        tabindex="-1"
+        bind:this={entries}
+      >
+        {#if explorer.showsPlaces}
+          {#each places as { label, path } (label + path)}
+            <li class="item">
+              <button
+                type="button"
+                class="entry"
+                data-kind="directory"
+                onclick={() => goToPlace(path)}
+              >
+                <span class="icon"><EntryIcon kind="directory" /></span>
+                <span class="names">
+                  <span class="name"><FileName name={label} /></span>
+                  <span class="meta">{shortPath(path, home, 48)}</span>
+                </span>
+                <span class="chevron" aria-hidden="true">›</span>
+              </button>
+            </li>
+          {/each}
+        {:else if listing.shows === "loading"}
           {#if listing.slow}
             <li class="notice">Still asking the machine…</li>
           {/if}
@@ -236,18 +376,29 @@
                 </button>
               {/if}
             </li>
-          {:else}
-            {#if listing.hidden > 0}
-              <li class="notice">
-                <span>Only hidden entries here.</span>
-                <button type="button" onclick={() => (explorer.showsHidden = true)}>
-                  Show hidden
-                </button>
-              </li>
-            {:else}
-              <li class="notice">This folder is empty.</li>
-            {/if}
           {/each}
+          {#if listing.received === 0}
+            <li class="notice">This folder is empty.</li>
+          {:else if listing.received === listing.hidden}
+            <li class="notice">
+              <span>Only hidden entries here.</span>
+              <button type="button" onclick={() => (explorer.showsHidden = true)}>
+                Show hidden
+              </button>
+            </li>
+          {:else}
+            {const nothing = $derived(whatIsMissing(listing.rows.length))}
+            {#if nothing}
+              <li class="notice">
+                <span>{nothing}</span>
+                {#if explorer.ending !== undefined}
+                  <button type="button" onclick={() => (explorer.ending = undefined)}>
+                    Show all files
+                  </button>
+                {/if}
+              </li>
+            {/if}
+          {/if}
           {#if listing.notDrawn > 0}
             <li class="notice">
               <button type="button" onclick={() => explorer.drawAll()}>
@@ -257,37 +408,56 @@
           {/if}
           {#if listing.truncated}
             <li class="notice">
-              The machine sent the first {listing.rows.length + listing.notDrawn + listing.hidden} entries.
+              The machine sent the first {listing.received} entries.
             </li>
           {/if}
         {/if}
       </ul>
       {#if added.size > 0}
         <div class="added">
-          <span role="status">
-            {added.size === 1 ? "1 path added" : `${added.size} paths added`}
-          </span>
+          <span>{addedCount}</span>
           <button type="button" class="done" onclick={onClose}>Done</button>
         </div>
       {/if}
-      <div class="foot">
-        <button
-          type="button"
-          class="add"
-          disabled={!opened || added.has(explorer.path)}
-          onclick={() => addPath(explorer.path)}
-        >
-          {added.has(explorer.path) ? "✓ Added" : "Add path"}
-        </button>
-        <button
-          type="button"
-          class="go"
-          disabled={!opened || added.size > 0 || explorer.path === sessionDirectory}
-          onclick={changeDirectory}
-        >
-          cd here
-        </button>
-      </div>
+      {#if explorer.filtersByName}
+        <form class="ask" onsubmit={closeTheKeyboard}>
+          <input
+            bind:this={search}
+            bind:value={explorer.nameFilter}
+            class="search"
+            type="search"
+            aria-label="Part of a name"
+            placeholder="Part of a name"
+            autocapitalize="off"
+            autocomplete="off"
+            spellcheck="false"
+            enterkeyhint="search"
+            onkeydown={stopFilteringOnEscape}
+          />
+          <button type="button" class="close" aria-label="Stop filtering" onclick={showPlainList}>
+            ✕
+          </button>
+        </form>
+      {:else}
+        <div class="foot">
+          <button
+            type="button"
+            class="add"
+            disabled={!opened || added.has(explorer.path)}
+            onclick={() => addPath(explorer.path)}
+          >
+            {added.has(explorer.path) ? "✓ Added" : "Add path"}
+          </button>
+          <button
+            type="button"
+            class="go"
+            disabled={!opened || added.size > 0 || explorer.path === sessionDirectory}
+            onclick={changeDirectory}
+          >
+            cd here
+          </button>
+        </div>
+      {/if}
     </div>
     {#if viewer.file}
       <FileViewer
@@ -299,13 +469,19 @@
         {onClose}
       />
     {/if}
+    <span class="announced" role="status">{addedCount}</span>
   </div>
 </dialog>
 
 <style>
-  .explorer {
-    inset-block-end: 0;
-    margin: auto auto 0;
+  .explorer[open] {
+    inset-block: var(--viewport-top, 0px) auto;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    block-size: var(--viewport-height, 100dvh);
+    container-type: size;
+    margin: 0 auto;
     padding: 0;
     inline-size: min(100%, 44rem);
     max-inline-size: none;
@@ -322,7 +498,7 @@
   .sheet {
     display: grid;
     grid-template: minmax(0, 1fr) / minmax(0, 1fr);
-    block-size: 85dvh;
+    block-size: 85%;
     padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
     border: 1px solid var(--color-border);
     border-block-end: 0;
@@ -333,6 +509,15 @@
 
   .sheet > :global(*) {
     grid-area: 1 / 1;
+  }
+
+  .announced {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   .browser {
@@ -374,10 +559,18 @@
     font-size: 0.8125rem;
   }
 
-  .toggle[aria-pressed="true"] {
+  .toggle[aria-pressed="true"],
+  .ending[aria-pressed="true"] {
     border-color: var(--color-accent);
     background: color-mix(in srgb, var(--color-accent) 14%, var(--color-surface));
     color: var(--color-text);
+  }
+
+  .magnifier {
+    display: grid;
+    place-items: center;
+    inline-size: var(--size-tap);
+    padding: 0;
   }
 
   .close {
@@ -458,6 +651,28 @@
   .crumb[aria-current="true"] {
     color: var(--color-text);
     font-weight: 600;
+  }
+
+  .endings {
+    display: flex;
+    flex: none;
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-3);
+    border-block-end: 1px solid var(--color-border);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .ending {
+    flex: none;
+    min-block-size: var(--size-tap);
+    padding: 0 var(--space-3);
+    border: 1px solid var(--color-border);
+    border-radius: 999px;
+    background: none;
+    color: var(--color-muted);
+    font-family: var(--font-mono);
+    font-size: 0.8125rem;
   }
 
   .entries {
@@ -602,6 +817,28 @@
     color: var(--color-text);
   }
 
+  .ask {
+    display: flex;
+    flex: none;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3) var(--space-3);
+    border-block-start: 1px solid var(--color-border);
+  }
+
+  .search {
+    box-sizing: border-box;
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    min-block-size: var(--size-tap);
+    padding: 0 var(--space-3);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius);
+    background: var(--color-bg);
+    color: var(--color-text);
+    font-family: var(--font-mono);
+    font-size: 1em;
+  }
+
   .foot {
     display: flex;
     gap: var(--space-2);
@@ -630,5 +867,16 @@
     border-color: var(--color-border);
     background: var(--color-raised);
     color: var(--color-muted);
+  }
+
+  @container (max-height: 36rem) {
+    .sheet.filtering {
+      block-size: 100%;
+    }
+
+    .sheet.filtering .head,
+    .sheet.filtering .trail {
+      display: none;
+    }
   }
 </style>

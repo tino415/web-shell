@@ -54,6 +54,71 @@ test("a file is read, and Escape goes back to the list before it closes the shee
   await expect(files).toBeHidden();
 });
 
+test("two files of one ending are read and put on the line", async ({ shell }) => {
+  await inAFolderWith(shell, "a.xml", "b.xml", "c.log");
+  const invoice = `printf '<invoice>\\n  <total>%s</total>\\n</invoice>\\n' 120 > a.xml`;
+  await expect(status(await runLine(shell, invoice)).getByLabel("exit 0")).toBeVisible();
+  const files = await openFiles(shell);
+  await files.getByRole("button", { name: ".xml 2", exact: true }).click();
+  await expect(rows(files)).toHaveCount(2);
+  await files.getByRole("button", { name: "a.xml, file", exact: true }).click();
+  const text = files.getByRole("region", { name: "Text of the file" });
+  await expect(text).toContainText("<total>120</total>");
+  await screenshot(shell, "files-view");
+  await files.getByRole("button", { name: "Next file" }).click();
+  await expect(text).toHaveText("one");
+  await files.getByRole("button", { name: "Add path" }).click();
+  await files.getByRole("button", { name: "Back to the folder" }).click();
+  await files.getByRole("button", { name: "Add a.xml", exact: true }).click();
+  await files.getByRole("button", { name: "Done" }).click();
+  await expect(files).toBeHidden();
+  await expect(commandLineOf(shell)).toHaveValue("b.xml a.xml");
+});
+
+test("a long file name leaves room for the text on a low screen", async ({ shell }) => {
+  await inAFolderWith(shell, "n".repeat(255));
+  const files = await openFiles(shell);
+  await shell.setViewportSize({ width: 360, height: 360 });
+  await rows(files).nth(0).click();
+  await expect(files.getByText("one", { exact: true })).toBeInViewport({ ratio: 1 });
+  await files.getByRole("button", { name: "Close files" }).click();
+});
+
+test("the name filter leaves room for the list on a low screen", async ({ shell }) => {
+  await inAFolderWith(shell, "report-1.xml", "report-2.xml", "report-3.log", "notes.txt");
+  const files = await openFiles(shell);
+  await files.getByRole("button", { name: "Filter by name" }).click();
+  const field = files.getByRole("searchbox", { name: "Part of a name" });
+  await expect(field).toBeFocused();
+  await field.fill("REPORT");
+  await expect(rows(files)).toHaveCount(3);
+  await screenshot(shell, "files-filter");
+
+  await shell.setViewportSize({ width: shell.viewportSize()?.width ?? 412, height: 360 });
+  await expect(files.getByRole("navigation", { name: "Folder" })).toBeHidden();
+  await expect(field).toBeInViewport({ ratio: 1 });
+  for (const row of await rows(files).all()) await expect(row).toBeInViewport({ ratio: 1 });
+  await field.press("Escape");
+  await expect(rows(files)).toHaveCount(4);
+  await files.getByRole("button", { name: "Close files" }).click();
+});
+
+test("Places goes back to a folder used before", async ({ shell }) => {
+  await inAFolderWith(shell, "exports/a.xml");
+  const files = await openFiles(shell);
+  await files.getByRole("button", { name: "exports, folder" }).click();
+  await expect(rows(files)).toHaveCount(1);
+  await files.getByRole("button", { name: "Close files" }).click();
+  await openFiles(shell);
+  await files.getByRole("button", { name: "Places" }).click();
+  const places = files.getByRole("list", { name: "Places" });
+  await expect(places.getByRole("button", { name: "This session's folder" })).toBeVisible();
+  await screenshot(shell, "files-places");
+  await places.getByRole("button", { name: /^exports/ }).click();
+  await expect(rows(files).nth(0)).toHaveAccessibleName("a.xml, file");
+  await files.getByRole("button", { name: "Close files" }).click();
+});
+
 test("a tap outside the sheet closes it and a tap inside does not", async ({ shell }) => {
   const files = await openFiles(shell);
   await files.getByRole("heading", { name: "Files" }).click();

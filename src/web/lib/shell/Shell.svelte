@@ -9,6 +9,7 @@
   import { openBrowserSocket, websocketUrl } from "../connection/browser-socket";
   import { Connection } from "../connection/connection";
   import FileExplorer from "../files/FileExplorer.svelte";
+  import { forgetFolders } from "../files/recent-folders";
   import { BlockFocus } from "../keys/block-focus.svelte";
   import KeyBar from "../keys/KeyBar.svelte";
   import { offscreenRenderer } from "../output/output-renderer";
@@ -87,7 +88,7 @@
   });
 
   $effect(() => {
-    if (shell.status.kind === "loggedOut") onLoggedOut();
+    if (shell.status.kind === "loggedOut") loginEnded();
   });
 
   $effect(() => {
@@ -219,7 +220,12 @@
 
   async function logOutHere() {
     menuOpen = false;
-    if (await shell.logOut(logOut)) onLoggedOut();
+    if (await shell.logOut(logOut)) loginEnded();
+  }
+
+  function loginEnded() {
+    forgetFolders();
+    onLoggedOut();
   }
 </script>
 

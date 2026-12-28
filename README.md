@@ -36,8 +36,10 @@ The folder button in the header opens Files, a sheet that walks the machine's
 folders from the session's own. A tap on a folder enters it and "cd here" runs
 a `cd` to it. A tap on a file shows the first 128 kB of its text, with
 Previous and Next for the files beside it. The plus on a row adds the path to
-the command line and leaves the sheet open for the next one. The agent on the
-machine lists and reads, so it works the same on a remote one.
+the command line and leaves the sheet open for the next one. The list narrows
+to one file ending or to a part of a name, and Places jumps to home, root and
+the folders used last, which the browser remembers until the login ends. The agent on
+the machine lists and reads, so it works the same on a remote one.
 
 A tap on a word in the output of a finished block picks it: a row above the
 composer adds the word to the command line, copies it, or opens it when it is a
