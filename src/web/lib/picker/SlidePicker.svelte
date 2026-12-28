@@ -76,6 +76,7 @@
   let slide = $state.raw<Slide>();
   let railAnchor = $state.raw<Anchor>();
   let shareOfNames = $state(0);
+  let heightOnScreen = $state(0);
 
   const atTheNames = $derived(slide?.level === "names");
   const drawing = $derived(open && slide ? drawingOf(open, slide) : undefined);
@@ -94,6 +95,10 @@
 
   $effect(() => {
     if (items.length === 0) untrack(letGo);
+  });
+
+  $effect(() => {
+    if (heightOnScreen === 0) untrack(letGo);
   });
 
   $effect(() => {
@@ -328,7 +333,13 @@
   }
 </script>
 
-<div class="slide-picker" aria-hidden="true" bind:this={root} style:--edge-width="{edgeWidth}px">
+<div
+  class="slide-picker"
+  aria-hidden="true"
+  bind:this={root}
+  bind:clientHeight={heightOnScreen}
+  style:--edge-width="{edgeWidth}px"
+>
   {#if items.length > 0}
     <div class="edge">‹</div>
   {/if}

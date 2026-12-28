@@ -10,7 +10,16 @@ beforeAll(() => {
   Element.prototype.scrollIntoView = vi.fn();
 });
 
-beforeEach(() => onDevice("(pointer: coarse)"));
+beforeEach(() => {
+  onDevice("(pointer: coarse)");
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+    },
+  );
+});
 
 afterEach(() => {
   cleanup();
