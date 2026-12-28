@@ -14,6 +14,8 @@ import {
   unquoteWord,
   type LineEdit,
 } from "../../../shared/shell";
+import type { PanelBody } from "../swipe/panel-body";
+import { canBeSwiped } from "../swipe/swipe-match";
 import {
   distinctCandidates,
   groupCandidates,
@@ -45,7 +47,7 @@ import {
   withGapAtCursor,
   wordAtCursor,
 } from "./line-edits";
-import { offerFor, type Offer } from "./offer";
+import { offerFor, type Offer, type ReplaceRange } from "./offer";
 import { swapsFor } from "./operators";
 import { startTab, TabCycle, type TabDirection } from "./tab-cycle";
 
@@ -61,14 +63,30 @@ export interface ComposerOptions {
   line?: string;
   mode?: InputMode;
   timing?: RequestTiming;
+  panelBody?: PanelBody;
 }
 
 export type RunOutcome = "ran" | "held" | "refused";
+export type SwipeOutcome = "added" | "nothing fits" | "line moved on";
+
+export interface Swiped {
+  before: LineEdit;
+  range: ReplaceRange;
+  added: Candidate;
+  others: Candidate[];
+}
 
 export const recentLimit = 6;
 export const historyWalkLimit = 200;
+export const otherWordsAfterASwipe = 6;
 
-type CommitSource = "edit" | "move" | "tab" | "history" | "run";
+type CommitSource = "edit" | "move" | "tab" | "history" | "run" | "swipe";
+type PickBestFirst = (words: readonly Candidate[]) => Candidate[];
+
+interface WaitingSwipe {
+  dropped: boolean;
+  outcome: Promise<SwipeOutcome>;
+}
 
 interface CommitOptions {
   immediate?: boolean;
@@ -92,6 +110,9 @@ export class ComposerState {
   commandNames = $state.raw<readonly string[]>([]);
   tabCycle = $state.raw<TabCycle | null>(null);
   tabIndex = $state(-1);
+  panelBody = $state<PanelBody>("list");
+  swipePreview = $state.raw<Candidate | null>(null);
+  swiped = $state.raw<Swiped | null>(null);
 
   readonly completions: LatestRequest<CompletionRequest, CompletionResult>;
   readonly alternatives: LatestRequest<CompletionRequest, CompletionResult>;
@@ -118,6 +139,7 @@ export class ComposerState {
   readonly pickable: Candidate[] = $derived(this.#suggestionsToSlideThrough());
   readonly everyPickable: Candidate[] = $derived(this.#everythingToSlideThrough());
   readonly everyPickableCutShort = $derived(this.cutShort && !this.#everyCommandIsKnown());
+  readonly swipeable: Candidate[] = $derived(this.#everythingToSwipe());
   readonly menu: readonly Candidate[] = $derived(
     this.tabCycle?.candidates ?? inGroupOrder(this.offer?.candidates ?? []),
   );
@@ -151,6 +173,7 @@ export class ComposerState {
   #session: string | undefined;
   #folder = "";
   #settleOpenEdit: (() => void) | null = null;
+  #waitingSwipes: WaitingSwipe[] = [];
   readonly #drafts = new Map<string, LineEdit>();
 
   constructor(services: ComposerServices, options: ComposerOptions = {}) {
@@ -163,6 +186,7 @@ export class ComposerState {
       timing,
     );
     this.mode = options.mode ?? "tap";
+    this.panelBody = options.panelBody ?? "list";
     this.line = options.line ?? "";
     this.cursor = this.line.length;
     this.#refresh(true);
@@ -246,13 +270,7 @@ export class ComposerState {
   }
 
   choose(candidate: Candidate): void {
-    const offer = this.offer;
-    if (offer === null) return;
-    const edit = applyCandidate(this.line, offer.range, candidate);
-    this.#rememberKind(edit.line, offer.range.replaceStart, candidate.kind);
-    this.expanded = new Set();
-    this.showingAll = new Set();
-    this.#commit(edit, { immediate: true });
+    if (this.offer !== null) this.#putWord(this.line, this.offer.range, candidate);
   }
 
   pick(candidate: Candidate): void {
@@ -269,6 +287,70 @@ export class ComposerState {
     const picked = applyCandidate(this.line, range, candidate).line;
     const after = picked.slice(before.length + candidate.insertText.length);
     return { before, word: candidate.insertText, after };
+  }
+
+  showInThePanel(body: PanelBody): void {
+    this.panelBody = body;
+    this.#forgetTheSwipe();
+  }
+
+  typeOnKeys(text: string): void {
+    const word = this.wordBeingBuilt;
+    if (text === " " && isShownUnquoted(word)) this.typeWord(word + text);
+    else this.typeInFilter(this.filterText + text);
+  }
+
+  eraseOnKeys(): void {
+    const waiting = this.#waitingSwipes.pop();
+    if (waiting !== undefined) waiting.dropped = true;
+    else if (this.swiped !== null) this.#commit(this.swiped.before, { immediate: true });
+    else if (this.filterText !== "") this.#eraseLastCharacter();
+    else this.removeLastWord();
+  }
+
+  #eraseLastCharacter(): void {
+    const word = this.wordBeingBuilt;
+    const cut = [...this.filterText].slice(0, -1).join("");
+    if (hasSeveralRows(word)) this.typeWord(withLastRow(word, cut));
+    else this.typeWord(cut !== "" && isShownUnquoted(word) ? quoteWord(cut) : cut);
+  }
+
+  addSwiped(bestFirst: PickBestFirst): Promise<SwipeOutcome> {
+    const earlier = this.#waitingSwipes.at(-1);
+    const swipe: WaitingSwipe = { dropped: false, outcome: Promise.resolve("line moved on") };
+    this.#waitingSwipes.push(swipe);
+    swipe.outcome = this.#addInTurn(swipe, earlier, bestFirst).finally(() => {
+      this.#waitingSwipes = this.#waitingSwipes.filter((each) => each !== swipe);
+    });
+    return swipe.outcome;
+  }
+
+  async #addInTurn(
+    swipe: WaitingSwipe,
+    earlier: WaitingSwipe | undefined,
+    bestFirst: PickBestFirst,
+  ): Promise<SwipeOutcome> {
+    const earlierOutcome = earlier === undefined ? "added" : await earlier.outcome;
+    if (swipe.dropped) return "line moved on";
+    if (earlierOutcome !== "added") return earlierOutcome;
+    const offer = await this.#exactOffer();
+    if (offer === null || swipe.dropped) return "line moved on";
+    const [added, ...others] = bestFirst(this.swipeable);
+    if (added === undefined) return "nothing fits";
+    const before = this.#edit;
+    this.#putWord(before.line, offer.range, added, "swipe");
+    const shownOthers = others.slice(0, otherWordsAfterASwipe);
+    this.swiped = { before, range: offer.range, added, others: shownOthers };
+    return "added";
+  }
+
+  takeInstead(candidate: Candidate): void {
+    const swiped = this.swiped;
+    if (swiped === null) return;
+    const { before, range, added } = swiped;
+    this.#putWord(before.line, range, candidate);
+    const others = swiped.others.map((other) => (other === candidate ? added : other));
+    this.swiped = { before, range, added: candidate, others };
   }
 
   toggleGroup(kind: CandidateKind): void {
@@ -496,6 +578,8 @@ export class ComposerState {
   }
 
   #commit(edit: LineEdit, { immediate = false, source = "edit" }: CommitOptions = {}): void {
+    if (source !== "swipe") this.#dropWaitingSwipes();
+    this.#forgetTheSwipe();
     const next = clampCursor(edit);
     const emptied = next.line === "" && this.line !== "";
     this.line = next.line;
@@ -507,6 +591,29 @@ export class ComposerState {
     if (source === "history") this.menuDismissed = true;
     if (source !== "tab") this.#refresh(immediate);
     if (emptied && source !== "run") void this.#loadRecent();
+  }
+
+  #putWord(
+    line: string,
+    range: ReplaceRange,
+    candidate: Candidate,
+    source: CommitSource = "edit",
+  ): void {
+    const edit = applyCandidate(line, range, candidate);
+    this.#rememberKind(edit.line, range.replaceStart, candidate.kind);
+    this.expanded = new Set();
+    this.showingAll = new Set();
+    this.#commit(edit, { immediate: true, source });
+  }
+
+  #dropWaitingSwipes(): void {
+    for (const swipe of this.#waitingSwipes) swipe.dropped = true;
+    this.#waitingSwipes = [];
+  }
+
+  #forgetTheSwipe(): void {
+    this.swiped = null;
+    this.swipePreview = null;
   }
 
   #replaceWhole(edit: LineEdit): void {
@@ -522,6 +629,7 @@ export class ComposerState {
 
   #askInTheNewFolder(): void {
     this.#endTabCycle();
+    this.#forgetTheSwipe();
     this.completions.forget();
     this.#refresh(true);
     if (this.alternatives.status === "idle") return;
@@ -612,8 +720,7 @@ export class ComposerState {
   }
 
   #suggestionsToSlideThrough(): Candidate[] {
-    if (this.mode !== "tap" || this.disabled) return [];
-    if (this.selectedChip !== null || this.literalOpen) return [];
+    if (!this.#mayPickByFinger()) return [];
     return groupCandidates(this.offer?.candidates ?? [], {
       expanded: this.expanded,
       showingAll: new Set(kindOrder),
@@ -625,6 +732,17 @@ export class ComposerState {
     if (this.pickable.length === 0 || !this.#everyCommandIsKnown()) return this.pickable;
     const typed = unquoteWord(this.offer?.typed ?? "");
     return this.commandNames.filter((name) => name.includes(typed)).map(commandCandidate);
+  }
+
+  #everythingToSwipe(): Candidate[] {
+    if (!this.#mayPickByFinger()) return [];
+    const offered = inGroupOrder(this.offer?.candidates ?? []);
+    return distinctCandidates([...offered, ...this.everyPickable]).filter(canBeSwiped);
+  }
+
+  #mayPickByFinger(): boolean {
+    const showsTheSuggestions = this.selectedChip === null && !this.literalOpen;
+    return this.mode === "tap" && !this.disabled && showsTheSuggestions;
   }
 
   #everyCommandIsKnown(): boolean {

@@ -16,6 +16,7 @@
   import { textIsSelected } from "../output/text-is-selected";
   import { WordPick, type TappedWord } from "../output/word-pick.svelte";
   import { recallSlideList, rememberSlideList, type SlideList } from "../picker/slide-list";
+  import { recallPanelBody, rememberPanelBody } from "../swipe/panel-body";
   import { readTerminalLook, type TerminalLook } from "../terminal/terminal-look";
   import { asRem, recallTextSize, rememberTextSize, type TextSize } from "../terminal/text-size";
   import { unreachableSentence } from "./connection-label";
@@ -55,6 +56,7 @@
   let look = $state.raw<TerminalLook | undefined>(undefined);
   let textSize = $state<TextSize>(recallTextSize());
   let slideList = $state<SlideList>(recallSlideList());
+  const panelBody = recallPanelBody();
   let menuOpen = $state(false);
   let filesOpen = $state(false);
   let composerFolded = $state(false);
@@ -309,12 +311,14 @@
         savedLines={shell.savedLines}
         pickedWord={wordPick.current}
         {slideList}
+        {panelBody}
         commandNames={shell.target?.facts?.commandNames}
         complete={(request) => shell.complete(request)}
         searchHistory={(query, limit) => shell.searchHistory(query, limit)}
         onRun={run}
         onSave={(line) => void shell.saveCommand(line)}
         onForget={(line) => void shell.forgetCommand(line)}
+        onPanelBody={rememberPanelBody}
       />
     </div>
   </div>

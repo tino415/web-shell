@@ -20,11 +20,13 @@
     pickedWord,
     commandNames,
     slideList,
+    panelBody,
     complete,
     searchHistory,
     onRun,
     onSave,
     onForget,
+    onPanelBody,
   }: ComposerProps = $props();
 
   const composer = new ComposerState(
@@ -38,6 +40,7 @@
     {
       line: untrack(() => line),
       mode: defaultInputMode(globalThis.matchMedia?.bind(globalThis)),
+      panelBody: untrack(() => panelBody),
     },
   );
 
@@ -83,6 +86,15 @@
   $effect.pre(() => {
     const fromOutside = commandNames ?? [];
     untrack(() => (composer.commandNames = fromOutside));
+  });
+
+  let toldPanelBody = composer.panelBody;
+  $effect.pre(() => {
+    const own = composer.panelBody;
+    untrack(() => {
+      if (own !== toldPanelBody) onPanelBody?.(own);
+      toldPanelBody = own;
+    });
   });
 
   $effect.pre(() => {

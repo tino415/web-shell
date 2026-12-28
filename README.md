@@ -52,6 +52,12 @@ the left goes name by name. Sliding back to the right edge and lifting there
 cancels. Slide list in the menu switches to a list of only what fits the
 screen, the most used first.
 
+Swipe in the head of the suggestions swaps the list for a small keyboard. A
+swipe across its letters picks the offered word they spell, or the one that
+starts with them, and adds it to the line; the other matches stay one tap
+away. A tap on a key types into the filter, and the choice of list or keys
+is kept on the device.
+
 ## Layout
 
 | Path                     | What                                                                                      |

@@ -191,4 +191,64 @@ export async function closeCurrentSession(page: Page): Promise<void> {
     .click();
 }
 
+export interface Point {
+  x: number;
+  y: number;
+}
+
+export class Finger {
+  #at: Point = { x: 0, y: 0 };
+  #others: Point[] = [];
+
+  constructor(
+    readonly devtools: CDPSession,
+    readonly width: number,
+    readonly height: number,
+  ) {}
+
+  atTheEdge(): Point {
+    return { x: this.width - 6, y: this.height * 0.3 };
+  }
+
+  async down(at: Point): Promise<void> {
+    this.#at = at;
+    await this.#send("touchStart", [at]);
+  }
+
+  async joinedBy(other: Point): Promise<void> {
+    this.#others = [other];
+    await this.#send("touchStart", [this.#at, other]);
+  }
+
+  async slideTo(to: Point): Promise<void> {
+    const from = this.#at;
+    const steps = Math.ceil(Math.hypot(to.x - from.x, to.y - from.y) / 6);
+    for (let step = 1; step <= steps; step++) {
+      const share = step / steps;
+      this.#at = { x: from.x + (to.x - from.x) * share, y: from.y + (to.y - from.y) * share };
+      await this.#send("touchMove", [this.#at, ...this.#others]);
+    }
+  }
+
+  lift(): Promise<void> {
+    return this.#send("touchEnd", []);
+  }
+
+  takenAway(): Promise<void> {
+    return this.#send("touchCancel", []);
+  }
+
+  async #send(
+    type: "touchStart" | "touchMove" | "touchEnd" | "touchCancel",
+    touchPoints: Point[],
+  ): Promise<void> {
+    await this.devtools.send("Input.dispatchTouchEvent", { type, touchPoints });
+  }
+}
+
+export async function fingerOn(page: Page): Promise<Finger> {
+  const { width, height } = page.viewportSize()!;
+  return new Finger(await page.context().newCDPSession(page), width, height);
+}
+
 export { expect };

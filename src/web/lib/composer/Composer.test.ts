@@ -26,8 +26,18 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const tallScreen = "(min-height: 560px)";
+
 function onDevice(...matching: string[]) {
-  vi.stubGlobal("matchMedia", (query: string) => ({ matches: matching.includes(query) }));
+  onScreen(tallScreen, ...matching);
+}
+
+function onScreen(...matching: string[]) {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: matching.includes(query),
+    addEventListener() {},
+    removeEventListener() {},
+  }));
 }
 
 function renderComposer(line = "", savedLines: string[] = [], more: Partial<ComposerProps> = {}) {
@@ -702,6 +712,65 @@ describe("another folder", () => {
     const asked = complete.mock.calls.length;
     await moveTo("/srv");
     expect(complete).toHaveBeenCalledTimes(asked);
+  });
+});
+
+describe("the swipe keys", () => {
+  const panel = () => screen.getByRole("region", { name: "Suggestions" });
+  const filterField = () => screen.getByRole("textbox", { name: "Filter or type a word" });
+
+  test("the button swaps the list for the keys and back, and its name with it", async () => {
+    renderComposer("git ");
+    await screen.findByRole("heading", { name: /^Subcommands/ });
+    expect(filterField().getAttribute("inputmode")).toBeNull();
+
+    await tap("Show the swipe keys");
+    expect(panel().dataset.body).toBe("keys");
+    expect(screen.queryByRole("heading", { name: /^Subcommands/ })).toBeNull();
+    expect(filterField().getAttribute("inputmode")).toBe("none");
+    expect(screen.queryByRole("button", { name: "Show the swipe keys" })).toBeNull();
+
+    const back = screen.getByRole("button", { name: "Show the list" });
+    expect(back.getAttribute("aria-pressed")).toBe("true");
+    await fireEvent.click(back);
+    expect(panel().dataset.body).toBe("list");
+    expect(screen.getByRole("heading", { name: /^Subcommands/ })).toBeTruthy();
+  });
+
+  test("open at once when the panel body says so, and a tap on a word adds it", async () => {
+    renderComposer("", [], { panelBody: "keys" });
+    expect(panel().dataset.body).toBe("keys");
+    await tap("git");
+    await tap("commit");
+    expect(chipNames()).toEqual(["git, command", "commit, subcommand"]);
+  });
+
+  test("each change of the panel body is told, the first one is not", async () => {
+    const onPanelBody = vi.fn();
+    renderComposer("", [], { panelBody: "keys", onPanelBody });
+    expect(onPanelBody).not.toHaveBeenCalled();
+    await tap("Show the list");
+    await tap("Show the swipe keys");
+    expect(onPanelBody.mock.calls).toEqual([["list"], ["keys"]]);
+  });
+
+  test("give way to the list while a text is written", async () => {
+    renderComposer("", [], { panelBody: "keys" });
+    await tap("Text");
+    expect(panel().dataset.body).toBe("list");
+    expect(screen.queryByRole("button", { name: "Show the list" })).toBeNull();
+    await tap("Cancel");
+    expect(panel().dataset.body).toBe("keys");
+  });
+
+  test("a low screen shows the list whatever was chosen", () => {
+    onScreen("(pointer: coarse)");
+    const onPanelBody = vi.fn();
+    renderComposer("", [], { panelBody: "keys", onPanelBody });
+    expect(panel().dataset.body).toBe("list");
+    expect(screen.queryByRole("button", { name: /^Show the/ })).toBeNull();
+    expect(filterField().getAttribute("inputmode")).toBeNull();
+    expect(onPanelBody).not.toHaveBeenCalled();
   });
 });
 

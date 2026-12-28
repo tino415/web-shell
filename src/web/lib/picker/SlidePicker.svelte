@@ -159,10 +159,12 @@
   }
 
   function couldPick(touched: EventTarget): boolean {
-    const onAMenu = touched instanceof Element && touched.closest('[role="menu"]') !== null;
+    const keepsItsTouches =
+      touched instanceof Element &&
+      touched.closest('[role="menu"], [data-keeps-its-touches]') !== null;
     return (
       items.length > 0 &&
-      !onAMenu &&
+      !keepsItsTouches &&
       root.checkVisibility() &&
       document.querySelector("dialog:modal") === null
     );
