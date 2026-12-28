@@ -17,6 +17,7 @@ test.describe("a slide in from the right edge picks the next word", () => {
     await screenshot(shell, "slide-pick-letters");
     expect(await listIsAboveTheSuggestions(shell)).toBe(true);
     const word = await wordInTheBanner(shell);
+    expect(await banner(shell).locator(".after").textContent()).toBe("");
     await finger.lift();
 
     await expect(banner(shell)).toHaveCount(0);

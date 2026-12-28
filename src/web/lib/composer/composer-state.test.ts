@@ -934,4 +934,14 @@ describe("what a slide can pick", () => {
       after: " | wc",
     });
   });
+
+  test("shows the space a pick puts before the next word", async () => {
+    const composer = answeredWith({ candidates: [file("a")] }, { line: "cat b" });
+    composer.selectChip(0);
+    composer.insertAfterSelectedChip();
+    await settle();
+    expect(composer.lineAround(file("a"))).toEqual({ before: "cat ", word: "a", after: " b" });
+    composer.pick(file("a"));
+    expect(composer.line).toBe("cat a b");
+  });
 });
