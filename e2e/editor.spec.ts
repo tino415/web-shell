@@ -92,6 +92,31 @@ test("a file with mixed line endings shows them and keeps them", async ({ shell 
   expect(readFileSync(file, "utf8")).toBe("xone\r\ntwo\nthree\r\nfour\n");
 });
 
+test("going back to an open file shows the lines that were on screen", async ({ shell }) => {
+  await openFromFiles(shell, fileWith("long.txt", numberedLines(300)));
+  await textOf(shell).click();
+  for (let page = 0; page < 6; page++) await shell.keyboard.press("Control+v");
+  await scroller(shell).evaluate((box) => (box.scrollTop = 1000));
+  await expect(textOf(shell)).toContainText("line 60");
+
+  await showBuffer(shell, "*shell*");
+  await expect(textOf(shell)).toHaveCount(0);
+  await showBuffer(shell, "long.txt");
+  await expect.poll(() => scrollTopOf(shell)).toBe(1000);
+});
+
+test("going back to a file never scrolled keeps its first line on screen", async ({ shell }) => {
+  await openFromFiles(shell, fileWith("low.txt", numberedLines(300)));
+  const box = (await scroller(shell).boundingBox())!;
+  await shell.mouse.click(box.x + 40, box.y + box.height - 60);
+
+  await showBuffer(shell, "*shell*");
+  await expect(textOf(shell)).toHaveCount(0);
+  await showBuffer(shell, "low.txt");
+  await expect(textOf(shell)).toContainText("line 1");
+  expect(await scrollTopOf(shell)).toBe(0);
+});
+
 test("a file the editor refuses opens in the viewer of today", async ({ shell }) => {
   const file = fileWith("photo.txt", Buffer.from("﻿one", "utf16le"));
   const files = await openFromFiles(shell, file);
@@ -218,6 +243,16 @@ async function save(page: Page): Promise<void> {
   await keyRow(page).locator('[data-command="save-buffer"]').click();
 }
 
+async function showBuffer(page: Page, name: string): Promise<void> {
+  await keyRow(page).getByRole("button", { name: "Buffer" }).click();
+  await page
+    .getByRole("listbox", { name: "Candidates" })
+    .getByRole("option")
+    .filter({ hasText: name })
+    .first()
+    .click();
+}
+
 async function logOut(page: Page): Promise<void> {
   await page.getByRole("button", { name: "Menu" }).click();
   await page.getByRole("dialog", { name: "Menu" }).getByRole("button", { name: "Log out" }).click();
@@ -225,6 +260,14 @@ async function logOut(page: Page): Promise<void> {
 
 function textOf(page: Page): Locator {
   return page.getByTestId("text-view").locator(".cm-content");
+}
+
+function scroller(page: Page): Locator {
+  return page.getByTestId("text-view").locator(".cm-scroller");
+}
+
+function scrollTopOf(page: Page): Promise<number> {
+  return scroller(page).evaluate((box) => Math.round(box.scrollTop));
 }
 
 function widthOf(sheet: Locator): Promise<number> {
