@@ -1,0 +1,211 @@
+import type { ExpectedOnDisk, FileContent, WrittenFile } from "../../../shared/protocol";
+import type { Buffer, Editor } from "../kernel/contract";
+import { isTruthy } from "../lisp/values";
+import { MachineError, type MachineClient } from "../machine/client";
+import { expandFileName } from "../files/file-paths";
+import { homeFolderOf } from "../files/home-folder";
+import { baseName, parentOf } from "../machine/paths";
+import { languageOfPath } from "./languages";
+import { createTextBuffer, loadLanguage } from "./text-buffers";
+import { userError, type TextTarget } from "./target";
+
+export interface FileContext {
+  editor: Editor;
+  machine: MachineClient;
+}
+
+export const scratchName = "*scratch*";
+
+export async function findFile(context: FileContext, path: string): Promise<void> {
+  const { editor } = context;
+  const absolute = await resolvePath(context, path);
+  const open = editor.bufferVisiting(absolute);
+  if (open) {
+    editor.show(open);
+    return;
+  }
+  const file = await readFile(context, absolute);
+  if (file === "directory") {
+    await openDirectory(editor, absolute);
+    return;
+  }
+  const buffer = await createTextBuffer(editor, {
+    path: absolute,
+    text: file?.text ?? "",
+    modifiedMs: file?.modifiedMs,
+  });
+  editor.show(buffer);
+  if (!file) editor.message("(New file)");
+  await editor.runHook("find-file-hook");
+}
+
+export async function saveBuffer(context: FileContext, target: TextTarget): Promise<void> {
+  const { editor, buffer, text } = target;
+  if (!buffer.path) {
+    const file = await editor.readParameter({
+      name: "file",
+      kind: "file",
+      prompt: "File to save in: ",
+    });
+    await writeFile(context, target, String(file));
+    return;
+  }
+  if (!text.modified && text.modifiedMs !== undefined) {
+    editor.message("(No changes need to be saved)");
+    return;
+  }
+  await writeChecked(context, target, buffer.path, text.modifiedMs ?? "absent");
+}
+
+export async function writeFile(
+  context: FileContext,
+  target: TextTarget,
+  path: string,
+): Promise<void> {
+  const { buffer, text } = target;
+  const absolute = await resolvePath(context, path);
+  const expected = absolute === buffer.path ? (text.modifiedMs ?? "absent") : "absent";
+  const visited = await writeChecked(context, target, absolute, expected);
+  if (!visited) return;
+  if (absolute !== buffer.path) await visitPath(target, absolute);
+}
+
+export async function revertBuffer(context: FileContext, target: TextTarget): Promise<void> {
+  const { editor, buffer, text } = target;
+  const path = buffer.path;
+  if (!path) throw userError("Buffer does not seem to be associated with any file");
+  if (text.modified && !(await confirm(editor, `Revert buffer from file ${path}? `))) return;
+  const file = await readFile(context, path);
+  if (file === "directory") throw userError(`${path} is a folder`);
+  if (!file) throw userError(`File ${path} no longer exists`);
+  text.replaceAll(file.text);
+  text.markSaved(file.text, file.modifiedMs);
+  editor.message(`Reverted ${baseName(path)}`);
+}
+
+export async function scratchBuffer(editor: Editor): Promise<void> {
+  const existing = editor.bufferNamed(scratchName);
+  const buffer =
+    existing ??
+    (await createTextBuffer(editor, { name: scratchName, mode: "lisp-mode", text: "" }));
+  editor.show(buffer);
+}
+
+export async function readFile(
+  context: FileContext,
+  path: string,
+): Promise<FileContent | "directory" | undefined> {
+  try {
+    return await context.machine.call("/api/files/read", { path });
+  } catch (error) {
+    if (!(error instanceof MachineError)) throw error;
+    if (error.code === "is-a-directory") return "directory";
+    if (error.code === "not-found") return undefined;
+    if (error.code === "binary" || error.code === "too-large") throw userError(error.message);
+    throw error;
+  }
+}
+
+export async function resolvePath(context: FileContext, path: string): Promise<string> {
+  const directory = context.editor.current?.directory ?? "/";
+  const home = [path, directory].some(startsAtHome) ? await homeFolderOf(context.machine)() : "/";
+  return expandFileName(path, directory, home);
+}
+
+function startsAtHome(path: string): boolean {
+  return path === "~" || path.startsWith("~/");
+}
+
+async function writeChecked(
+  context: FileContext,
+  target: TextTarget,
+  path: string,
+  expected: ExpectedOnDisk,
+): Promise<boolean> {
+  const { editor, text } = target;
+  const contents = text.fileText();
+  const written = await writeOrAsk(context, path, contents, expected);
+  if (!written) {
+    editor.message("Not saved");
+    return false;
+  }
+  text.markSaved(contents, written.modifiedMs);
+  editor.message(`Wrote ${path}`);
+  await editor.runHook("after-save-hook");
+  return true;
+}
+
+async function writeOrAsk(
+  context: FileContext,
+  path: string,
+  text: string,
+  expected?: ExpectedOnDisk,
+): Promise<WrittenFile | undefined> {
+  const { editor, machine } = context;
+  try {
+    return await machine.call("/api/files/write", { path, text, expectedModifiedMs: expected });
+  } catch (error) {
+    if (!(error instanceof MachineError)) throw error;
+    if (error.code === "not-found" && (await isMissing(machine, parentOf(path)))) {
+      if (!(await makeFolderIfWanted(context, parentOf(path)))) return undefined;
+      return writeOrAsk(context, path, text, expected);
+    }
+    if (error.code !== "changed-on-disk" && error.code !== "exists") throw error;
+    const question =
+      error.code === "exists"
+        ? `File ${baseName(path)} exists; overwrite? `
+        : `${baseName(path)} changed on disk; save anyway? `;
+    if (!(await confirm(editor, question))) return undefined;
+    return writeOrAsk(context, path, text);
+  }
+}
+
+async function isMissing(machine: MachineClient, path: string): Promise<boolean> {
+  try {
+    await machine.call("/api/files/stat", { path });
+    return false;
+  } catch (error) {
+    if (error instanceof MachineError && error.code === "not-found") return true;
+    throw error;
+  }
+}
+
+async function makeFolderIfWanted(
+  { editor, machine }: FileContext,
+  folder: string,
+): Promise<boolean> {
+  if (!(await confirm(editor, `Make missing folder ${folder}? `))) return false;
+  await machine.call("/api/files/make-directory", { path: folder });
+  return true;
+}
+
+async function visitPath({ editor, buffer, text }: TextTarget, path: string): Promise<void> {
+  buffer.path = path;
+  buffer.directory = parentOf(path);
+  buffer.name = uniqueName(editor, buffer, baseName(path));
+  const language = languageOfPath(path);
+  buffer.mode = language.mode;
+  await loadLanguage(text, language);
+}
+
+function uniqueName(editor: Editor, buffer: Buffer, name: string): string {
+  let candidate = name;
+  for (let index = 2; isTakenByAnother(editor, buffer, candidate); index++) {
+    candidate = `${name}<${index}>`;
+  }
+  return candidate;
+}
+
+function isTakenByAnother(editor: Editor, buffer: Buffer, name: string): boolean {
+  const owner = editor.bufferNamed(name);
+  return owner !== undefined && owner !== buffer;
+}
+
+async function openDirectory(editor: Editor, path: string): Promise<void> {
+  if (!editor.lisp.functionNamed("open-directory")) throw userError(`${path} is a folder`);
+  await editor.lisp.call("open-directory", [path]);
+}
+
+async function confirm(editor: Editor, question: string): Promise<boolean> {
+  return isTruthy(await editor.lisp.call("y-or-n-p", [question]));
+}
