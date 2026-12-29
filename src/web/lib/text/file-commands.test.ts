@@ -4,6 +4,7 @@ import { createFakeMachine, refuse } from "./fake-machine";
 import { findFile, revertBuffer, saveBuffer, scratchBuffer, writeFile } from "./file-commands";
 import { currentTextTarget } from "./target";
 import { TextBuffer } from "./text-buffer.svelte";
+import { createTextBuffer } from "./text-buffers";
 
 function setup() {
   const fake = createFakeEditor();
@@ -189,6 +190,139 @@ describe("save-buffer", () => {
   });
 });
 
+describe("saves of one buffer at the same time", () => {
+  async function editedWithSlowWrites() {
+    const env = setup();
+    env.server.answer("/api/files/read", () => ({ path: "/p/a.txt", text: "a", modifiedMs: 5 }));
+    await findFile(env.context, "/p/a.txt");
+    const target = currentTextTarget(env.fake.editor);
+    target.text.insertAtPoint("b");
+    const questions: unknown[] = [];
+    env.fake.lispFunctions.set("y-or-n-p", (question) => {
+      questions.push(question);
+      return null;
+    });
+    const writesReturn = Promise.withResolvers<void>();
+    const answerWrite = (answer: () => unknown) =>
+      env.server.answer("/api/files/write", () => writesReturn.promise.then(answer));
+    const written = () =>
+      env.server.calls
+        .filter(({ path }) => path === "/api/files/write")
+        .map(({ request }) => (request as { path: string }).path);
+    return {
+      ...env,
+      target,
+      questions,
+      answerWrite,
+      written,
+      letWritesReturn: writesReturn.resolve,
+    };
+  }
+
+  it("a second save waits for the first and asks nothing", async () => {
+    const env = await editedWithSlowWrites();
+    env.answerWrite(() => ({ path: "/p/a.txt", modifiedMs: 6 }));
+    env.answerWrite(refuse("changed-on-disk", "Changed."));
+    const saves = [saveBuffer(env.context, env.target), saveBuffer(env.context, env.target)];
+    env.letWritesReturn();
+    await Promise.all(saves);
+    expect(env.questions).toEqual([]);
+    expect(env.written()).toEqual(["/p/a.txt"]);
+    expect(env.fake.messages).toEqual(["Wrote /p/a.txt", "(No changes need to be saved)"]);
+  });
+
+  it("a second save writes what was typed during the first", async () => {
+    const env = await editedWithSlowWrites();
+    env.answerWrite(() => ({ path: "/p/a.txt", modifiedMs: 6 }));
+    env.answerWrite(() => ({ path: "/p/a.txt", modifiedMs: 7 }));
+    const first = saveBuffer(env.context, env.target);
+    env.target.text.insertAtPoint("c");
+    const second = saveBuffer(env.context, env.target);
+    env.letWritesReturn();
+    await Promise.all([first, second]);
+    expect(env.server.calls.at(-1)?.request).toEqual({
+      path: "/p/a.txt",
+      text: "bca",
+      expectedModifiedMs: 6,
+    });
+    expect(env.target.buffer.modified).toBe(false);
+  });
+
+  it("a second save asks nothing after the first was refused", async () => {
+    const env = await editedWithSlowWrites();
+    env.answerWrite(refuse("changed-on-disk", "Changed."));
+    const saves = [saveBuffer(env.context, env.target), saveBuffer(env.context, env.target)];
+    env.letWritesReturn();
+    await Promise.all(saves);
+    expect(env.questions).toEqual(["a.txt changed on disk; save anyway? "]);
+    expect(env.fake.messages).toEqual(["Not saved"]);
+    await saveBuffer(env.context, env.target);
+    expect(env.questions).toHaveLength(2);
+  });
+
+  it("a save goes on after a Save as that was refused", async () => {
+    const env = await editedWithSlowWrites();
+    env.answerWrite(refuse("exists", "Exists."));
+    env.answerWrite(() => ({ path: "/p/a.txt", modifiedMs: 6 }));
+    const saveAs = writeFile(env.context, env.target, "/p/b.txt");
+    const save = saveBuffer(env.context, env.target);
+    env.letWritesReturn();
+    await Promise.all([saveAs, save]);
+    expect(env.written()).toEqual(["/p/b.txt", "/p/a.txt"]);
+    expect(env.fake.messages).toEqual(["Not saved", "Wrote /p/a.txt"]);
+  });
+
+  it("a save right after one that found nothing to save writes what was typed", async () => {
+    const env = await editedWithSlowWrites();
+    env.answerWrite(() => ({ path: "/p/a.txt", modifiedMs: 6 }));
+    env.letWritesReturn();
+    await saveBuffer(env.context, env.target);
+    const nothingToSave = saveBuffer(env.context, env.target);
+    env.target.text.insertAtPoint("c");
+    await Promise.all([nothingToSave, saveBuffer(env.context, env.target)]);
+    expect(env.target.buffer.modified).toBe(false);
+  });
+
+  it("a save after Save as under ~ writes to the new file", async () => {
+    const env = await editedWithSlowWrites();
+    env.server.answer("/api/machine", () => ({
+      home: "/home/u",
+      user: "u",
+      host: "h",
+      shell: "s",
+    }));
+    env.answerWrite(() => ({ path: "/home/u/copy.txt", modifiedMs: 6 }));
+    env.letWritesReturn();
+    const saveAs = writeFile(env.context, env.target, "~/copy.txt");
+    await Promise.all([saveAs, saveBuffer(env.context, env.target)]);
+    expect(env.written()).toEqual(["/home/u/copy.txt"]);
+    expect(env.fake.messages).toEqual(["Wrote /home/u/copy.txt", "(No changes need to be saved)"]);
+  });
+
+  it("a hook that saves does not hang the save", async () => {
+    const env = await editedWithSlowWrites();
+    env.answerWrite(() => ({ path: "/p/a.txt", modifiedMs: 6 }));
+    env.letWritesReturn();
+    env.fake.editor.runHook = () => saveBuffer(env.context, env.target);
+    await saveBuffer(env.context, env.target);
+    expect(env.fake.messages).toEqual(["Wrote /p/a.txt", "(No changes need to be saved)"]);
+  });
+
+  it("Save as goes on after a save that failed, in the folder it was asked from", async () => {
+    const env = await editedWithSlowWrites();
+    env.answerWrite(refuse("unreachable", "No connection."));
+    env.answerWrite(() => ({ path: "/p/copy.txt", modifiedMs: 6 }));
+    const failing = expect(saveBuffer(env.context, env.target)).rejects.toThrow("No connection.");
+    const saveAs = writeFile(env.context, env.target, "copy.txt");
+    const other = await createTextBuffer(env.fake.editor, { path: "/other/z.txt", text: "" });
+    env.fake.editor.show(other);
+    env.letWritesReturn();
+    await Promise.all([failing, saveAs]);
+    expect(env.written()).toEqual(["/p/a.txt", "/p/copy.txt"]);
+    expect(env.target.buffer.path).toBe("/p/copy.txt");
+  });
+});
+
 describe("saving into a folder that does not exist", () => {
   async function newFileIn(
     folder: string,
@@ -257,6 +391,19 @@ describe("saving into a folder that does not exist", () => {
 });
 
 describe("write-file and revert-buffer", () => {
+  it("runs after-save-hook once the buffer has its new name", async () => {
+    const { fake, server, context } = setup();
+    await scratchBuffer(fake.editor);
+    const target = currentTextTarget(fake.editor);
+    server.answer("/api/files/write", () => ({ path: "/q/b.py", modifiedMs: 4 }));
+    const namesInHook: string[] = [];
+    fake.editor.runHook = async () => {
+      namesInHook.push(target.buffer.name);
+    };
+    await writeFile(context, target, "/q/b.py");
+    expect(namesInHook).toEqual(["b.py"]);
+  });
+
   it("writes to another path and visits it", async () => {
     const { fake, server, context } = setup();
     server.answer("/api/files/read", () => ({ path: "/p/a.txt", text: "x", modifiedMs: 1 }));
