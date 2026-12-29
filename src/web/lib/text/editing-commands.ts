@@ -1,5 +1,6 @@
 import {
   indentSelection,
+  insertNewline,
   insertNewlineAndIndent,
   insertTab,
   redo,
@@ -74,7 +75,16 @@ export function indentForTabCommand(text: TextBuffer): void {
 }
 
 export function newline(text: TextBuffer): void {
-  text.runCommand(insertNewlineAndIndent);
+  text.runCommand(isBesideCarriageReturn(text) ? insertNewline : insertNewlineAndIndent);
+}
+
+function isBesideCarriageReturn({ state, point }: TextBuffer): boolean {
+  const line = state.doc.lineAt(point);
+  const blanksWithCarriageReturn = /^\s*\r/;
+  return (
+    blanksWithCarriageReturn.test(line.text) ||
+    blanksWithCarriageReturn.test(line.text.slice(point - line.from))
+  );
 }
 
 export function insertText(text: TextBuffer, inserted: string): void {

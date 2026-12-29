@@ -123,6 +123,15 @@ describe("text kept over a reload", () => {
     expect(fake.editor.current!.modified).toBe(true);
   });
 
+  it("keeps a draft modified when only its line endings differ", async () => {
+    await startWith(storing({ ...saved, text: "a\nb", modifiedMs: 5 }));
+    await openFromDisk("a\r\nb");
+    await fake.editor.restoreSession();
+    const text = fake.editor.current!.content as TextBuffer;
+    expect(text.modified).toBe(true);
+    expect(text.fileText()).toBe("a\nb");
+  });
+
   it("stays in the browser when the file is open with other unsaved text", async () => {
     await startWith(storing({ ...saved, text: "draft", modifiedMs: 5 }));
     await openFromDisk("on disk");

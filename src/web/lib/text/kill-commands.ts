@@ -40,17 +40,16 @@ export function yank(text: TextBuffer, ring: KillRing): void {
   const from = text.point;
   text.insertAtPoint(killed);
   text.setMark(from, false);
-  text.lastAction = { kind: "yank", from, to: from + killed.length };
+  text.lastAction = { kind: "yank", from, to: text.point };
 }
 
 export function yankPop(text: TextBuffer, ring: KillRing): void {
   const last = text.lastAction;
   if (last?.kind !== "yank") throw userError("Previous command was not a yank");
   const killed = ring.rotate() ?? "";
-  text.replace(last.from, last.to, killed);
-  text.moveTo(last.from + killed.length);
+  text.replaceAndMovePast(last.from, last.to, killed);
   text.setMark(last.from, false);
-  text.lastAction = { kind: "yank", from: last.from, to: last.from + killed.length };
+  text.lastAction = { kind: "yank", from: last.from, to: text.point };
 }
 
 export function requireRegion(text: TextBuffer) {

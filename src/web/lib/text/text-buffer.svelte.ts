@@ -6,12 +6,19 @@ import {
   type Extension,
   type SelectionRange,
   type StateCommand,
-  type Text,
   type Transaction,
   type TransactionSpec,
 } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import type { TextContent } from "./contract";
+import {
+  isSameFileText,
+  lineSeparatorFor,
+  parseFileText,
+  printFileText,
+  type FileText,
+  type LineBreaks,
+} from "./line-breaks";
 import { searchHighlighting, setHighlightedQuery } from "./search";
 
 export interface TextBufferOptions {
@@ -20,8 +27,6 @@ export interface TextBufferOptions {
   point?: number;
   modifiedMs?: number;
 }
-
-export type LineEnding = "\r\n" | "\n";
 
 export type LastAction = { kind: "kill" } | { kind: "yank"; from: number; to: number };
 
@@ -36,12 +41,14 @@ export class TextBuffer implements TextContent {
   markActive = $state(false);
   modifiedMs: number | undefined;
   lastAction: LastAction | undefined;
-  readonly lineEnding: LineEnding;
 
   private detachedState: EditorState;
   private view: EditorView | undefined;
-  private savedDoc: Text;
+  private lineBreaks: LineBreaks;
+  private saved: FileText;
   private markPosition: number | undefined;
+  private readonly lineSeparator = new Compartment();
+  private readonly undoHistory = new Compartment();
   private readonly language = new Compartment();
   private readonly readOnly = new Compartment();
   private readonly viewOnly = new Compartment();
@@ -49,26 +56,31 @@ export class TextBuffer implements TextContent {
 
   constructor(options: TextBufferOptions = {}) {
     const text = options.text ?? "";
-    const doc = EditorState.create({ doc: text }).doc;
-    this.lineEnding = lineEndingOf(text);
+    const { doc, lineBreaks } = parseFileText(text);
+    this.lineBreaks = lineBreaks;
     this.detachedState = EditorState.create({
       doc,
       selection: EditorSelection.cursor(Math.min(options.point ?? 0, doc.length)),
       extensions: [
-        history(),
+        this.lineSeparator.of(lineSeparatorFor(lineBreaks)),
+        this.undoHistory.of(history()),
         searchHighlighting(),
         this.language.of([]),
         this.readOnly.of([]),
         this.viewOnly.of([]),
       ],
     });
-    this.savedDoc = EditorState.create({ doc: options.savedText ?? text }).doc;
+    this.saved = parseFileText(options.savedText ?? text);
     this.modifiedMs = options.modifiedMs;
-    this.modified = !this.state.doc.eq(this.savedDoc);
+    this.modified = !isSameFileText(this.file, this.saved);
   }
 
   get state(): EditorState {
     return this.view?.state ?? this.detachedState;
+  }
+
+  private get file(): FileText {
+    return { doc: this.state.doc, lineBreaks: this.lineBreaks };
   }
 
   get editorView(): EditorView | undefined {
@@ -120,7 +132,7 @@ export class TextBuffer implements TextContent {
   }
 
   fileText(): string {
-    return this.state.doc.sliceString(0, undefined, this.lineEnding);
+    return printFileText(this.file);
   }
 
   slice(from: number, to: number): string {
@@ -151,20 +163,33 @@ export class TextBuffer implements TextContent {
   }
 
   insertAtPoint(text: string): void {
-    const from = this.point;
+    this.replaceAndMovePast(this.point, this.point, text);
+  }
+
+  replaceAndMovePast(from: number, to: number, text: string): void {
+    const insert = this.state.toText(text);
     this.dispatch({
-      changes: { from, insert: text },
-      selection: EditorSelection.cursor(from + text.length),
+      changes: { from, to, insert },
+      selection: EditorSelection.cursor(from + insert.length),
       scrollIntoView: true,
     });
   }
 
   replaceAll(text: string): void {
-    const point = Math.min(this.point, text.length);
+    const { doc, lineBreaks } = parseFileText(text);
+    const forgetsUndo = lineBreaks !== this.lineBreaks;
+    this.lineBreaks = lineBreaks;
     this.dispatch({
-      changes: { from: 0, to: this.state.doc.length, insert: text },
-      selection: EditorSelection.cursor(point),
+      changes: { from: 0, to: this.state.doc.length, insert: doc },
+      selection: EditorSelection.cursor(Math.min(this.point, doc.length)),
+      effects: this.lineSeparator.reconfigure(lineSeparatorFor(lineBreaks)),
     });
+    if (forgetsUndo) this.forgetUndo();
+  }
+
+  private forgetUndo(): void {
+    this.dispatch({ effects: this.undoHistory.reconfigure([]) });
+    this.dispatch({ effects: this.undoHistory.reconfigure(history()) });
   }
 
   moveTo(target: number | SelectionRange): void {
@@ -204,7 +229,7 @@ export class TextBuffer implements TextContent {
   }
 
   markSaved(text: string, modifiedMs: number | undefined): void {
-    this.savedDoc = EditorState.create({ doc: text }).doc;
+    this.saved = parseFileText(text);
     this.modifiedMs = modifiedMs;
     this.updateModified();
   }
@@ -267,15 +292,9 @@ export class TextBuffer implements TextContent {
   }
 
   private updateModified(): void {
-    const modified = !this.state.doc.eq(this.savedDoc);
+    const modified = !isSameFileText(this.file, this.saved);
     if (modified === this.modified) return;
     this.modified = modified;
     for (const listener of this.modifiedListeners) listener(modified);
   }
-}
-
-function lineEndingOf(text: string): LineEnding {
-  const hasCrlf = text.includes("\r\n");
-  const hasBareLf = /(^|[^\r])\n/.test(text);
-  return hasCrlf && !hasBareLf ? "\r\n" : "\n";
 }

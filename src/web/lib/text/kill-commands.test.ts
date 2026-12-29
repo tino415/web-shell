@@ -80,6 +80,23 @@ describe("kill commands", () => {
     expect(showPoint(text)).toBe("<new|>");
   });
 
+  it("yanks text with a carriage return and takes back only that", () => {
+    const ring = new FakeKillRing();
+    ring.push("older");
+    ring.push("a\r\n");
+    const text = textWithPoint("|!");
+    kills.yank(text, ring);
+    kills.yankPop(text, ring);
+    expect(text.text()).toBe("older!");
+    expect(text.point).toBe(5);
+
+    ring.push("a\r\n");
+    const atTheEnd = textWithPoint("x|");
+    kills.yank(atTheEnd, ring);
+    expect(atTheEnd.text()).toBe("xa\n");
+    expect(atTheEnd.point).toBe(3);
+  });
+
   it("refuses yank-pop after another command and yank on an empty ring", () => {
     const ring = new FakeKillRing();
     const text = textWithPoint("|");

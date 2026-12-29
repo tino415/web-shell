@@ -298,6 +298,22 @@ describe("write-file and revert-buffer", () => {
     });
   });
 
+  it("reverts to a file that got shorter and takes its line endings", async () => {
+    const { fake, server, context } = setup();
+    const onDisk = (text: string) => () => ({ path: "/p/a", text, modifiedMs: 1 });
+    server.answer("/api/files/read", onDisk("ab\r\ncd\r\nef\r\n"));
+    server.answer("/api/files/read", onDisk("a\r\nb\r\nc\r\n"));
+    server.answer("/api/files/read", onDisk("a\nb\n"));
+    await findFile(context, "/p/a");
+    const target = currentTextTarget(fake.editor);
+    target.text.moveTo(target.text.state.doc.length);
+    await revertBuffer(context, target);
+    expect(target.text.fileText()).toBe("a\r\nb\r\nc\r\n");
+    await revertBuffer(context, target);
+    expect(target.text.fileText()).toBe("a\nb\n");
+    expect(target.buffer.modified).toBe(false);
+  });
+
   it("reverts to the file on disk", async () => {
     const { fake, server, context } = setup();
     server.answer("/api/files/read", () => ({ path: "/p/a", text: "disk", modifiedMs: 1 }));

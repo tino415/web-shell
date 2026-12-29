@@ -62,6 +62,16 @@ describe("editing commands", () => {
     expect(after(marked, command)).toBe(expected);
   });
 
+  it.each([
+    ["on an empty line", "a\r\n|\r\nb\n", "a\r\n\n\r\nb\n"],
+    ["on an empty line, after its carriage return", "a\r\n\r|\nb\n", "a\r\n\r\n\nb\n"],
+    ["before the carriage return of a line", "a|\r\nb\n", "a\n\r\nb\n"],
+  ])("keeps the carriage returns of a mixed file for a new line %s", (_, marked, expected) => {
+    const text = textWithPoint(marked);
+    editing.newline(text);
+    expect(text.fileText()).toBe(expected);
+  });
+
   it("refuses delete-char at the end of the buffer", () => {
     expect(() => after("ab|", editing.deleteChar)).toThrow("End of buffer");
   });
