@@ -1,0 +1,191 @@
+import type { Locator, Page } from "@playwright/test";
+import { mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
+import {
+  addVirtualAuthenticator,
+  closeCurrentSession,
+  composer,
+  connectionStatus,
+  enroll,
+  expect,
+  runLine,
+  screenshot,
+  startFreshSession,
+  status,
+  test,
+} from "./support";
+
+test("C-x C-f opens a file from the keyboard", async ({ shell }) => {
+  const file = fileWith("typed.txt", "opened by keys\n");
+
+  await shell.keyboard.press("Control+x");
+  await expect(shell.getByTestId("prefix-sheet")).toBeVisible();
+  await shell.keyboard.press("Control+f");
+  await expect(minibufferInput(shell)).toBeFocused();
+  await minibufferInput(shell).fill(file);
+  await shell.keyboard.press("Enter");
+
+  await expect(textOf(shell)).toHaveText("opened by keys");
+});
+
+test("C-x C-f opens a file from the buttons", async ({ shell }) => {
+  const file = fileWith("tapped.txt", "opened by taps\n");
+
+  await keyRow(shell).locator('[data-key="C-x"]').click();
+  await shell.getByTestId("prefix-sheet").locator('[data-key="C-f"]').click();
+  await minibufferInput(shell).fill(file);
+  await shell.getByTestId("minibuffer-accept").click();
+
+  await expect(textOf(shell)).toHaveText("opened by taps");
+});
+
+test("a file opens from Files, is edited, saved and reads back changed", async ({ shell }) => {
+  const file = fileWith("todo.txt", "buy milk\n");
+  await openFromFiles(shell, file);
+  await expect(textOf(shell)).toHaveText("buy milk");
+  await expect(textOf(shell)).toBeFocused();
+  await expect(nameInHeader(shell)).toHaveText("todo.txt");
+
+  await writeInFront(shell, "call home, ");
+  await screenshot(shell, "editor-text");
+  await save(shell);
+  await expect(echo(shell)).toHaveText(`Wrote ${file}`);
+  await screenshot(shell, "editor-saved");
+  expect(readFileSync(file, "utf8")).toBe("call home, buy milk\n");
+});
+
+test("a file the editor refuses opens in the viewer of today", async ({ shell }) => {
+  const file = fileWith("photo.txt", Buffer.from("﻿one", "utf16le"));
+  const files = await openFromFiles(shell, file);
+  await expect(files.getByRole("region", { name: "Text of the file" })).toHaveText("one");
+  await files.getByRole("button", { name: "Close files" }).click();
+  await expect(composer(shell)).toBeVisible();
+});
+
+test("a reload brings the file back with its unsaved text", async ({ shell }) => {
+  const file = fileWith("plan.txt", "still here\n");
+  await openFromFiles(shell, file);
+  await writeInFront(shell, "not saved, ");
+
+  await shell.reload();
+  await expect(connectionStatus(shell)).toHaveText("Connected");
+  await expect(textOf(shell)).toHaveText("not saved, still here");
+  await expect(nameInHeader(shell)).toHaveText("plan.txt");
+  expect(readFileSync(file, "utf8")).toBe("still here\n");
+
+  await save(shell);
+  await expect(echo(shell)).toHaveText(`Wrote ${file}`);
+  expect(readFileSync(file, "utf8")).toBe("not saved, still here\n");
+});
+
+test("a save over a file changed on disk asks first", async ({ shell }) => {
+  const file = fileWith("notes.txt", "mine\n");
+  await openFromFiles(shell, file);
+  await writeInFront(shell, "still ");
+  writeFileSync(file, "theirs\n");
+  utimesSync(file, new Date(), new Date(Date.now() + 5000));
+
+  await save(shell);
+  const question = shell.getByTestId("minibuffer");
+  await expect(question).toContainText("notes.txt changed on disk; save anyway? (y or n) ");
+  await expect(question.locator(".prompt")).toHaveJSProperty(
+    "scrollWidth",
+    await widthOf(question),
+  );
+  await screenshot(shell, "editor-changed-on-disk");
+  await minibufferInput(shell).fill("n");
+  await shell.getByTestId("minibuffer-accept").click();
+  await expect(echo(shell)).toHaveText("Not saved");
+  expect(readFileSync(file, "utf8")).toBe("theirs\n");
+
+  await save(shell);
+  await expect(question).toBeVisible();
+  await minibufferInput(shell).fill("y");
+  await shell.getByTestId("minibuffer-accept").click();
+  await expect(echo(shell)).toHaveText(`Wrote ${file}`);
+  expect(readFileSync(file, "utf8")).toBe("still mine\n");
+});
+
+test("Log out asks before it loses unsaved text, and then forgets it", async ({ page: shell }) => {
+  await addVirtualAuthenticator(shell);
+  await enroll(shell);
+  await startFreshSession(shell);
+  const file = fileWith("secret.txt", "saved\n");
+  await openFromFiles(shell, file);
+  await writeInFront(shell, "never ");
+
+  await logOut(shell);
+  await expect(shell.getByTestId("minibuffer")).toContainText(
+    "secret.txt is not saved; log out and lose the changes? (y or n) ",
+  );
+  await screenshot(shell, "editor-log-out");
+  await minibufferInput(shell).fill("n");
+  await shell.getByTestId("minibuffer-accept").click();
+  await expect(textOf(shell)).toHaveText("never saved");
+
+  await logOut(shell);
+  await minibufferInput(shell).fill("y");
+  await shell.getByTestId("minibuffer-accept").click();
+  const logIn = shell.getByRole("button", { name: "Log in with a passkey" });
+  await expect(logIn).toBeVisible();
+  expect(await shell.evaluate(() => localStorage.getItem("web-shell.buffers"))).toBeNull();
+  await logIn.click();
+  await expect(connectionStatus(shell)).toHaveText("Connected");
+  await closeCurrentSession(shell);
+});
+
+function fileWith(name: string, contents: string | Buffer): string {
+  const file = join(mkdtempSync(join(tmpdir(), "editor-walk-")), name);
+  writeFileSync(file, contents);
+  return file;
+}
+
+async function openFromFiles(page: Page, file: string): Promise<Locator> {
+  const cd = await runLine(page, `cd ${dirname(file)}`);
+  await expect(status(cd).getByLabel("exit 0")).toBeVisible();
+  await page.getByRole("banner").getByRole("button", { name: "Files" }).click();
+  const files = page.getByRole("dialog", { name: "Files" });
+  await files.getByRole("button", { name: `${basename(file)}, file`, exact: true }).click();
+  return files;
+}
+
+async function writeInFront(page: Page, text: string): Promise<void> {
+  await textOf(page).click();
+  await page.keyboard.press("Control+p");
+  await page.keyboard.press("Control+a");
+  await page.keyboard.type(text);
+}
+
+async function save(page: Page): Promise<void> {
+  await keyRow(page).locator('[data-command="save-buffer"]').click();
+}
+
+async function logOut(page: Page): Promise<void> {
+  await page.getByRole("button", { name: "Menu" }).click();
+  await page.getByRole("dialog", { name: "Menu" }).getByRole("button", { name: "Log out" }).click();
+}
+
+function textOf(page: Page): Locator {
+  return page.getByTestId("text-view").locator(".cm-content");
+}
+
+function widthOf(sheet: Locator): Promise<number> {
+  return sheet.locator(".prompt").evaluate((prompt) => prompt.clientWidth);
+}
+
+function echo(page: Page): Locator {
+  return page.getByTestId("echo-area");
+}
+
+function minibufferInput(page: Page): Locator {
+  return page.getByTestId("minibuffer-input");
+}
+
+function keyRow(page: Page): Locator {
+  return page.getByRole("toolbar", { name: "Commands" });
+}
+
+function nameInHeader(page: Page): Locator {
+  return page.getByRole("banner").getByRole("heading", { level: 1 });
+}

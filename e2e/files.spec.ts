@@ -41,6 +41,7 @@ test("a file is read, and Escape goes back to the list before it closes the shee
   shell,
 }) => {
   await inAFolderWith(shell, "a.xml", "b.xml");
+  await keepFromTheEditor(shell, "a.xml", "b.xml");
   const files = await openFiles(shell);
   await files.getByRole("button", { name: "a.xml, file", exact: true }).click();
   const text = files.getByRole("region", { name: "Text of the file" });
@@ -58,6 +59,7 @@ test("two files of one ending are read and put on the line", async ({ shell }) =
   await inAFolderWith(shell, "a.xml", "b.xml", "c.log");
   const invoice = `printf '<invoice>\\n  <total>%s</total>\\n</invoice>\\n' 120 > a.xml`;
   await expect(status(await runLine(shell, invoice)).getByLabel("exit 0")).toBeVisible();
+  await keepFromTheEditor(shell, "a.xml", "b.xml");
   const files = await openFiles(shell);
   await files.getByRole("button", { name: ".xml 2", exact: true }).click();
   await expect(rows(files)).toHaveCount(2);
@@ -77,6 +79,7 @@ test("two files of one ending are read and put on the line", async ({ shell }) =
 
 test("a long file name leaves room for the text on a low screen", async ({ shell }) => {
   await inAFolderWith(shell, "n".repeat(255));
+  await keepFromTheEditor(shell, "n".repeat(255));
   const files = await openFiles(shell);
   await shell.setViewportSize({ width: 360, height: 360 });
   await rows(files).nth(0).click();
@@ -204,6 +207,14 @@ async function inAFolderWith(page: Page, ...names: string[]): Promise<void> {
   const quoted = names.map((name) => `$'${name.replaceAll("\n", "\\n")}'`);
   const made = quoted.map((name) => `mkdir -p "$(dirname ${name})" && echo one > ${name}`);
   const ran = await runLine(page, ['cd "$(mktemp -d)"', ...made].join(" && "));
+  await expect(status(ran).getByLabel("exit 0")).toBeVisible();
+}
+
+async function keepFromTheEditor(page: Page, ...names: string[]): Promise<void> {
+  const rewritten = names.map(
+    (name) => `iconv -t utf-16 ${name} > /tmp/utf16 && cp /tmp/utf16 ${name}`,
+  );
+  const ran = await runLine(page, rewritten.join(" && "));
   await expect(status(ran).getByLabel("exit 0")).toBeVisible();
 }
 

@@ -20,11 +20,12 @@
     shell: ShellState;
     open: boolean;
     onRun(line: string): void;
+    onEdit(path: string, isStillWanted: () => boolean): Promise<boolean>;
     onClose(): void;
     onAddWord(word: string): boolean;
   }
 
-  let { shell, open, onRun, onClose, onAddWord }: Props = $props();
+  let { shell, open, onRun, onEdit, onClose, onAddWord }: Props = $props();
 
   const explorer = new FileExplorerState((sessionId, path) => shell.browse(sessionId, path));
   const viewer = new FileViewerState((sessionId, path) => shell.readFile(sessionId, path));
@@ -44,6 +45,7 @@
   let openedOn: string | undefined;
   let followed: string | undefined;
   let lastRead = $state<string | undefined>();
+  let asked = $state.raw<BrowsedEntry | undefined>();
   let pressedOutside = false;
 
   const sessionDirectory = $derived(shell.session?.cwd ?? "/");
@@ -103,6 +105,7 @@
   function leave() {
     if (dialog.open) dialog.close();
     rememberTheFolder();
+    asked = undefined;
     viewer.leave();
     explorer.leave();
   }
@@ -124,13 +127,19 @@
 
   function tapEntry(entry: BrowsedEntry) {
     if (entry.kind === "directory") enterFolder(entry.name);
-    else openFile(entry);
+    else void openFile(entry);
   }
 
-  function openFile(entry: BrowsedEntry) {
-    if (openedIn === undefined || listing.shows !== "entries") return;
-    viewer.open(openedIn, explorer.path, listing.files, entry);
+  async function openFile(entry: BrowsedEntry) {
+    if (openedIn === undefined || listing.shows !== "entries" || entry === asked) return;
+    const [sessionId, folder, { files }] = [openedIn, explorer.path, listing];
     rememberTheFolder();
+    asked = entry;
+    const isStillWanted = () => asked === entry && explorer.path === folder;
+    const edited =
+      entry.kind === "file" && (await onEdit(childOf(folder, entry.name), isStillWanted));
+    if (!edited && isStillWanted()) viewer.open(sessionId, folder, files, entry);
+    if (asked === entry) asked = undefined;
   }
 
   async function backToTheFolder() {
@@ -352,6 +361,7 @@
                 type="button"
                 class="entry"
                 data-kind={entry.kind}
+                aria-busy={entry === asked}
                 aria-label="{entry.name}, {kindWords(entry)}"
                 onclick={() => tapEntry(entry)}
               >
@@ -708,6 +718,11 @@
     border: 0;
     background: none;
     text-align: start;
+  }
+
+  .entry[aria-busy="true"] {
+    opacity: 0.5;
+    transition: opacity 0.2s 0.3s;
   }
 
   .entry:active {

@@ -2,7 +2,7 @@ import type { TargetSummary } from "../../../shared/machine";
 import type { ClientMessage, ServerMessage, SessionSummary } from "../../../shared/protocol";
 import { Connection } from "../connection/connection";
 import { FakeSockets, type FakeSocket } from "../connection/fake-socket";
-import { startEditor, type Editor } from "../kernel";
+import { startEditor, type Editor, type SessionStore } from "../kernel";
 import { listsFeature } from "../lists";
 import { plainOutput } from "../output/rendered-output";
 import type { SessionBuffers } from "./session-buffers";
@@ -22,18 +22,23 @@ export function sessionOn(
 
 type Listeners = Partial<Omit<ShellFeatureOptions, "shell" | "onInstalled">>;
 
+interface Surroundings {
+  targets?: TargetSummary[];
+  session?: SessionStore;
+}
+
 export class FakeShell {
   private constructor(
     readonly shell: ShellState,
     readonly editor: Editor,
     readonly buffers: SessionBuffers,
-    private readonly connection: Connection,
+    readonly connection: Connection,
     private readonly socket: FakeSocket,
   ) {}
 
   static async with(
     sessions: SessionSummary[],
-    { targets = [box, far], ...listeners }: Listeners & { targets?: TargetSummary[] } = {},
+    { targets = [box, far], session, ...listeners }: Listeners & Surroundings = {},
   ): Promise<FakeShell> {
     const sockets = new FakeSockets();
     const connection = new Connection({
@@ -51,13 +56,14 @@ export class FakeShell {
     socket.open();
     socket.receive({ type: "ready", user: "me", targets, sessions });
     let buffers: SessionBuffers | undefined;
-    const editor = await startEditor({}, [
+    const editor = await startEditor({ session }, [
       listsFeature(),
       shellFeature({
         shell,
         onTextSize: () => undefined,
         onSlideList: () => undefined,
         onLogOut: async () => undefined,
+        unsavedInBrowser: () => [],
         ...listeners,
         onInstalled: (installed) => (buffers = installed),
       }),

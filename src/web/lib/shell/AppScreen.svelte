@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
   import type { AppUpdate } from "../app/app-update.svelte";
   import type { Connection } from "../connection/connection";
   import FileExplorer from "../files/FileExplorer.svelte";
   import { keyStrokeOfEvent, type BufferView } from "../kernel";
+  import { pathOnTarget } from "../machine/machine-path";
   import { BlockFocus } from "../keys/block-focus.svelte";
   import type { SlideList } from "../picker/slide-list";
   import BufferHost from "../screen/BufferHost.svelte";
@@ -25,6 +26,7 @@
     shell: ShellState;
     buffers: SessionBuffers;
     views: Record<string, BufferView>;
+    openInEditor(path: string, isStillWanted: () => boolean): Promise<boolean>;
     connection: Connection;
     update: AppUpdate;
     buildId: string;
@@ -33,8 +35,18 @@
     slideList: SlideList;
   }
 
-  let { shell, buffers, views, connection, update, buildId, look, textSize, slideList }: Props =
-    $props();
+  let {
+    shell,
+    buffers,
+    views,
+    openInEditor,
+    connection,
+    update,
+    buildId,
+    look,
+    textSize,
+    slideList,
+  }: Props = $props();
 
   const { editor } = untrack(() => buffers);
   const focus = new BlockFocus();
@@ -165,6 +177,15 @@
     return added;
   }
 
+  async function openFromFiles(path: string, isStillWanted: () => boolean): Promise<boolean> {
+    const named = shell.target && pathOnTarget(shell.target, path);
+    if (named === undefined || !(await openInEditor(named, isStillWanted))) return false;
+    filesOpen = false;
+    await tick();
+    host?.focus();
+    return true;
+  }
+
   function nameApartFromTheKeyBar(row: HTMLElement) {
     row.querySelector('[role="toolbar"]')?.setAttribute("aria-label", "Commands");
   }
@@ -256,6 +277,7 @@
   {shell}
   open={filesOpen}
   onRun={runFromFiles}
+  onEdit={openFromFiles}
   onClose={() => (filesOpen = false)}
   onAddWord={addPathFromFiles}
 />

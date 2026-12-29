@@ -41,6 +41,18 @@ describe("the names of the sessions' buffers", () => {
   });
 });
 
+describe("the folder of a session's buffer", () => {
+  it("is the session's folder on the server's machine", async () => {
+    await startWith(sessionOn(box, "s1", { cwd: "/srv" }));
+    expect(fake.buffers.bufferOf("s1")?.directory).toBe("/srv");
+  });
+
+  it("carries the machine in front on another one", async () => {
+    await startWith(sessionOn(far, "s1", { cwd: "/srv" }));
+    expect(fake.buffers.bufferOf("s1")?.directory).toBe("/far:/srv");
+  });
+});
+
 describe("the names while a buffer is read", () => {
   it("stay as listed, so that the one picked is the one shown", async () => {
     const inFolder = (id: string, cwd: string) => sessionOn(box, id, { cwd });

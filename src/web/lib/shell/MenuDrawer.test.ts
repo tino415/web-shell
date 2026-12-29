@@ -65,7 +65,14 @@ beforeEach(async () => {
   const onInstalled = (installed: SessionBuffers) => (buffers = installed);
   const starting = startEditor({}, [
     listsFeature(),
-    shellFeature({ shell, onTextSize, onSlideList, onLogOut, onInstalled }),
+    shellFeature({
+      shell,
+      onTextSize,
+      onSlideList,
+      onLogOut,
+      unsavedInBrowser: () => [],
+      onInstalled,
+    }),
   ]);
   await vi.runOnlyPendingTimersAsync();
   editor = await starting;
