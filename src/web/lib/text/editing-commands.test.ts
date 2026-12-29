@@ -1,13 +1,24 @@
 import { describe, expect, it } from "vitest";
 import * as editing from "./editing-commands";
+import { createFakeEditor } from "./fake-editor";
 import * as motion from "./motion-commands";
-import { showPoint, textWithPoint } from "./test-text";
+import { showPoint, splitAtPoint, textWithPoint } from "./test-text";
 import type { TextBuffer } from "./text-buffer.svelte";
+import { createTextBuffer, textContentOf } from "./text-buffers";
 
 function after(marked: string, command: (text: TextBuffer) => unknown): string {
   const text = textWithPoint(marked);
   command(text);
   return showPoint(text);
+}
+
+async function afterTabIn(name: string, marked: string): Promise<string> {
+  const { text, point } = splitAtPoint(marked);
+  const { editor } = createFakeEditor();
+  const buffer = await createTextBuffer(editor, { path: `/p/${name}`, text, point });
+  const content = textContentOf(buffer)!;
+  editing.indentForTabCommand(content);
+  return showPoint(content);
 }
 
 describe("motion commands", () => {
@@ -60,6 +71,38 @@ describe("editing commands", () => {
     ["<delete>", "ab|c", editing.deleteForwardChar, "ab|"],
   ])("%s", (_name, marked, command, expected) => {
     expect(after(marked, command)).toBe(expected);
+  });
+
+  const withoutIndentation = ["a.md", "a.sh", "a.toml", "a.ini", "a.diff", "Dockerfile"];
+  it.each(withoutIndentation)("inserts a tab in %s", async (name) => {
+    expect(await afterTabIn(name, "|a")).toBe("\t|a");
+  });
+
+  it("indents as the language does in a.ts", async () => {
+    expect(await afterTabIn("a.ts", "{\n|a\n}")).toBe("{\n  |a\n}");
+  });
+
+  it("indents the lines of a region in a.ts when its last line is in a comment", async () => {
+    const { text, point } = splitAtPoint("{\n      a;\n/*\n|x */\n}");
+    const { editor } = createFakeEditor();
+    const buffer = await createTextBuffer(editor, { path: "/p/a.ts", text, point });
+    const content = textContentOf(buffer)!;
+    content.setMark(2);
+    editing.indentForTabCommand(content);
+    expect(content.text()).toBe("{\n  a;\n  /*\nx */\n}");
+  });
+
+  it("inserts no tab in a line the parser of the language has not reached", async () => {
+    const far = "f(1);\n".repeat(200_000);
+    const { editor } = createFakeEditor();
+    const buffer = await createTextBuffer(editor, {
+      path: "/p/a.ts",
+      text: far,
+      point: far.length,
+    });
+    const content = textContentOf(buffer)!;
+    editing.indentForTabCommand(content);
+    expect(content.text() === far).toBe(true);
   });
 
   it.each([
