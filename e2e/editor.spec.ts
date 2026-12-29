@@ -78,6 +78,20 @@ test("the mark still extends the region after a page down and up", async ({ shel
   await expect.poll(() => selectedText(shell)).toBe("li");
 });
 
+test("a file with mixed line endings shows them and keeps them", async ({ shell }) => {
+  const file = fileWith("mixed.txt", "one\r\ntwo\nthree\r\nfour\n");
+  await openFromFiles(shell, file);
+  await expect(textOf(shell).locator(".cm-line")).toHaveText(["one␍", "two", "three␍", "four", ""]);
+  await screenshot(shell, "editor-mixed-line-endings");
+
+  await textOf(shell).click();
+  await shell.keyboard.press("Alt+Shift+<");
+  await shell.keyboard.type("x");
+  await save(shell);
+  await expect(echo(shell)).toHaveText(`Wrote ${file}`);
+  expect(readFileSync(file, "utf8")).toBe("xone\r\ntwo\nthree\r\nfour\n");
+});
+
 test("a file the editor refuses opens in the viewer of today", async ({ shell }) => {
   const file = fileWith("photo.txt", Buffer.from("﻿one", "utf16le"));
   const files = await openFromFiles(shell, file);

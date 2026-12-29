@@ -32,8 +32,66 @@ describe.each(states)("TextBuffer %s", (state) => {
     expect(text.fileText()).toBe("ab\r\ncd\r\ne");
   });
 
-  it("saves with LF when a file mixes CRLF and bare LF", () => {
-    expect(buffer("a\r\nb\nc").fileText()).toBe("a\nb\nc");
+  it.each([
+    ["a\r\nb\nc", "a\r\nb\nc!"],
+    ["a\rb\nc", "a\rb\nc!"],
+    ["a\r\nb\rc\r\n", "a\r\nb\rc\r\n!"],
+  ])("keeps the ending of every line nobody edited in %j", (before, after) => {
+    const text = buffer(before);
+    text.replace(text.state.doc.length, text.state.doc.length, "!");
+    expect(text.fileText()).toBe(after);
+  });
+
+  it.each([
+    ["a\r\nb\r\n", "a\r\n\r\nb\r\n"],
+    ["a\r\nb\n", "a\n\r\nb\n"],
+  ])("ends a new line as every line of the file does, or with LF, in %j", (before, after) => {
+    const text = buffer(before);
+    text.replace(1, 1, "\n");
+    expect(text.fileText()).toBe(after);
+  });
+
+  it("clamps the point when the new text is shorter", () => {
+    const text = buffer("ab\r\ncd\r\nef\r\n", 9);
+    text.replaceAll("a\r\nb\r\nc\r\n");
+    expect(text.point).toBe(6);
+    expect(text.fileText()).toBe("a\r\nb\r\nc\r\n");
+  });
+
+  it("takes the line endings of the text that replaces it", () => {
+    const unix = buffer("a\nb\n");
+    unix.replaceAll("a\r\nb\r\n");
+    expect(unix.fileText()).toBe("a\r\nb\r\n");
+
+    const mixed = buffer("a\r\nb\nc");
+    mixed.replace(0, 1, "");
+    mixed.replaceAll("a\r\nb\r\n");
+    mixed.undo();
+    expect(mixed.fileText()).toBe("a\r\nb\r\n");
+  });
+
+  it("undoes a replacement that keeps the kind of line endings", () => {
+    const text = buffer("a\r\nb");
+    text.replaceAll("c\r\nd");
+    text.undo();
+    expect(text.fileText()).toBe("a\r\nb");
+  });
+
+  it("is modified when only the line endings differ from the saved text", () => {
+    const text = buffer("a\nb", 0, "a\r\nb");
+    expect(text.modified).toBe(true);
+    text.markSaved("a\nb", 1);
+    expect(text.modified).toBe(false);
+  });
+
+  it("is not modified after a save of a text whose endings became alike", () => {
+    const text = buffer("a\r\nb\n");
+    text.replace(3, 5, "");
+    expect(text.modified).toBe(true);
+    text.markSaved(text.fileText(), 1);
+    expect(text.modified).toBe(false);
+    text.replace(0, 0, "x");
+    expect(text.modified).toBe(true);
   });
 
   it("replaces text and grows its version with every change", () => {

@@ -1,6 +1,12 @@
 import { bracketMatching, HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import type { Extension, Transaction } from "@codemirror/state";
-import { drawSelection, EditorView, highlightActiveLine, keymap } from "@codemirror/view";
+import {
+  drawSelection,
+  EditorView,
+  highlightActiveLine,
+  highlightSpecialChars,
+  keymap,
+} from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 import type { Buffer, Editor } from "../kernel/contract";
 import { plainKeys } from "./plain-keys";
@@ -10,6 +16,7 @@ export function viewExtensions(editor: Editor, buffer: Buffer, text: TextBuffer)
   return [
     EditorView.lineWrapping,
     drawSelection(),
+    highlightSpecialChars({ specialChars: /\r/g }),
     highlightActiveLine(),
     bracketMatching(),
     syntaxHighlighting(themeHighlightStyle),

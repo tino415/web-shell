@@ -80,10 +80,9 @@ function keepingUnsavedText(editor: Editor, machine: MachineClient): BufferKind 
 
 function putUnsavedText(buffer: Buffer, saved: string, modifiedMs: number | undefined): void {
   const text = textContentOf(buffer)!;
-  const unsaved = saved.replace(/\r\n?/g, "\n");
-  if (text.text() === unsaved) return;
+  if (text.fileText() === saved) return;
   if (text.modified) throw new Error("it is open with other unsaved text");
-  text.replaceAll(unsaved);
+  text.replaceAll(saved);
   text.modifiedMs = modifiedMs;
 }
 
