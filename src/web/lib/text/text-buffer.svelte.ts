@@ -6,6 +6,7 @@ import {
   type Extension,
   type SelectionRange,
   type StateCommand,
+  type StateEffect,
   type Transaction,
   type TransactionSpec,
 } from "@codemirror/state";
@@ -47,6 +48,7 @@ export class TextBuffer implements TextContent {
   private lineBreaks: LineBreaks;
   private saved: FileText;
   private markPosition: number | undefined;
+  private scrollPosition: StateEffect<unknown> | undefined;
   private readonly lineSeparator = new Compartment();
   private readonly undoHistory = new Compartment();
   private readonly language = new Compartment();
@@ -105,17 +107,27 @@ export class TextBuffer implements TextContent {
 
   attach(parent: HTMLElement, viewExtensions: Extension): EditorView {
     this.detach();
+    this.scrollPosition ??= EditorView.scrollIntoView(this.point, { y: "center" });
     const view = new EditorView({
       state: this.detachedState,
       parent,
+      scrollTo: this.scrollPosition,
       dispatchTransactions: (transactions, target) => {
         target.update(transactions);
         for (const transaction of transactions) this.observe(transaction);
       },
     });
     this.view = view;
+    this.rememberScrollPositionOf(view);
     view.dispatch({ effects: this.viewOnly.reconfigure(viewExtensions) });
     return view;
+  }
+
+  private rememberScrollPositionOf(view: EditorView): void {
+    const box = view.scrollDOM;
+    box.addEventListener("scroll", () => {
+      if (box.isConnected) this.scrollPosition = view.scrollSnapshot();
+    });
   }
 
   detach(): void {
@@ -261,6 +273,7 @@ export class TextBuffer implements TextContent {
   private observe(transaction: Transaction): void {
     this.lastAction = undefined;
     if (transaction.docChanged) {
+      this.scrollPosition = this.scrollPosition?.map(transaction.changes);
       if (this.markPosition !== undefined) {
         this.markPosition = transaction.changes.mapPos(this.markPosition);
       }
