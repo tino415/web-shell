@@ -19,6 +19,30 @@ A new dependency is added with `pnpm add`, and its commit carries
 gate does not build the nix package: after a change to the lock file or to
 `nix/`, run the `nix-build` of `README.md`, "Nix package".
 
+## The frame
+
+- `src/web/lib/kernel/`: buffers, modes, keymaps, commands, the minibuffer
+- `src/web/lib/lisp/`: the Lisp the commands and keys are written in
+- `src/web/lib/lists/`: the lists that are buffers
+- `src/web/lib/screen/`: the parts on screen: buffer host, echo area, sheets,
+  key row
+
+`src/web/lib/shell/` joins the shell to it: `shell-feature.ts` its commands,
+`shell.lisp` its mode and keys, `session-buffers.ts` its sessions,
+`AppScreen.svelte` the screen.
+
+## What this app is not
+
+The app will not grow into a second Emacs. A new editor feature must be
+something a shell line cannot do.
+
+- No split windows. One buffer fills the screen.
+- No language servers and no packages. Lisp loads from your init file only.
+- No git screen, no org-mode, no mail.
+- No search and replace across files. The shell buffer has `rg` and `sed`.
+- No terminal buffer. A running program is a block.
+- No promise to run Emacs Lisp. The Lisp is for your commands and keys.
+
 ## Rules
 
 - The types in `src/shared/` and `src/server/target/target.ts` are the contract

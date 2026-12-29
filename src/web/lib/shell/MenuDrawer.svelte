@@ -1,35 +1,35 @@
 <script lang="ts">
-  import { shortPath } from "../paths/short-path";
+  import { tick } from "svelte";
+  import type { SessionId } from "../../../shared/protocol";
+  import type { Buffer } from "../kernel";
+  import type { LispValue } from "../lisp/values";
   import type { SlideList } from "../picker/slide-list";
   import type { TextSize } from "../terminal/text-size";
   import { machineStatus } from "./machine-status";
+  import { folderOf, oldestFirst } from "./session-names";
   import type { ShellState } from "./shell-state.svelte";
   import SlideListSetting from "./SlideListSetting.svelte";
   import TextSizeSetting from "./TextSizeSetting.svelte";
+
+  const frameCommands = [
+    { label: "Run a command", command: "execute-extended-command" },
+    { label: "Buffers", command: "list-buffers" },
+    { label: "Keys", command: "describe-bindings" },
+    { label: "Messages", command: "view-messages" },
+  ];
 
   interface Props {
     shell: ShellState;
     open: boolean;
     buildId: string;
     textSize: TextSize;
-    onTextSize(size: TextSize): void;
     slideList: SlideList;
-    onSlideList(list: SlideList): void;
+    bufferOf(sessionId: SessionId): Buffer | undefined;
+    onCommand(name: string, ...args: LispValue[]): Promise<void>;
     onClose(): void;
-    onLogOut(): void;
   }
 
-  let {
-    shell,
-    open,
-    buildId,
-    textSize,
-    onTextSize,
-    slideList,
-    onSlideList,
-    onClose,
-    onLogOut,
-  }: Props = $props();
+  let { shell, open, buildId, textSize, slideList, bufferOf, onCommand, onClose }: Props = $props();
 
   let dialog: HTMLDialogElement;
 
@@ -39,14 +39,12 @@
   });
 
   const sessions = $derived(
-    [...shell.sessions]
-      .sort((a, b) => a.createdAt - b.createdAt)
-      .map((session) => ({
-        id: session.id,
-        label: shell.targetOf(session)?.label ?? session.targetId,
-        directory: directoryOf(session.cwd, session.targetId),
-        current: session.id === shell.sessionId,
-      })),
+    oldestFirst(shell.sessions).map((session) => ({
+      id: session.id,
+      label: shell.targetOf(session)?.label ?? session.targetId,
+      directory: folderOf(shell, session),
+      current: session.id === shell.sessionId,
+    })),
   );
 
   const machines = $derived(
@@ -60,18 +58,29 @@
     })),
   );
 
-  function directoryOf(cwd: string, targetId: string): string {
-    const home = shell.targets.find((target) => target.id === targetId)?.facts?.home;
-    return shortPath(cwd, home, 40);
+  async function openSession(sessionId: SessionId) {
+    await leave();
+    runOnSession("switch-to-buffer", sessionId);
   }
 
-  async function openSession(sessionId: string) {
-    onClose();
-    await shell.openSession(sessionId);
+  function runOnSession(command: string, sessionId: SessionId) {
+    const buffer = bufferOf(sessionId);
+    if (buffer) void onCommand(command, buffer);
   }
 
   async function newSession(targetId: string) {
-    if (await shell.startSession(targetId)) onClose();
+    await onCommand("shell", targetId);
+    if (!shell.startFailures.has(targetId)) onClose();
+  }
+
+  async function leaveWith(command: string) {
+    await leave();
+    await onCommand(command);
+  }
+
+  async function leave() {
+    onClose();
+    await tick();
   }
 
   function closeOnBackdrop(event: MouseEvent) {
@@ -111,7 +120,7 @@
             type="button"
             class="end"
             aria-label="Close session on {label} in {directory}"
-            onclick={() => void shell.closeSession(id)}
+            onclick={() => runOnSession("kill-buffer", id)}
           >
             Close
           </button>
@@ -148,16 +157,32 @@
       {/each}
     </ul>
 
+    <h2>Commands</h2>
+    <ul class="commands">
+      {#each frameCommands as { label, command } (command)}
+        <li>
+          <button type="button" class="command" onclick={() => leaveWith(command)}>{label}</button>
+        </li>
+      {/each}
+    </ul>
+
     <h2>Text size</h2>
-    <TextSizeSetting size={textSize} columns={shell.terminalSize.cols} onChange={onTextSize} />
+    <TextSizeSetting
+      size={textSize}
+      columns={shell.terminalSize.cols}
+      onChange={(size) => void onCommand("set-text-size", size)}
+    />
 
     <section class="touch-only">
       <h2>Slide list</h2>
-      <SlideListSetting list={slideList} onChange={onSlideList} />
+      <SlideListSetting
+        list={slideList}
+        onChange={(list) => void onCommand("set-slide-list", list)}
+      />
     </section>
 
     <div class="account">
-      <button type="button" class="logout" onclick={onLogOut}>Log out</button>
+      <button type="button" class="logout" onclick={() => leaveWith("log-out")}>Log out</button>
       <p class="muted build">Build {buildId}</p>
     </div>
   </div>
@@ -271,6 +296,7 @@
   }
 
   .new,
+  .command,
   .logout {
     inline-size: 100%;
     padding: 0 var(--space-3);

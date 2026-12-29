@@ -16,6 +16,7 @@
     focus: BlockFocus;
     look: TerminalLook;
     terminals: Map<BlockId, Terminal>;
+    heightGainedByFocus: number;
     onRun(line: string): void;
     onPutBack(line: string): void;
     onCopy(text: string, what: string): void;
@@ -30,6 +31,7 @@
     focus,
     look,
     terminals,
+    heightGainedByFocus,
     onRun,
     onPutBack,
     onCopy,
@@ -103,6 +105,7 @@
   $effect(() => {
     void look.fontSize;
     void look.fontFamily;
+    void heightGainedByFocus;
     fitTerminalsToList();
   });
 
@@ -125,7 +128,7 @@
     const padding = parseFloat(style.paddingInlineStart) + parseFloat(style.paddingInlineEnd);
     const size = terminalSizeFor({
       width: content.clientWidth - padding - blockPadding(),
-      height: scroller.clientHeight,
+      height: scroller.clientHeight + heightGainedByFocus,
       cellWidth: cell.width / measureCell.textContent!.length,
       cellHeight: cell.height,
     });

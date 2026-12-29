@@ -14,6 +14,8 @@ const atHome: SessionSummary = { id: "s1", targetId: "local", cwd: "/home/me", c
 let connection: Connection;
 let socket: FakeSocket;
 let onFiles: () => void;
+let onBuffers: () => void;
+let header: ReturnType<typeof render<typeof Header>>;
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -32,7 +34,15 @@ beforeEach(() => {
   socket = sockets.latest();
   socket.open();
   onFiles = vi.fn();
-  render(Header, { shell, menuOpen: false, filesOpen: false, onMenu: () => undefined, onFiles });
+  onBuffers = vi.fn();
+  header = render(Header, {
+    shell,
+    menuOpen: false,
+    filesOpen: false,
+    onMenu: () => undefined,
+    onFiles,
+    onBuffers,
+  });
 });
 
 afterEach(() => {
@@ -63,5 +73,22 @@ describe("the Files button", () => {
     expect(filesButton().disabled).toBe(false);
     await fireEvent.click(filesButton());
     expect(onFiles).toHaveBeenCalledOnce();
+  });
+});
+
+describe("the machine's name", () => {
+  it("stays the heading and lists the buffers on a tap", async () => {
+    await greet([atHome]);
+    const heading = screen.getByRole("heading", { level: 1, name: "box" });
+    await fireEvent.click(within(heading).getByRole("button", { name: "box" }));
+    expect(onBuffers).toHaveBeenCalledOnce();
+  });
+
+  it("gives its place to the name and the mode of a buffer that is no session", async () => {
+    await greet([atHome]);
+    await header.rerender({ otherBuffer: { name: "*Messages*", mode: "List" } });
+    expect(screen.getByRole("heading", { level: 1 }).textContent?.trim()).toBe("*Messages*");
+    expect(screen.getByText("List")).toBeTruthy();
+    expect(screen.queryByLabelText("Directory /home/me")).toBeNull();
   });
 });
