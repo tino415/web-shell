@@ -1,7 +1,9 @@
 import { render } from "@testing-library/svelte";
+import { flushSync } from "svelte";
 import { describe, expect, it } from "vitest";
+import { EditorBuffer } from "../kernel/buffer.svelte";
 import { createFakeEditor } from "./fake-editor";
-import type { TextBuffer } from "./text-buffer.svelte";
+import { TextBuffer } from "./text-buffer.svelte";
 import { createTextBuffer } from "./text-buffers";
 import TextView from "./TextView.svelte";
 
@@ -30,6 +32,26 @@ describe("TextView", () => {
     content.editorView?.dispatch({ changes: { from: 0, to: 1 }, userEvent: "delete.backward" });
     expect(fake.echoClears).toBe(2);
     view.unmount();
+  });
+
+  it("keeps its view under a new name", () => {
+    const { editor } = createFakeEditor();
+    const content = new TextBuffer({ text: "hello" });
+    const buffer = new EditorBuffer(1, "text", content, {
+      name: "old.txt",
+      view: "text",
+      mode: "text-mode",
+      directory: "/p",
+    });
+    const shown = render(TextView, { editor, buffer });
+    const label = () => shown.getByTestId("text-input").getAttribute("aria-label");
+    const view = content.editorView;
+    expect(label()).toBe("old.txt");
+    buffer.name = "new.txt";
+    flushSync();
+    expect(content.editorView).toBe(view);
+    expect(label()).toBe("new.txt");
+    shown.unmount();
   });
 
   it("makes the state read-only with the buffer", async () => {

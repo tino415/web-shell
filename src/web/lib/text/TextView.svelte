@@ -24,6 +24,11 @@
     if (content instanceof TextBuffer) content.setReadOnly(buffer.readOnly);
   });
 
+  $effect(() => {
+    const content = buffer.content;
+    if (content instanceof TextBuffer) content.setLabel(buffer.name);
+  });
+
   export function focus(): void {
     view?.focus();
   }
