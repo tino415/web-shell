@@ -76,6 +76,11 @@ const features: Feature[] = [
     shot: "menu-two-sessions",
   },
   {
+    title: "Sessions are buffers",
+    text: "The row under the command line opens a small frame in the manner of Emacs. Buffer lists your sessions and the open lists, <code>C-x</code> shows the keys that follow it, and Command runs anything by its name.",
+    shot: "frame-switch-buffer",
+  },
+  {
     title: "History",
     text: "The empty line offers your recent lines, each with a button to run it again. History searches all older lines; a tap puts one back on the line to change or run.",
     shot: "history-palette",

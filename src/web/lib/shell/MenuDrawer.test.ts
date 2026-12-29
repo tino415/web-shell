@@ -4,10 +4,15 @@ import type { TargetSummary } from "../../../shared/machine";
 import type { ClientMessage, SessionSummary } from "../../../shared/protocol";
 import { Connection } from "../connection/connection";
 import { FakeSockets, type FakeSocket } from "../connection/fake-socket";
+import type { LispValue } from "../lisp/values";
+import { listsFeature } from "../lists";
 import { plainOutput } from "../output/rendered-output";
 import type { SlideList } from "../picker/slide-list";
 import type { TextSize } from "../terminal/text-size";
+import { startEditor, type Editor } from "../kernel";
 import MenuDrawer from "./MenuDrawer.svelte";
+import type { SessionBuffers } from "./session-buffers";
+import { shellFeature } from "./shell-feature";
 import { ShellState } from "./shell-state.svelte";
 
 const local: TargetSummary = { id: "local", kind: "local", label: "box", status: "connected" };
@@ -28,6 +33,9 @@ let shell: ShellState;
 let onClose: () => void;
 let onTextSize: (size: TextSize) => void;
 let onSlideList: (list: SlideList) => void;
+let onLogOut: () => Promise<void>;
+let editor: Editor;
+let buffers: SessionBuffers;
 
 beforeEach(async () => {
   vi.useFakeTimers();
@@ -53,16 +61,25 @@ beforeEach(async () => {
   };
   onTextSize = vi.fn();
   onSlideList = vi.fn();
+  onLogOut = vi.fn(async () => undefined);
+  const onInstalled = (installed: SessionBuffers) => (buffers = installed);
+  const starting = startEditor({}, [
+    listsFeature(),
+    shellFeature({ shell, onTextSize, onSlideList, onLogOut, onInstalled }),
+  ]);
+  await vi.runOnlyPendingTimersAsync();
+  editor = await starting;
+  buffers.keepInStep();
   render(MenuDrawer, {
     shell,
     open: true,
     buildId: "test",
     textSize: 13,
-    onTextSize,
     slideList: "all",
-    onSlideList,
+    bufferOf: (sessionId: string) => buffers.bufferOf(sessionId),
+    onCommand: (name: string, ...args: LispValue[]) =>
+      editor.runCommand(name, args.length > 0 ? args : undefined),
     onClose,
-    onLogOut: () => undefined,
   });
 });
 
@@ -151,5 +168,35 @@ describe("the slide list in the menu", () => {
     const slideList = within(screen.getByRole("group", { name: "Slide list" }));
     await fireEvent.click(slideList.getByRole("button", { name: "What fits" }));
     expect(onSlideList).toHaveBeenCalledWith("fits");
+  });
+});
+
+describe("the commands in the menu", () => {
+  it.each([
+    ["Run a command", "M-x "],
+    ["Buffers", "*Buffers*"],
+    ["Keys", "*Bindings*"],
+    ["Messages", "*Messages*"],
+  ])("%s closes the menu and opens %s", async (row, opened) => {
+    await fireEvent.click(screen.getByRole("button", { name: row }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onClose).toHaveBeenCalled();
+    expect(editor.minibuffer.active?.prompt ?? editor.current?.name).toBe(opened);
+  });
+
+  it("logs out by the command", async () => {
+    await fireEvent.click(screen.getByRole("button", { name: "Log out" }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onClose).toHaveBeenCalled();
+    expect(onLogOut).toHaveBeenCalledOnce();
+  });
+
+  it("closes a session from its row and stays open", async () => {
+    await fireEvent.click(screen.getByRole("button", { name: "Close session on box in /home/me" }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(socket.sent).toContainEqual(
+      expect.objectContaining({ type: "closeSession", sessionId: "s1" }),
+    );
+    expect(onClose).not.toHaveBeenCalled();
   });
 });

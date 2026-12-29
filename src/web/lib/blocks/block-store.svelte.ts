@@ -10,7 +10,7 @@ import {
 
 export class BlockStore {
   blocks = $state.raw<ClientBlock[]>([]);
-  private isListed = false;
+  private listed = false;
   private replaying = false;
   private renderQueue: ClientBlock[] = [];
   private rendering = false;
@@ -23,7 +23,11 @@ export class BlockStore {
 
   hasEnded(blockId: BlockId): boolean {
     const block = this.find(blockId);
-    return block ? !block.isRunning : this.isListed;
+    return block ? !block.isRunning : this.listed;
+  }
+
+  get isListed(): boolean {
+    return this.listed;
   }
 
   get running(): ClientBlock[] {
@@ -31,7 +35,7 @@ export class BlockStore {
   }
 
   attached(summaries: BlockSummary[]): void {
-    this.isListed = true;
+    this.listed = true;
     this.replaying = true;
     this.blocks = summaries
       .map((summary) => {
@@ -76,7 +80,7 @@ export class BlockStore {
   clear(): void {
     this.blocks = [];
     this.renderQueue = [];
-    this.isListed = false;
+    this.listed = false;
     this.replaying = false;
   }
 

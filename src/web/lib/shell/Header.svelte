@@ -1,19 +1,27 @@
 <script lang="ts">
   import EntryIcon from "../files/EntryIcon.svelte";
   import { shortPath } from "../paths/short-path";
+  import { keepFocus } from "../screen/keep-focus";
   import { connectionLabel } from "./connection-label";
   import { machineStatus } from "./machine-status";
   import type { ShellState } from "./shell-state.svelte";
 
+  interface OtherBuffer {
+    name: string;
+    mode: string;
+  }
+
   interface Props {
     shell: ShellState;
+    otherBuffer?: OtherBuffer;
     menuOpen: boolean;
     filesOpen: boolean;
     onMenu(): void;
     onFiles(): void;
+    onBuffers(): void;
   }
 
-  let { shell, menuOpen, filesOpen, onMenu, onFiles }: Props = $props();
+  let { shell, otherBuffer, menuOpen, filesOpen, onMenu, onFiles, onBuffers }: Props = $props();
 
   const machine = $derived(shell.target?.label ?? "web-shell");
   const cwd = $derived(shell.session?.cwd);
@@ -33,15 +41,25 @@
   >
     <span aria-hidden="true">☰</span>
   </button>
-  <div class="where">
+  <div class="where" title={otherBuffer ? undefined : cwd}>
     <h1 class="machine">
-      {machine}
-      {#if machineState && machineState.state !== "connected"}
-        <span class="machine-state" data-state={machineState.state}>· {machineState.words}</span>
-      {/if}
+      <button type="button" class="buffers" onpointerdown={keepFocus} onclick={onBuffers}>
+        {#if otherBuffer}
+          {otherBuffer.name}
+        {:else}
+          {machine}
+          {#if machineState && machineState.state !== "connected"}
+            <span class="machine-state" data-state={machineState.state}>
+              · {machineState.words}
+            </span>
+          {/if}
+        {/if}
+      </button>
     </h1>
-    {#if cwd}
-      <p class="cwd" title={cwd} aria-label="Directory {cwd}">
+    {#if otherBuffer}
+      <p class="mode">{otherBuffer.mode}</p>
+    {:else if cwd}
+      <p class="cwd" aria-label="Directory {cwd}">
         <span class="narrow">{shortPath(cwd, home, 28)}</span>
         <span class="wide">{shortPath(cwd, home, 64)}</span>
       </p>
@@ -113,8 +131,27 @@
   }
 
   .where {
+    position: relative;
     flex: 1 1 auto;
     min-inline-size: 0;
+  }
+
+  .buffers {
+    max-inline-size: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .buffers::after {
+    position: absolute;
+    inset: calc(-1 * var(--space-1)) 0;
+    content: "";
   }
 
   .machine {
@@ -136,14 +173,18 @@
     color: var(--color-fail);
   }
 
-  .cwd {
+  .cwd,
+  .mode {
     margin: 0;
     color: var(--color-muted);
-    font-family: var(--font-mono);
     font-size: 0.8125rem;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  .cwd {
+    font-family: var(--font-mono);
   }
 
   .wide {

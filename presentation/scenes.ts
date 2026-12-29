@@ -170,6 +170,40 @@ export async function playTapScenes(page: Page, director: Director): Promise<voi
   await expect(headerDirectory(page, "~/notes-app")).toBeVisible();
   await director.hold();
 
+  await director.scene("Each session is a buffer. Buffer lists them.");
+  const frameRow = page.getByRole("toolbar", { name: "Commands" });
+  const candidates = page.getByRole("listbox", { name: "Candidates" }).getByRole("option");
+  await director.tap(frameRow.getByRole("button", { name: "Buffer" }));
+  await expect(candidates.first()).toBeVisible();
+  await director.hold("frame-switch-buffer");
+  await director.tap(bufferNamed(candidates, "*shell* demo ~"));
+  await expect(headerDirectory(page, "~")).toBeVisible();
+  await director.hold();
+  await director.scene("A tap on the machine's name lists them too");
+  await director.tap(headerMachine(page).getByRole("button"));
+  await expect(candidates.first()).toBeVisible();
+  await director.hold();
+  await director.tap(bufferNamed(candidates, "*shell* demo"));
+  await expect(headerDirectory(page, "~/notes-app")).toBeVisible();
+  await director.hold();
+  await director.scene("C-x opens the keys that follow it");
+  await director.tap(frameRow.getByRole("button", { name: "C-x", exact: true }));
+  await expect(page.getByRole("region", { name: "C-x", exact: true })).toBeVisible();
+  await director.hold("frame-prefix-sheet");
+  await director.tap(page.getByRole("button", { name: "Cancel", exact: true }));
+  await director.scene("Command runs anything by its name");
+  await director.tap(frameRow.getByRole("button", { name: "Command" }));
+  await director.type(page.getByRole("textbox", { name: "M-x" }), "list-buffers");
+  await director.hold("frame-run-a-command");
+  await director.press(page, "Enter");
+  await expect(headerMachine(page)).toHaveText("*Buffers*");
+  await director.hold("frame-buffer-list");
+  await director.tap(
+    bufferNamed(page.getByRole("listbox", { name: "Buffers" }).getByRole("option"), "*shell* demo"),
+  );
+  await expect(headerDirectory(page, "~/notes-app")).toBeVisible();
+  await director.hold();
+
   await director.scene("Another machine over ssh, from the menu");
   await director.tap(page.getByRole("button", { name: "Menu" }));
   const remote = menu.getByRole("listitem", { name: "remote" });
@@ -300,6 +334,10 @@ class Shell {
 
 function escaped(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function bufferNamed(rows: Locator, name: string): Locator {
+  return rows.filter({ has: rows.page().getByText(name, { exact: true }) });
 }
 
 function headerDirectory(page: Page, shown: string): Locator {

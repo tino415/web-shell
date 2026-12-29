@@ -135,7 +135,7 @@ export class ShellState {
         createSessionTimeoutMs,
       );
       this.upsertSession(session);
-      if (this.hasMovedOnSince(waitingFrom)) this.tell(readyInTheMenu(this.targetOf(session)));
+      if (this.hasMovedOnSince(waitingFrom)) this.stayInTheOpenSession(session);
       else await this.openSession(session.id);
       return true;
     } catch (error) {
@@ -310,6 +310,17 @@ export class ShellState {
   private hasMovedOnSince(point: WaitingPoint): boolean {
     if (this.sessionId !== point.sessionId) return true;
     return point.sessionId !== undefined && this.composerLine !== point.line;
+  }
+
+  private stayInTheOpenSession(created: SessionSummary): void {
+    this.tell(readyInTheMenu(this.targetOf(created)));
+    this.takeTheOutputBackFrom(created);
+  }
+
+  private takeTheOutputBackFrom({ id }: SessionSummary): void {
+    const { sessionId } = this;
+    if (sessionId === undefined || sessionId === id) return;
+    void this.attempt("Could not open the session", () => this.connection.attach(sessionId));
   }
 
   private upsertSession(session: SessionSummary): void {

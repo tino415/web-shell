@@ -1,0 +1,309 @@
+<script lang="ts">
+  import { untrack } from "svelte";
+  import type { AppUpdate } from "../app/app-update.svelte";
+  import type { Connection } from "../connection/connection";
+  import FileExplorer from "../files/FileExplorer.svelte";
+  import { keyStrokeOfEvent, type BufferView } from "../kernel";
+  import { BlockFocus } from "../keys/block-focus.svelte";
+  import type { SlideList } from "../picker/slide-list";
+  import BufferHost from "../screen/BufferHost.svelte";
+  import EchoArea from "../screen/EchoArea.svelte";
+  import { belongsToFocusedControl } from "../screen/keyboard-target";
+  import KeyRow from "../screen/KeyRow.svelte";
+  import MinibufferSheet from "../screen/MinibufferSheet.svelte";
+  import PrefixSheet from "../screen/PrefixSheet.svelte";
+  import type { TerminalLook } from "../terminal/terminal-look";
+  import type { TextSize } from "../terminal/text-size";
+  import ConnectionRows from "./ConnectionRows.svelte";
+  import Header from "./Header.svelte";
+  import MenuDrawer from "./MenuDrawer.svelte";
+  import { isSessionBuffer, type SessionBuffers } from "./session-buffers";
+  import type { ShellState } from "./shell-state.svelte";
+  import ShellView from "./ShellView.svelte";
+
+  interface Props {
+    shell: ShellState;
+    buffers: SessionBuffers;
+    views: Record<string, BufferView>;
+    connection: Connection;
+    update: AppUpdate;
+    buildId: string;
+    look: TerminalLook | undefined;
+    textSize: TextSize;
+    slideList: SlideList;
+  }
+
+  let { shell, buffers, views, connection, update, buildId, look, textSize, slideList }: Props =
+    $props();
+
+  const { editor } = untrack(() => buffers);
+  const focus = new BlockFocus();
+  const echoStaysMs = 6000;
+
+  let shellView: ShellView;
+  let host = $state<BufferHost | undefined>(undefined);
+  let menuOpen = $state(false);
+  let filesOpen = $state(false);
+  let touched = $state(false);
+  let rowHeight = $state(0);
+  let screenHeight = $state(0);
+  let lowScreenHeight = $state(0);
+
+  const otherBuffer = $derived(isSessionBuffer(editor.current) ? undefined : editor.current);
+  const showsShell = $derived(otherBuffer === undefined);
+  const sheetOpen = $derived(
+    editor.minibuffer.active !== undefined || editor.keys.pending.length > 0,
+  );
+  const blockHasTheKeys = $derived(showsShell && focus.focused !== undefined);
+  const showsKeyRow = $derived(!blockHasTheKeys && screenHeight >= lowScreenHeight);
+  const echoOverTheSheet = $derived(editor.minibuffer.active !== undefined && editor.echo !== "");
+  const echoOverTheShell = $derived(
+    showsShell && !sheetOpen && !blockHasTheKeys && editor.echo !== "",
+  );
+  const echoPasses = $derived(echoOverTheSheet || (echoOverTheShell && !editor.busy));
+
+  $effect(() => {
+    void [shell.sessions, shell.targets, shell.sessionId, editor.current, editor.busy];
+    untrack(() => buffers.keepInStep());
+  });
+
+  $effect(() => {
+    if (!echoPasses) return;
+    void editor.echo;
+    const timer = setTimeout(() => editor.clearEcho(), echoStaysMs);
+    return () => clearTimeout(timer);
+  });
+
+  $effect(() => {
+    const { notice } = shell;
+    untrack(() => {
+      if (notice !== undefined && !showsShell) editor.message(notice);
+    });
+  });
+
+  let sheetWasOpen = false;
+  let focusedBeforeTheSheet: Element | null = null;
+  $effect.pre(() => {
+    if (sheetOpen && !sheetWasOpen) focusedBeforeTheSheet = document.activeElement;
+  });
+  $effect(() => {
+    const open = sheetOpen;
+    if (sheetWasOpen && !open && touched) untrack(focusWhatIsShown);
+    sheetWasOpen = open;
+  });
+
+  let shellWasShown = true;
+  $effect(() => {
+    const shown = showsShell;
+    if (shown && !shellWasShown && touched) shellView.takeFocus();
+    shellWasShown = shown;
+  });
+
+  function focusWhatIsShown() {
+    if (!showsShell) host?.focus();
+    else if (!focusedBeforeTheSheet?.isConnected) shellView.takeFocus();
+    else if (focusedBeforeTheSheet instanceof HTMLElement) focusedBeforeTheSheet.focus();
+  }
+
+  function pressKey(event: KeyboardEvent) {
+    touched = true;
+    if (aDialogIsOpen() || programHasTheKeys()) return;
+    const taken = commandLineHasTheKeys() ? takesFromTheCommandLine(event) : takes(event);
+    if (!taken) return;
+    event.preventDefault();
+    event.stopPropagation();
+  }
+
+  function programHasTheKeys(): boolean {
+    return blockHasTheKeys && !sheetOpen;
+  }
+
+  function commandLineHasTheKeys(): boolean {
+    return showsShell && !sheetOpen;
+  }
+
+  function takesFromTheCommandLine(event: KeyboardEvent): boolean {
+    if (event.isComposing || event.key === "Escape") return false;
+    const isChord = event.ctrlKey || event.altKey || event.metaKey;
+    const typesACharacter = !isChord && [...event.key].length === 1;
+    return typesACharacter ? editor.keys.offerTypedText(event.key) : isBound(event);
+  }
+
+  function takes(event: KeyboardEvent): boolean {
+    if (editor.keys.pending.length === 0 && belongsToFocusedControl(event)) return false;
+    return isBound(event);
+  }
+
+  function isBound(event: KeyboardEvent): boolean {
+    const stroke = keyStrokeOfEvent(event);
+    return stroke !== undefined && editor.keys.pressFromKeyboard(stroke) === "handled";
+  }
+
+  function pressTypedCharacter(event: InputEvent) {
+    if (aDialogIsOpen() || programHasTheKeys() || editor.minibuffer.active) return;
+    if (!event.cancelable || !event.data) return;
+    if (editor.keys.offerTypedText(event.data)) event.preventDefault();
+  }
+
+  function letGoOfThePrefixAnd(open: () => void) {
+    if (editor.keys.pending.length > 0) editor.keys.cancel();
+    open();
+  }
+
+  function aDialogIsOpen(): boolean {
+    return document.querySelector('dialog[open], [role="dialog"]') !== null;
+  }
+
+  function runFromFiles(line: string) {
+    buffers.showSession();
+    shellView.run(line);
+  }
+
+  function addPathFromFiles(raw: string): boolean {
+    const added = shellView.addPath(raw);
+    if (added) buffers.showSession();
+    return added;
+  }
+
+  function nameApartFromTheKeyBar(row: HTMLElement) {
+    row.querySelector('[role="toolbar"]')?.setAttribute("aria-label", "Commands");
+  }
+</script>
+
+<svelte:window
+  onkeydowncapture={pressKey}
+  onbeforeinputcapture={pressTypedCharacter}
+  onpointerdowncapture={() => (touched = true)}
+/>
+
+<div class="screen" bind:clientHeight={screenHeight}>
+  <div class="low-screen" aria-hidden="true" bind:clientHeight={lowScreenHeight}></div>
+  <Header
+    {shell}
+    otherBuffer={otherBuffer && {
+      name: otherBuffer.name,
+      mode: editor.modeNamed(otherBuffer.mode)?.label ?? otherBuffer.mode,
+    }}
+    {menuOpen}
+    {filesOpen}
+    onMenu={() => letGoOfThePrefixAnd(() => (menuOpen = true))}
+    onFiles={() => letGoOfThePrefixAnd(() => (filesOpen = true))}
+    onBuffers={() => letGoOfThePrefixAnd(() => void editor.runCommand("switch-to-buffer"))}
+  />
+  <div class={["stage", { "above-the-row": showsKeyRow }]}>
+    <ShellView
+      bind:this={shellView}
+      {shell}
+      {focus}
+      {connection}
+      {update}
+      {look}
+      {slideList}
+      shown={showsShell}
+      heightGainedByFocus={showsKeyRow ? rowHeight : 0}
+    >
+      {#snippet messages()}
+        {#if echoOverTheShell}
+          <EchoArea {editor} />
+        {/if}
+      {/snippet}
+    </ShellView>
+    {#if !showsShell}
+      <main class="buffer">
+        <BufferHost bind:this={host} {editor} {views} focusWhenShown={touched} />
+        <div class="under-the-buffer">
+          <EchoArea {editor} />
+          <ConnectionRows {shell} {connection} {update} />
+        </div>
+      </main>
+    {/if}
+    {#if sheetOpen}
+      <div class="sheets" data-keeps-its-touches>
+        {#if echoOverTheSheet}
+          <EchoArea {editor} />
+        {/if}
+        {#if editor.minibuffer.active}
+          <MinibufferSheet {editor} active={editor.minibuffer.active} />
+        {/if}
+        {#if editor.keys.pending.length > 0}
+          <PrefixSheet {editor} />
+        {/if}
+      </div>
+    {/if}
+  </div>
+  {#if showsKeyRow}
+    <div
+      class="row"
+      data-keeps-its-touches
+      bind:clientHeight={rowHeight}
+      {@attach nameApartFromTheKeyBar}
+    >
+      <KeyRow {editor} />
+    </div>
+  {/if}
+</div>
+<MenuDrawer
+  {shell}
+  open={menuOpen}
+  {buildId}
+  {textSize}
+  {slideList}
+  bufferOf={(sessionId) => buffers.bufferOf(sessionId)}
+  onCommand={(name, ...args) => editor.runCommand(name, args.length > 0 ? args : undefined)}
+  onClose={() => (menuOpen = false)}
+/>
+<FileExplorer
+  {shell}
+  open={filesOpen}
+  onRun={runFromFiles}
+  onClose={() => (filesOpen = false)}
+  onAddWord={addPathFromFiles}
+/>
+
+<style>
+  .screen {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    block-size: 100%;
+  }
+
+  .stage {
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    min-block-size: 0;
+  }
+
+  .stage > :global(*) {
+    grid-area: 1 / 1;
+  }
+
+  .buffer {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
+    min-block-size: 0;
+  }
+
+  .sheets {
+    position: relative;
+    z-index: 50;
+    pointer-events: none;
+  }
+
+  .sheets > :global(*) {
+    pointer-events: auto;
+  }
+
+  .row {
+    min-inline-size: 0;
+  }
+
+  .low-screen {
+    position: absolute;
+    visibility: hidden;
+    block-size: 30rem;
+  }
+
+  .above-the-row :global(.composer) {
+    padding-block-end: 0;
+  }
+</style>

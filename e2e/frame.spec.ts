@@ -1,0 +1,207 @@
+import type { Locator, Page } from "@playwright/test";
+import {
+  block,
+  composer,
+  expect,
+  output,
+  runLine,
+  screenshot,
+  startFreshSession,
+  status,
+  test,
+} from "./support";
+
+test("C-x b lists the open sessions, and a tap on one shows its blocks", async ({ shell }) => {
+  await runLine(shell, "cd /usr");
+  await expect(shell.getByRole("banner").getByLabel("Directory /usr")).toBeVisible();
+  await startFreshSession(shell);
+  await runLine(shell, "echo second");
+  await screenshot(shell, "frame-session");
+
+  await shell.keyboard.press("Control+x");
+  await expect(prefixSheet(shell).getByRole("heading", { name: "C-x" })).toBeVisible();
+  await screenshot(shell, "frame-prefix-sheet");
+  await shell.keyboard.press("b");
+  const inUsr = candidates(shell).filter({ hasText: /^\*shell\* .+ \/usr/ });
+  await expect(candidates(shell).filter({ hasText: "*shell*" }).nth(1)).toBeVisible();
+  await expect(inUsr).toHaveCount(1);
+  await screenshot(shell, "frame-switch-buffer");
+  await inUsr.click();
+
+  await expect(shell.getByRole("banner").getByLabel("Directory /usr")).toBeVisible();
+  await expect(block(shell, "cd /usr")).toBeVisible();
+  await expect(shell.getByRole("article", { name: "echo second" })).toHaveCount(0);
+});
+
+test("M-x, then shell, opens a new session on the machine picked", async ({ shell }) => {
+  const machine = await machineInHeader(shell).innerText();
+  await runLine(shell, "echo before");
+  await commandRow(shell).getByRole("button", { name: "Command" }).click();
+  await expect(minibuffer(shell)).toBeFocused();
+  await shell.keyboard.type("shell");
+  await screenshot(shell, "frame-run-a-command");
+  await shell.keyboard.press("Enter");
+
+  await expect(minibufferSheet(shell)).toContainText("New session on:");
+  await screenshot(shell, "frame-pick-a-machine");
+  await candidates(shell).filter({ hasText: machine }).first().click();
+  await expect(shell.getByRole("article")).toHaveCount(0);
+  await expect(machineInHeader(shell)).toHaveText(machine);
+  await expect(output(await runLine(shell, "echo after"))).toHaveText("after");
+});
+
+test("The frame's key row hides while a running block has the keys", async ({ shell }) => {
+  await expect(commandRow(shell)).toBeVisible();
+  const cat = await runLine(shell, "cat");
+  await output(cat).click();
+  const keyBar = shell.getByRole("toolbar", { name: "Keys" });
+  await expect(keyBar).toBeVisible();
+  await expect(commandRow(shell)).toBeHidden();
+  await screenshot(shell, "frame-running-program");
+
+  await shell.keyboard.press("Control+x");
+  await expect(output(cat)).toContainText("^X");
+  await expect(prefixSheet(shell)).toHaveCount(0);
+
+  await keyBar.getByRole("button", { name: "Back to the command line" }).click();
+  await expect(commandRow(shell)).toBeVisible();
+});
+
+test("A tap on the machine's name in the header lists the buffers", async ({ shell }) => {
+  const machine = await machineInHeader(shell).innerText();
+  await machineInHeader(shell).getByRole("button").click();
+  await expect(
+    candidates(shell)
+      .filter({ hasText: `*shell* ${machine}` })
+      .first(),
+  ).toBeVisible();
+});
+
+test("a tap in the header lets go of a C-x that waits for its key", async ({ shell }) => {
+  await shell.keyboard.press("Control+x");
+  await expect(prefixSheet(shell)).toBeVisible();
+  await machineInHeader(shell).getByRole("button").click();
+  await expect(candidates(shell).first()).toBeVisible();
+  await expect(prefixSheet(shell)).toHaveCount(0);
+});
+
+test("A line left half written in one session is there again after a visit to another buffer", async ({
+  shell,
+}) => {
+  await runLine(shell, "echo kept");
+  await commandLine(shell).fill("git commit -m 'half");
+  await chooseFromTheMenu(shell, "Buffers");
+  await expect(machineInHeader(shell)).toHaveText("*Buffers*");
+  await expect(composer(shell)).toBeHidden();
+  await screenshot(shell, "frame-buffer-list");
+
+  await shell.getByRole("listbox", { name: "Buffers" }).press("q");
+  await expect(composer(shell)).toBeVisible();
+  await expect(commandLine(shell)).toHaveValue("git commit -m 'half");
+  await expect(block(shell, "echo kept")).toBeVisible();
+});
+
+test("The swipe keys are as wide and as tall as on main", async ({ shell, isMobile }) => {
+  test.skip(!isMobile, "the sizes are the phone's");
+  const keyboard = composer(shell).getByRole("button", { name: "Keyboard" });
+  if ((await keyboard.getAttribute("aria-pressed")) === "true") await keyboard.click();
+  await composer(shell).getByRole("button", { name: "Show the swipe keys" }).click();
+  const keys = composer(shell).getByRole("region", { name: "Suggestions" }).locator(".keys");
+  await expect(keys).toBeVisible();
+  await expect(commandRow(shell)).toBeInViewport({ ratio: 1 });
+  expect(await keys.boundingBox()).toMatchObject({ width: 412, height: 184 });
+});
+
+test("every plain key goes into the command line, and the menu opens the frame's lists", async ({
+  shell,
+}) => {
+  const ran = await runLine(shell, "echo done");
+  await expect(status(ran).getByLabel("exit 0")).toBeVisible();
+  await commandLine(shell).click();
+  await shell.keyboard.type("xqgb");
+  await expect(commandLine(shell)).toHaveValue("xqgb");
+  await commandLine(shell).fill("");
+
+  await shell.getByRole("button", { name: "Menu" }).click();
+  await shell.getByRole("dialog", { name: "Menu" }).getByText("Messages").scrollIntoViewIfNeeded();
+  await screenshot(shell, "frame-menu");
+  await shell.getByRole("button", { name: "Close the menu" }).click();
+  for (const [row, buffer] of [
+    ["Keys", "*Bindings*"],
+    ["Messages", "*Messages*"],
+  ] as const) {
+    await chooseFromTheMenu(shell, row);
+    await expect(machineInHeader(shell)).toHaveText(buffer);
+  }
+});
+
+test("Ctrl of the key row, then r, finds a line of the history", async ({ shell }) => {
+  await runLine(shell, "echo found");
+  await commandLine(shell).click();
+  await commandRow(shell).getByRole("button", { name: "Ctrl" }).click();
+  await expect(commandLine(shell)).toBeFocused();
+  await shell.keyboard.insertText("r");
+  await expect(shell.getByRole("dialog", { name: "History" })).toBeVisible();
+  await expect(commandLine(shell)).toHaveValue("");
+  await shell.keyboard.press("Control+x");
+  await expect(prefixSheet(shell)).toHaveCount(0);
+  await shell.getByRole("button", { name: "Close history" }).click();
+});
+
+test("a character typed into a program is the program's, with Ctrl of the row still on", async ({
+  shell,
+}) => {
+  const cat = await runLine(shell, "cat");
+  await commandRow(shell).getByRole("button", { name: "Ctrl" }).click();
+  await output(cat).click();
+  await expect(shell.getByRole("toolbar", { name: "Keys" })).toBeVisible();
+  await shell.keyboard.insertText("x");
+  await expect(output(cat)).toContainText("x");
+  await expect(prefixSheet(shell)).toHaveCount(0);
+});
+
+test("a long buffer name ends in an ellipsis, and the row hides on a low screen", async ({
+  shell,
+}) => {
+  await shell.setViewportSize({ width: 360, height: 640 });
+  await expect(commandRow(shell)).toBeVisible();
+  const name = machineInHeader(shell).getByRole("button");
+  expect(await name.evaluate((button) => getComputedStyle(button).textOverflow)).toBe("ellipsis");
+  await shell.setViewportSize({ width: 800, height: 360 });
+  await expect(commandRow(shell)).toBeHidden();
+});
+
+async function chooseFromTheMenu(page: Page, row: string): Promise<void> {
+  await page.getByRole("button", { name: "Menu" }).click();
+  const menu = page.getByRole("dialog", { name: "Menu" });
+  await menu.getByRole("button", { name: row, exact: true }).click();
+  await expect(menu).toBeHidden();
+}
+
+function machineInHeader(page: Page): Locator {
+  return page.getByRole("banner").getByRole("heading", { level: 1 });
+}
+
+function commandLine(page: Page): Locator {
+  return composer(page).getByRole("combobox", { name: "Command line" });
+}
+
+function commandRow(page: Page): Locator {
+  return page.getByRole("toolbar", { name: "Commands" });
+}
+
+function prefixSheet(page: Page): Locator {
+  return page.getByRole("region", { name: "C-x" });
+}
+
+function minibufferSheet(page: Page): Locator {
+  return page.getByTestId("minibuffer");
+}
+
+function minibuffer(page: Page): Locator {
+  return page.getByTestId("minibuffer-input");
+}
+
+function candidates(page: Page): Locator {
+  return page.getByRole("listbox", { name: "Candidates" }).getByRole("option");
+}

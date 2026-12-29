@@ -58,6 +58,17 @@ starts with them, and adds it to the line; the other matches stay one tap
 away. A tap on a key types into the filter, and the choice of list or keys
 is kept on the device.
 
+Around the shell is a small frame in the manner of Emacs. Each session is a
+buffer named `*shell* <machine>`, and lists such as the buffers, the keys and
+the messages are buffers too. The row under the composer holds Ctrl, Alt, ESC,
+`C-x`, Command (`M-x`) and Buffer (`C-x b`); the same chords work on a physical
+keyboard, and every plain key goes into the command line. `C-x` therefore opens
+the frame's keys in the command line too, and Shift-Delete cuts there. `C-x k`
+closes the session, and asks first when a program runs in it. A tap on the machine's
+name in the header lists the buffers. Every row of the menu is a command as
+well, so `M-x` reaches it. The row hides while a running program has the keys,
+and on a screen too low for it.
+
 ## Layout
 
 | Path                     | What                                                                                      |
@@ -69,6 +80,11 @@ is kept on the device.
 | `src/server/session/`    | Sessions, blocks, history                                                                 |
 | `src/server/http/`       | HTTP, passkey login, the websocket                                                        |
 | `src/web/`               | The Svelte page                                                                           |
+| `src/web/lib/kernel/`    | The frame: buffers, modes, keymaps, commands, the minibuffer                              |
+| `src/web/lib/lisp/`      | The small Lisp the frame's commands and keys are written in                               |
+| `src/web/lib/lists/`     | The lists that are buffers: buffers, keys, commands, messages                             |
+| `src/web/lib/screen/`    | The frame's parts on screen: buffer host, echo area, sheets, key row                      |
+| `src/web/lib/shell/`     | The shell's screen, and what joins its sessions to the frame                              |
 | `e2e/`                   | Playwright walks, phone and desktop                                                       |
 
 ## Run

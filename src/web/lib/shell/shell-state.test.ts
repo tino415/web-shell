@@ -170,7 +170,7 @@ describe("ShellState", () => {
       movingOn(socket);
       socket.receive({ type: "sessionCreated", requestId: requestIdOf(create), session: onFar });
       await vi.advanceTimersByTimeAsync(0);
-      if (socket.lastSent().type === "attachSession") attachAnswer(socket, onFar);
+      if (shell.sessionId === "s-far") attachAnswer(socket, onFar);
       expect(await started).toBe(true);
       return socket;
     }
@@ -195,6 +195,15 @@ describe("ShellState", () => {
       });
       expect(shell.sessionId).toBe("s-old");
       expect(shell.notice).toBe("The session on far is ready in the menu.");
+    });
+
+    it("leaves the server sending the output of the session on screen", async () => {
+      const socket = await startOnFarWhile((socket) => {
+        void shell.openSession("s-old");
+        attachAnswer(socket, older);
+      });
+      const attached = socket.sent.filter((message) => message.type === "attachSession");
+      expect(attached.map(({ sessionId }) => sessionId)).toEqual(["s-new", "s-old", "s-old"]);
     });
   });
 
