@@ -91,7 +91,9 @@ function scrollPage(text: TextBuffer, direction: "up" | "down"): void {
     moveLines(text, direction === "down" ? linesPerPage : -linesPerPage);
     return;
   }
-  const extending = text.markActive;
+  const extendedFrom = text.markActive ? text.mark : undefined;
+  const extending = extendedFrom !== undefined;
   if (direction === "down") (extending ? selectPageDown : cursorPageDown)(view);
   else (extending ? selectPageUp : cursorPageUp)(view);
+  if (extending && !text.markActive) text.setMark(extendedFrom);
 }
