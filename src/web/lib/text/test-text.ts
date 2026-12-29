@@ -1,8 +1,11 @@
 import { TextBuffer } from "./text-buffer.svelte";
 
 export function textWithPoint(marked: string): TextBuffer {
-  const point = marked.indexOf("|");
-  return new TextBuffer({ text: marked.replace("|", ""), point: Math.max(point, 0) });
+  return new TextBuffer(splitAtPoint(marked));
+}
+
+export function splitAtPoint(marked: string): { text: string; point: number } {
+  return { text: marked.replace("|", ""), point: Math.max(marked.indexOf("|"), 0) };
 }
 
 export function showPoint(text: TextBuffer): string {

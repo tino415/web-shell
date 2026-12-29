@@ -9,7 +9,8 @@ import {
   transposeChars,
   undo,
 } from "@codemirror/commands";
-import { language } from "@codemirror/language";
+import { getIndentation, language, syntaxTree } from "@codemirror/language";
+import type { EditorState } from "@codemirror/state";
 import { charBackward, charForward } from "./motion";
 import type { TextBuffer } from "./text-buffer.svelte";
 import { userError } from "./target";
@@ -70,8 +71,21 @@ export function commentDwim(text: TextBuffer): void {
 }
 
 export function indentForTabCommand(text: TextBuffer): void {
-  const hasLanguage = text.state.facet(language) !== null;
-  text.runCommand(hasLanguage ? indentSelection : insertTab);
+  text.runCommand(languageIndentsTheSelection(text.state) ? indentSelection : insertTab);
+}
+
+function languageIndentsTheSelection(state: EditorState): boolean {
+  if (state.facet(language) === null) return false;
+  const parsedTo = syntaxTree(state).length;
+  return startsOfSelectedLines(state).some(
+    (start) => start > parsedTo || getIndentation(state, start) !== null,
+  );
+}
+
+function startsOfSelectedLines({ doc, selection }: EditorState): number[] {
+  const first = doc.lineAt(selection.main.from).number;
+  const last = doc.lineAt(selection.main.to).number;
+  return Array.from({ length: last - first + 1 }, (_, index) => doc.line(first + index).from);
 }
 
 export function newline(text: TextBuffer): void {
