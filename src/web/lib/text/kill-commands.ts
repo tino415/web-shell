@@ -25,12 +25,13 @@ export function backwardKillWord(text: TextBuffer, ring: KillRing): void {
 
 export function killRegion(text: TextBuffer, ring: KillRing): void {
   const region = requireRegion(text);
-  killRange(text, ring, region.from, region.to, "append");
+  if (region.from === region.to) text.deactivateMark();
+  else killRange(text, ring, region.from, region.to, "append");
 }
 
 export function killRingSave(text: TextBuffer, ring: KillRing): void {
   const region = requireRegion(text);
-  ring.push(text.slice(region.from, region.to));
+  if (region.from < region.to) ring.push(text.slice(region.from, region.to));
   text.deactivateMark();
 }
 
@@ -65,6 +66,10 @@ function killRange(
   to: number,
   direction: KillDirection,
 ): void {
+  if (from === to) {
+    if (text.lastAction?.kind === "yank") text.lastAction = undefined;
+    return;
+  }
   const killed = text.slice(from, to);
   const previous = text.lastAction?.kind === "kill" ? (ring.current() ?? "") : undefined;
   if (previous === undefined) ring.push(killed);
