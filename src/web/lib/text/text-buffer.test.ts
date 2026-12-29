@@ -1,3 +1,4 @@
+import { indentMore } from "@codemirror/commands";
 import { afterEach, describe, expect, it } from "vitest";
 import { TextBuffer } from "./text-buffer.svelte";
 
@@ -95,6 +96,27 @@ describe.each(states)("TextBuffer %s", (state) => {
     text.replace(0, 0, "zero ");
     expect(text.markActive).toBe(false);
     expect(text.mark).toBe(9);
+  });
+
+  it("leaves nothing selected after an edit", () => {
+    const text = buffer("one two three", 4);
+    text.setMark();
+    text.moveTo(7);
+    text.runCommand(indentMore);
+    expect(text.markActive).toBe(false);
+    expect(text.state.selection.main.empty).toBe(true);
+  });
+
+  it("leaves nothing selected after an undo of a cut, and the redo still cuts", () => {
+    const text = buffer("one two three", 4);
+    text.setMark();
+    text.moveTo(7);
+    text.replace(4, 7, "");
+    text.undo();
+    expect(text.text()).toBe("one two three");
+    expect(text.state.selection.main.empty).toBe(true);
+    text.redo();
+    expect(text.text()).toBe("one  three");
   });
 
   it("exchanges point and mark", () => {

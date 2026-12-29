@@ -242,6 +242,7 @@ export class TextBuffer implements TextContent {
       this.markActive = false;
       this.version += 1;
       this.updateModified();
+      if (!this.state.selection.main.empty) this.showRegion();
     } else if (transaction.isUserEvent("select")) {
       this.followViewSelection(transaction.newSelection.main);
     }
