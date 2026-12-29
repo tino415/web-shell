@@ -20,16 +20,13 @@ export const scratchName = "*scratch*";
 export async function findFile(context: FileContext, path: string): Promise<void> {
   const { editor } = context;
   const absolute = await resolvePath(context, path);
-  const open = editor.bufferVisiting(absolute);
-  if (open) {
-    editor.show(open);
-    return;
-  }
+  if (showBufferVisiting(editor, absolute)) return;
   const file = await readFile(context, absolute);
   if (file === "directory") {
     await openDirectory(editor, absolute);
     return;
   }
+  if (showBufferVisiting(editor, absolute)) return;
   const buffer = await createTextBuffer(editor, {
     path: absolute,
     text: file?.text ?? "",
@@ -38,6 +35,12 @@ export async function findFile(context: FileContext, path: string): Promise<void
   editor.show(buffer);
   if (!file) editor.message("(New file)");
   await editor.runHook("find-file-hook");
+}
+
+function showBufferVisiting(editor: Editor, path: string): boolean {
+  const open = editor.bufferVisiting(path);
+  if (open) editor.show(open);
+  return open !== undefined;
 }
 
 export async function saveBuffer(context: FileContext, target: TextTarget): Promise<void> {

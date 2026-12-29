@@ -35,6 +35,20 @@ describe("find-file", () => {
     expect(fake.buffers).toHaveLength(1);
   });
 
+  it("two find-file of one path during a slow read open one buffer", async () => {
+    const { fake, server, context } = setup();
+    const readsReturn = Promise.withResolvers<void>();
+    server.answer("/api/files/read", async () => {
+      await readsReturn.promise;
+      return { path: "/p/a.txt", text: "a", modifiedMs: 5 };
+    });
+    const finds = [findFile(context, "/p/a.txt"), findFile(context, "/p/a.txt")];
+    readsReturn.resolve();
+    await Promise.all(finds);
+    expect(fake.buffers.map(({ name }) => name)).toEqual(["a.txt"]);
+    expect(fake.hooks).toEqual(["find-file-hook"]);
+  });
+
   it("resolves a relative path in the current buffer's folder", async () => {
     const { fake, server, context } = setup();
     server.answer("/api/files/read", () => ({ path: "/p/a", text: "", modifiedMs: 1 }));
