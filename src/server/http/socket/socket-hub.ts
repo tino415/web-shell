@@ -9,10 +9,12 @@ import type {
   ServerMessage,
   SessionId,
 } from "../../../shared/protocol";
+import { textWriteLimit, type FileRefusal } from "../../../shared/text-files";
 import type { Completer } from "../../completion/completer";
 import { Refusal } from "../../session/refusal";
 import type { SavedCommands } from "../../session/saved-commands";
 import type { SessionEvent, SessionManager } from "../../session/session-manager";
+import type { Target } from "../../target/target";
 import { parseClientMessage } from "./client-message";
 
 export interface SocketHubOptions {
@@ -36,7 +38,8 @@ interface Client {
 
 type MessageOfType<T extends ClientMessage["type"]> = Extract<ClientMessage, { type: T }>;
 
-const maxMessageBytes = 1024 * 1024;
+const mostBytesOfACharacterInJson = 6;
+const maxMessageBytes = textWriteLimit * mostBytesOfACharacterInJson + 64 * 1024;
 const closeGraceMs = 1000;
 export const loggedOutCloseCode = 4401;
 
@@ -173,6 +176,18 @@ export class SocketHub {
       case "readFile":
         if (!this.options.isLoginCurrent(client.loginId)) return closeAsLoggedOut(client);
         return this.readFile(client, message);
+      case "statFile":
+        if (!this.options.isLoginCurrent(client.loginId)) return closeAsLoggedOut(client);
+        return this.statFile(client, message);
+      case "readTextFile":
+        if (!this.options.isLoginCurrent(client.loginId)) return closeAsLoggedOut(client);
+        return this.readTextFile(client, message);
+      case "writeTextFile":
+        if (!this.options.isLoginCurrent(client.loginId)) return closeAsLoggedOut(client);
+        return this.writeTextFile(client, message);
+      case "makeDirectory":
+        if (!this.options.isLoginCurrent(client.loginId)) return closeAsLoggedOut(client);
+        return this.makeDirectory(client, message);
       case "connectTarget":
         await sessions.connectTarget(message.targetId);
         return this.ok(client, message.requestId);
@@ -236,6 +251,55 @@ export class SocketHub {
     this.send(client, { type: "fileRead", requestId: message.requestId, reading });
   }
 
+  private async statFile(client: Client, message: MessageOfType<"statFile">): Promise<void> {
+    const stat = await this.onMachine(message.targetId, (target) => target.statFile(message.path));
+    this.send(client, { type: "fileStat", requestId: message.requestId, stat });
+  }
+
+  private async readTextFile(
+    client: Client,
+    message: MessageOfType<"readTextFile">,
+  ): Promise<void> {
+    const reading = await this.onMachine(message.targetId, (target) =>
+      target.readTextFile(message.path),
+    );
+    this.send(client, { type: "textFileRead", requestId: message.requestId, reading });
+  }
+
+  private async writeTextFile(
+    client: Client,
+    message: MessageOfType<"writeTextFile">,
+  ): Promise<void> {
+    const writing = await this.onMachine(message.targetId, (target) =>
+      target.writeTextFile(message.path, message.text, message.expected),
+    );
+    this.send(client, { type: "textFileWritten", requestId: message.requestId, writing });
+  }
+
+  private async makeDirectory(
+    client: Client,
+    message: MessageOfType<"makeDirectory">,
+  ): Promise<void> {
+    const making = await this.onMachine(message.targetId, (target) =>
+      target.makeDirectory(message.path),
+    );
+    this.send(client, { type: "directoryMade", requestId: message.requestId, making });
+  }
+
+  private async onMachine<Answer>(
+    targetId: string,
+    ask: (target: Target) => Promise<Answer>,
+  ): Promise<Answer | FileRefusal> {
+    const target = await this.options.sessions.connectedTarget(targetId);
+    if (!target) return notConnected;
+    try {
+      return await ask(target);
+    } catch (error) {
+      if (target.summary().status !== "connected") return notConnected;
+      throw error;
+    }
+  }
+
   private ok(client: Client, requestId: RequestId): void {
     this.send(client, { type: "ok", requestId });
   }
@@ -292,6 +356,8 @@ export class SocketHub {
     }
   }
 }
+
+const notConnected: FileRefusal = { done: false, failure: "notConnected" };
 
 function closeAsLoggedOut(client: Client): void {
   client.socket.close(loggedOutCloseCode, "logged out");

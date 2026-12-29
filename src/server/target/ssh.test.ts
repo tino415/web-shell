@@ -3,6 +3,7 @@ import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { BlockSignal } from "../../shared/protocol";
+import { textReadLimit } from "../../shared/text-files";
 import type { AgentTarget } from "./agentTarget";
 import { ControlSockets } from "./controlSockets";
 import { shellCommand } from "./shellQuote";
@@ -162,6 +163,43 @@ describeOnTestMachine("over ssh to the test machine of the compose stack", () =>
       });
       expect(target.summary().facts?.bashVersion).toMatch(/^5\.2\./);
       expect(target.summary().facts?.commandNames).toContain("git");
+    });
+  });
+
+  describe("a text file", () => {
+    const read = async (path: string) => {
+      const reading = await target.readTextFile(path);
+      if (!reading.done) throw new Error(`${path} was not read: ${reading.failure}`);
+      return reading;
+    };
+
+    it("of 200 kB is saved in under two seconds and reads back the same", async () => {
+      const path = `${await remoteDirectory(target)}/$(id) 'big'\n`;
+      const text = "it's $(id)\n".repeat(20_000).slice(0, textReadLimit);
+      await target.writeTextFile(path, "small", "absent");
+      const { modifiedMs } = await read(path);
+      const started = Date.now();
+      expect(await target.writeTextFile(path, text, modifiedMs)).toMatchObject({ done: true });
+      expect(Date.now() - started).toBeLessThan(2_000);
+      expect((await read(path)).text).toBe(text);
+    });
+
+    it("is not saved over a file of others, one locked, or in a folder that is", async () => {
+      const directory = await remoteDirectory(target);
+      const denied = { done: false, failure: "denied" };
+      expect(await target.writeTextFile("/etc/hostname", "x")).toEqual(denied);
+      expect(await target.writeTextFile("/etc/new", "x", "absent")).toEqual(denied);
+      expect(await target.makeDirectory("/etc/new/further")).toEqual(denied);
+      expect(await target.readTextFile("/etc/shadow")).toEqual(denied);
+      await target.makeDirectory(`${directory}/locked`);
+      await target.writeTextFile(`${directory}/locked/file`, "kept", "absent");
+      onTestMachine(shellCommand(["chmod", "444", `${directory}/locked/file`]));
+      expect(await target.writeTextFile(`${directory}/locked/file`, "x")).toEqual(denied);
+      onTestMachine(shellCommand(["chmod", "000", `${directory}/locked`]));
+      expect(await target.readTextFile(`${directory}/locked/file`)).toEqual(denied);
+      expect(await target.writeTextFile(`${directory}/locked/file`, "x", "absent")).toEqual(denied);
+      onTestMachine(shellCommand(["chmod", "700", `${directory}/locked`]));
+      expect((await read(`${directory}/locked/file`)).text).toBe("kept");
     });
   });
 

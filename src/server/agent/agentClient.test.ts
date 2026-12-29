@@ -3,6 +3,7 @@ import {
   appendFileSync,
   existsSync,
   mkdirSync,
+  readdirSync,
   realpathSync,
   statSync,
   writeFileSync,
@@ -18,7 +19,7 @@ import {
 } from "./agentClient";
 import { agentShellArguments, feedAgentScript } from "./agentScript";
 import { agentProcessFrom } from "./childProcessAgent";
-import { UnencodableRequestError, splitFields } from "./wire";
+import { UnencodableRequestError, splitFields, takeFields } from "./wire";
 import {
   TemporaryDirectories,
   agentProcessesMentioning,
@@ -61,6 +62,22 @@ describe("the agent started from its file", () => {
     const client = clientFor(() => startLocalAgent(process.env));
     const reply = await client.request("echo-fields", awkwardFields);
     expect(splitFields(reply)).toEqual(awkwardFields);
+  });
+
+  it("hands the worker a field over the argument limit as a file, and removes it after", async () => {
+    const client = clientFor(() => startLocalAgent(process.env));
+    const long = awkwardFields.join("|").repeat(3_000);
+    const reply = await client.request("capture", [
+      "",
+      "",
+      "5000",
+      "1000000",
+      "cat",
+      { asFile: long },
+    ]);
+    expect(takeFields(reply, 2).rest.toString("utf8")).toBe(long);
+    const { runtimeDirectory } = await client.start();
+    expect(readdirSync(runtimeDirectory).filter((name) => name.startsWith("field"))).toEqual([]);
   });
 
   it("answers requests one at a time in order", async () => {

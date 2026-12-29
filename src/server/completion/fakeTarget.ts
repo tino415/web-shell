@@ -1,5 +1,6 @@
 import type { DirectoryReading, FileReading } from "../../shared/files";
 import type { MachineFacts, TargetSummary } from "../../shared/machine";
+import type { DirectoryMaking, FileStat, TextReading, TextWriting } from "../../shared/text-files";
 import type {
   BashCompletionAnswer,
   BlockProcess,
@@ -87,6 +88,22 @@ export class FakeCompletionTarget implements Target {
   }
 
   async readFile(): Promise<FileReading> {
+    throw new Error("not faked");
+  }
+
+  async statFile(): Promise<FileStat> {
+    throw new Error("not faked");
+  }
+
+  async readTextFile(): Promise<TextReading> {
+    throw new Error("not faked");
+  }
+
+  async writeTextFile(): Promise<TextWriting> {
+    throw new Error("not faked");
+  }
+
+  async makeDirectory(): Promise<DirectoryMaking> {
     throw new Error("not faked");
   }
 

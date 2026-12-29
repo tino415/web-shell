@@ -2,8 +2,10 @@
 # `bash --noprofile --norc -s` with the requests following the script on the same stdin.
 # Needs bash 4.2 or later and coreutils.
 #
-# Request: one line, `<id> <deadline-ms> <field>...`; the first field names the request and
-# every field is `_` followed by its bytes, percent-encoded outside [A-Za-z0-9_./,:@+=-].
+# Request: one line, `<id> <deadline-ms> <field>...`; the first field names the request. A field is
+# `_` followed by its bytes, percent-encoded outside [A-Za-z0-9_./,:@+=-], or `@` followed by its
+# bytes in base64, which the worker gets as the path of a file that holds them: a program takes no
+# argument over 128 kB.
 # Reply: `<id> <ok|error|timeout> <length>` and a newline, then <length> bytes of payload.
 
 agent_main() {
@@ -92,7 +94,7 @@ agent_serve() {
 }
 
 agent_answer() {
-  local -a fields arguments=()
+  local -a fields arguments=() files=()
   local field value escape='\x'
   IFS=' ' read -r -a fields <<<"$1"
   local id=${fields[0]:-} deadline=${fields[1]:-}
@@ -102,6 +104,15 @@ agent_answer() {
     return
   fi
   for field in "${fields[@]:2}"; do
+    if [[ $field == @* ]]; then
+      value=$agent_runtime/field-${#arguments[@]}
+      files+=("$value")
+      arguments+=("$value")
+      agent_write_field "${field#@}" "$value" && continue
+      agent_send "$id" error "$agent_runtime/reply-errors"
+      rm -f -- "${files[@]}"
+      return
+    fi
     field=${field#_}
     printf -v value '%b' "${field//[%]/$escape}"
     arguments+=("$value")
@@ -113,6 +124,11 @@ agent_answer() {
   fi
   agent_run_worker "$deadline" "${arguments[@]}"
   agent_reply "$id" "$agent_worker_status"
+  ((${#files[@]} == 0)) || rm -f -- "${files[@]}"
+}
+
+agent_write_field() {
+  printf '%s' "$1" | base64 -d >"$2" 2>"$agent_runtime/reply-errors"
 }
 
 agent_run_worker() {
@@ -166,6 +182,10 @@ agent_worker_main() {
     list-directory) agent_in_session "$1" list "$2" 5000 ;;
     browse-directory) agent_browse_directory "$1" "$2" ;;
     read-file) agent_read_file "$1" "$2" ;;
+    stat-file) agent_stat_file "$1" ;;
+    read-text-file) agent_read_text_file "$1" "$2" ;;
+    write-file) agent_write_file "$1" "$2" "$3" ;;
+    make-directory) agent_make_directory "$1" ;;
     complete) agent_complete "$@" ;;
     capture) agent_capture "$@" ;;
     *)
@@ -566,6 +586,147 @@ agent_print_why_unread() {
   else
     printf 'missing\0'
   fi
+}
+
+agent_stat_file() {
+  if ! [[ -e $1 ]]; then
+    agent_print_why_absent "$1"
+    return 0
+  fi
+  local kind=other
+  if [[ -d $1 ]]; then kind=directory; elif [[ -f $1 ]]; then kind=file; fi
+  local size time
+  size=$(stat -L --printf '%s' -- "$1") && time=$(agent_time_of "$1") || return
+  printf 'found\0%s\0%s\0%s\0' "$kind" "$size" "$time"
+}
+
+agent_read_text_file() {
+  if ! [[ -f $1 && -r $1 ]]; then
+    agent_print_why_not_a_text_file "$1"
+    return 0
+  fi
+  agent_print_time_and_text "$2" <"$1"
+}
+
+agent_print_time_and_text() {
+  local time
+  time=$(agent_time_of -) || return
+  printf 'read\0%s\0' "$time"
+  head -c "$1"
+}
+
+# Writes beside the file and swaps the new one in, so that a reader and a full disk never see half
+# of it. The answers before that leave the file as it was.
+agent_write_file() {
+  local path=$1 expected=$2 text=$3 target folder time
+  if ! target=$(readlink -nf -- "$path" && printf /); then
+    agent_print_why_absent "$path"
+    return 0
+  fi
+  target=${target%/}
+  folder=${target%/*}/
+  if [[ -e $target && ! -f $target ]]; then
+    agent_print_why_not_a_text_file "$target"
+    return 0
+  fi
+  if ! [[ -w $folder && -x $folder ]] || [[ -e $target && ! -w $target ]]; then
+    printf 'denied\0'
+    return 0
+  fi
+  agent_print_conflict "$target" "$expected" && return 0
+  trap 'rm -f -- "${agent_new_file:-}"' EXIT
+  trap 'exit 143' TERM
+  agent_new_file=$(mktemp -- "$folder.web-shell.XXXXXXXXXX") || return
+  cat -- "$text" >"$agent_new_file" || return
+  agent_give_owner_and_mode "$target" "$agent_new_file" || return
+  time=$(agent_time_of "$agent_new_file") || return
+  if [[ $(readlink -nf -- "$path" && printf /) != "$target/" ]]; then
+    printf 'changed\0'
+    return 0
+  fi
+  agent_print_conflict "$target" "$expected" && return 0
+  mv -fT -- "$agent_new_file" "$target" || return
+  printf 'written\0%s\0' "$time"
+}
+
+agent_print_conflict() {
+  case $2 in
+    anything) return 1 ;;
+    absent)
+      [[ -e $1 ]] || return 1
+      printf 'exists\0'
+      ;;
+    *)
+      [[ $(agent_time_of "$1" 2>/dev/null) != "$2" ]] || return 1
+      printf 'changed\0'
+      ;;
+  esac
+}
+
+# A new file is readable as the umask says. One whose group this account cannot give away grants
+# that group no more than everybody has: its bits were meant for the group of the old file.
+agent_give_owner_and_mode() {
+  if ! [[ -e $1 ]]; then
+    chmod =rw -- "$2"
+    return
+  fi
+  local group_kept=1
+  chown --reference="$1" -- "$2" 2>/dev/null || chgrp --reference="$1" -- "$2" 2>/dev/null || group_kept=
+  cp --attributes-only --preserve=mode -- "$1" "$2" || return
+  [[ -n $group_kept ]] || chmod g=o -- "$2"
+}
+
+agent_make_directory() {
+  if [[ -e $1 && ! -d $1 ]]; then
+    printf 'exists\0'
+    return 0
+  fi
+  local parent
+  parent=$(agent_nearest_existing "$1" && printf /)
+  parent=${parent%/}
+  if [[ -d $parent && ! -d $1 ]] && ! [[ -w $parent && -x $parent ]]; then
+    printf 'denied\0'
+    return 0
+  fi
+  mkdir -p -- "$1" || return
+  printf 'made\0'
+}
+
+agent_print_why_not_a_text_file() {
+  if [[ -d $1 ]]; then
+    printf 'is-a-directory\0'
+  elif [[ -f $1 ]]; then
+    printf 'denied\0'
+  elif [[ -e $1 ]]; then
+    printf 'not-a-file\0'
+  else
+    agent_print_why_absent "$1"
+  fi
+}
+
+agent_print_why_absent() {
+  local nearest
+  nearest=$(agent_nearest_existing "$1" && printf /)
+  nearest=${nearest%/}
+  if [[ -d $nearest && ! -x $nearest ]]; then
+    printf 'denied\0'
+  else
+    printf 'missing\0'
+  fi
+}
+
+agent_nearest_existing() {
+  local path=$1
+  while [[ $path == */* && ! -e $path ]]; do path=${path%/*}; done
+  printf '%s' "${path:-/}"
+}
+
+agent_time_of() {
+  local time digits
+  time=$(LC_ALL=C stat -L --printf '%.6Y' -- "$1") || return
+  digits=${time//[!0-9]/}
+  [[ $time == -* ]] && printf '-'
+  printf '%d' "$((10#$digits))"
 }
 
 agent_run_captured() {

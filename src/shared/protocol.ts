@@ -1,6 +1,16 @@
 import type { CompletionRequest, CompletionResult } from "./completion";
 import type { DirectoryReading, FileReading } from "./files";
 import type { TargetSummary } from "./machine";
+import type {
+  DirectoryMaking,
+  ExpectedOnDisk,
+  FileStat,
+  TextReading,
+  TextWriting,
+} from "./text-files";
+
+export type { ApiPath, ApiRoutes, FileContent, Machine, WrittenFile } from "./machine-routes";
+export type { ExpectedOnDisk } from "./text-files";
 
 export type SessionId = string;
 export type BlockId = string;
@@ -60,6 +70,17 @@ export type ClientMessage =
   | { type: "history"; requestId: RequestId; sessionId: SessionId; query: string; limit: number }
   | { type: "browse"; requestId: RequestId; sessionId: SessionId; path: string }
   | { type: "readFile"; requestId: RequestId; sessionId: SessionId; path: string }
+  | { type: "statFile"; requestId: RequestId; targetId: string; path: string }
+  | { type: "readTextFile"; requestId: RequestId; targetId: string; path: string }
+  | {
+      type: "writeTextFile";
+      requestId: RequestId;
+      targetId: string;
+      path: string;
+      text: string;
+      expected?: ExpectedOnDisk;
+    }
+  | { type: "makeDirectory"; requestId: RequestId; targetId: string; path: string }
   | { type: "connectTarget"; requestId: RequestId; targetId: string }
   | { type: "saveCommand"; requestId: RequestId; line: string }
   | { type: "forgetCommand"; requestId: RequestId; line: string };
@@ -85,6 +106,10 @@ export type ServerMessage =
   | { type: "historyResult"; requestId: RequestId; entries: HistoryEntry[] }
   | { type: "browsed"; requestId: RequestId; reading: DirectoryReading }
   | { type: "fileRead"; requestId: RequestId; reading: FileReading }
+  | { type: "fileStat"; requestId: RequestId; stat: FileStat }
+  | { type: "textFileRead"; requestId: RequestId; reading: TextReading }
+  | { type: "textFileWritten"; requestId: RequestId; writing: TextWriting }
+  | { type: "directoryMade"; requestId: RequestId; making: DirectoryMaking }
   | { type: "savedCommands"; commands: SavedCommand[] }
   | { type: "ok"; requestId: RequestId }
   | { type: "failed"; requestId: RequestId; message: string };
