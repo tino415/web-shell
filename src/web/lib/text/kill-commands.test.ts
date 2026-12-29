@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { BoundedKillRing } from "../kernel/kill-ring";
 import { FakeKillRing } from "./fake-editor";
 import * as kills from "./kill-commands";
 import * as motion from "./motion-commands";
@@ -64,6 +65,52 @@ describe("kill commands", () => {
     kills.killRegion(text, ring);
     expect(showPoint(text)).toBe("a|d");
     expect(ring.current()).toBe("bc");
+  });
+
+  it("keeps the last kill when there is nothing to kill", () => {
+    const clipboard: string[] = [];
+    const ring = new BoundedKillRing((text) => clipboard.push(text));
+    ring.push("kept");
+    const text = textWithPoint("on|e");
+    text.setMark();
+    kills.killRegion(text, ring);
+    expect(text.markActive).toBe(false);
+    text.setMark();
+    kills.killRingSave(text, ring);
+    expect(text.markActive).toBe(false);
+    kills.killWord(textWithPoint("one|"), ring);
+    kills.backwardKillWord(textWithPoint("|one"), ring);
+    expect(clipboard).toEqual(["kept"]);
+    expect(ring.current()).toBe("kept");
+  });
+
+  it("refuses yank-pop after a kill of nothing", () => {
+    const ring = new FakeKillRing();
+    ring.push("older");
+    ring.push("newer");
+    const text = textWithPoint("|");
+    kills.yank(text, ring);
+    kills.killWord(text, ring);
+    expect(() => kills.yankPop(text, ring)).toThrow("Previous command was not a yank");
+  });
+
+  it("joins two kills with a kill of nothing between them", () => {
+    const ring = new FakeKillRing();
+    const text = textWithPoint("|one two");
+    kills.killWord(text, ring);
+    kills.backwardKillWord(text, ring);
+    kills.killWord(text, ring);
+    expect(ring.entries).toEqual(["one two"]);
+  });
+
+  it("joins a kill-line to the cut before it", () => {
+    const ring = new BoundedKillRing();
+    const text = textWithPoint("|one two\nthree");
+    text.setMark();
+    text.moveTo(4);
+    kills.killRegion(text, ring);
+    kills.killLine(text, ring);
+    expect(ring.current()).toBe("one two");
   });
 
   it("yanks the last kill and cycles older ones with yank-pop", () => {
