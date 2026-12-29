@@ -1,0 +1,16 @@
+(define-mode 'list-mode :label "List" :touch-row '(list-refresh list-quit))
+
+(define-key list-mode-map "n" 'list-next-row)
+(define-key list-mode-map "<down>" 'list-next-row)
+(define-key list-mode-map "p" 'list-previous-row)
+(define-key list-mode-map "<up>" 'list-previous-row)
+(define-key list-mode-map "RET" 'list-run-row)
+(define-key list-mode-map "g" 'list-refresh)
+(define-key list-mode-map "q" 'list-quit)
+
+(global-set-key "C-x C-b" 'list-buffers)
+(global-set-key "C-h b" 'describe-bindings)
+(global-set-key "C-h c" 'list-commands)
+(global-set-key "C-h f" 'describe-function)
+(global-set-key "C-h m" 'describe-mode)
+(global-set-key "C-h e" 'view-messages)

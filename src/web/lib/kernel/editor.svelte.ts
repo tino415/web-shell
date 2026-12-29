@@ -1,0 +1,359 @@
+import { LispError, type Interpreter, type Parameter, type ParameterKind } from "../lisp/contract";
+import { printValue } from "../lisp/printer";
+import { createInterpreter } from "../lisp/interpreter";
+import {
+  intern,
+  isLispFunction,
+  listToArray,
+  LispSymbol,
+  type LispFunction,
+  type LispValue,
+} from "../lisp/values";
+import { BufferList } from "./buffer-list.svelte";
+import type {
+  Buffer,
+  BufferKind,
+  BufferSpec,
+  Editor,
+  EditorOptions,
+  KillRing,
+  Mode,
+  ModeSpec,
+  ParameterReader,
+  TouchButton,
+} from "./contract";
+import { EchoArea } from "./echo-area.svelte";
+import { failureOf, lineOfError } from "./failures";
+import { KeyInput } from "./key-reader.svelte";
+import { lookupKey, type Keymap, type KeyBinding } from "./keymap";
+import { formatKeySequence, type KeySequence } from "./keys";
+import { BoundedKillRing } from "./kill-ring";
+import { MinibufferSheet } from "./minibuffer.svelte";
+import { ModeTable } from "./modes.svelte";
+import { readWithDefaultReader, type ReaderEditor } from "./parameter-readers";
+import { nameOfSavedBuffer, restoredBuffers, sessionOf, type SavedBuffer } from "./session";
+import { touchButtons, touchRowEntriesOf } from "./touch-row";
+
+export class KernelEditor implements Editor, ReaderEditor {
+  readonly lisp: Interpreter = createInterpreter();
+  readonly echoArea = new EchoArea();
+  readonly minibuffer = new MinibufferSheet((text) => this.echoArea.say(text));
+  readonly killRing: KillRing;
+  readonly keys: KeyInput;
+  readonly globalMap: Keymap;
+  private readonly bufferList = new BufferList((error) => this.report(error));
+  private readonly modes = new ModeTable(this.lisp);
+  private readonly parameterReaders = new Map<ParameterKind, ParameterReader>();
+  private runningCommands = $state(0);
+  private definitionsVersion = $state(0);
+  private touchRowValue = $state.raw<LispValue>(null);
+  private restoring = false;
+  private unrestoredBuffers: SavedBuffer[] = [];
+
+  constructor(private readonly options: EditorOptions = {}) {
+    this.killRing = new BoundedKillRing(options.writeClipboard);
+    this.keys = new KeyInput({
+      activeKeymaps: () => this.activeKeymaps(),
+      runCommand: (name) => void this.runCommand(name),
+      labelOfCommand: (name) => this.labelOfCommand(name),
+      labelOfPrefix: (binding) => this.labelOfPrefix(binding),
+      clearEcho: () => this.clearEcho(),
+      say: (text) => this.echoArea.say(text),
+      giveToCurrentBuffer: (stroke) => {
+        const buffer = this.current;
+        if (buffer) this.bufferList.kinds.get(buffer.kind)?.receiveKey?.(buffer, stroke);
+      },
+    });
+    this.globalMap = this.modes.defineKeymap("global-map");
+    this.globalMap.bindKeymap("C-x", this.modes.defineKeymap("ctl-x-map"));
+    this.globalMap.bindKeymap("C-h", this.modes.defineKeymap("help-map"));
+    this.modes.defineKeymap("minibuffer-map");
+    this.lisp.onDefinitionsChanged(() => (this.definitionsVersion += 1));
+    this.defineEditorVariables();
+  }
+
+  get buffers(): readonly Buffer[] {
+    return this.bufferList.buffers;
+  }
+
+  get current(): Buffer | undefined {
+    return this.bufferList.current;
+  }
+
+  get busy(): boolean {
+    return this.runningCommands > 0;
+  }
+
+  get commandsRunning(): number {
+    return this.runningCommands;
+  }
+
+  get echo(): string {
+    return this.echoArea.text;
+  }
+
+  get messages(): readonly string[] {
+    return this.echoArea.messages;
+  }
+
+  get touchRow(): readonly TouchButton[] {
+    void this.definitionsVersion;
+    void this.modes.keymapVersion;
+    const mode = this.current ? this.modeNamed(this.current.mode) : undefined;
+    return touchButtons({
+      modeEntries: mode?.touchRow ?? [],
+      variableEntries: touchRowEntriesOf(this.touchRowValue),
+      keymaps: this.activeKeymaps(),
+      labelOfCommand: (name) => this.labelOfCommand(name),
+    });
+  }
+
+  registerBufferKind(kind: BufferKind): void {
+    this.bufferList.kinds.set(kind.kind, kind);
+  }
+
+  createBuffer(spec: BufferSpec): Buffer {
+    const buffer = this.bufferList.create(spec);
+    this.saveSession();
+    return buffer;
+  }
+
+  show(buffer: Buffer): void {
+    this.bufferList.show(buffer);
+    this.saveSession();
+  }
+
+  kill(buffer: Buffer): void {
+    this.bufferList.kill(buffer);
+    this.saveSession();
+  }
+
+  showNextBuffer(): void {
+    this.bufferList.showNext();
+    this.saveSession();
+  }
+
+  showPreviousBuffer(): void {
+    this.bufferList.showPrevious();
+    this.saveSession();
+  }
+
+  bufferNamed(name: string): Buffer | undefined {
+    return this.bufferList.named(name);
+  }
+
+  bufferVisiting(path: string): Buffer | undefined {
+    return this.bufferList.visiting(path);
+  }
+
+  defineKeymap(name: string, parent?: string): Keymap {
+    const parentMap = parent === undefined ? undefined : this.keymapNamed(parent);
+    if (parent !== undefined && !parentMap) throw new Error(`Unknown keymap: ${parent}`);
+    return this.modes.defineKeymap(name, parentMap);
+  }
+
+  defineKeymapWithParent(name: string, parent: Keymap | undefined): Keymap {
+    return this.modes.defineKeymap(name, parent);
+  }
+
+  keymapNamed(name: string): Keymap | undefined {
+    return this.modes.keymapNamed(name);
+  }
+
+  defineMode(spec: ModeSpec): Mode {
+    return this.modes.defineMode(spec);
+  }
+
+  modeNamed(name: string): Mode | undefined {
+    return this.modes.modeNamed(name);
+  }
+
+  activeKeymaps(): Keymap[] {
+    if (this.minibuffer.active) return [this.keymapNamed("minibuffer-map")!];
+    return this.keymapsOfCurrentBuffer();
+  }
+
+  keymapsOfCurrentBuffer(): Keymap[] {
+    const mode = this.current ? this.modeNamed(this.current.mode) : undefined;
+    if (!mode) return [this.globalMap];
+    return mode.isolated ? [mode.keymap] : [mode.keymap, this.globalMap];
+  }
+
+  pressTouchButton(button: TouchButton): void {
+    if ("command" in button.entry) void this.runCommand(button.entry.command);
+    else this.keys.pressFromButton(button.entry.key);
+  }
+
+  async runCommand(name: string, args?: readonly LispValue[]): Promise<void> {
+    if (!this.isCommand(name)) {
+      this.echoArea.say(`${name} is not a command`);
+      return;
+    }
+    if (!this.busy) this.clearEcho();
+    this.runningCommands += 1;
+    try {
+      this.lisp.setVariable("last-command", this.lisp.variable("this-command"));
+      this.lisp.setVariable("this-command", intern(name));
+      await this.lisp.call(name, args ?? (await this.readArguments(name)));
+    } catch (error) {
+      this.report(error);
+    } finally {
+      this.runningCommands -= 1;
+      this.saveSession();
+    }
+  }
+
+  isCommand(name: string): boolean {
+    return this.lisp.describeFunction(name)?.kind === "command";
+  }
+
+  async readArguments(name: string): Promise<LispValue[]> {
+    const values: LispValue[] = [];
+    for (const parameter of this.lisp.describeFunction(name)?.parameters ?? []) {
+      if (parameter.rest) break;
+      values.push(await this.readArgument(parameter));
+    }
+    return values;
+  }
+
+  registerParameterReader(kind: ParameterKind, reader: ParameterReader): void {
+    this.parameterReaders.set(kind, reader);
+  }
+
+  readParameter(parameter: Parameter): Promise<LispValue> {
+    const reader = this.parameterReaders.get(parameter.kind);
+    return reader ? reader(parameter, this) : readWithDefaultReader(parameter, this);
+  }
+
+  message(text: string): void {
+    this.echoArea.message(text);
+  }
+
+  clearEcho(): void {
+    this.echoArea.clear();
+  }
+
+  readKeySequence(prompt: string): Promise<KeySequence> {
+    return this.keys.readKeySequence(
+      (keys) => lookupKey(this.activeKeymaps(), keys).kind !== "prefix",
+      (keys) => this.echoArea.say(`${prompt}${formatKeySequence(keys)}`),
+    );
+  }
+
+  sayPrompt(text: string): void {
+    this.echoArea.say(text);
+  }
+
+  report(error: unknown): void {
+    const failure = failureOf(error);
+    if (failure.kind === "quit") this.echoArea.say("Quit");
+    else if (failure.kind === "user-error") this.echoArea.say(failure.text);
+    else this.echoArea.message(failure.text);
+  }
+
+  async runHook(name: string, ...args: LispValue[]): Promise<void> {
+    if (!this.lisp.isBound(name)) return;
+    for (const hookFunction of listToArray(this.lisp.variable(name))) {
+      try {
+        await this.lisp.call(callableOf(hookFunction), args);
+      } catch (error) {
+        this.report(error);
+      }
+    }
+  }
+
+  async load(source: string, origin: string): Promise<void> {
+    try {
+      await this.lisp.evaluateSource(source, origin);
+    } catch (error) {
+      const failure = failureOf(error);
+      const line = lineOfError(error, source, origin);
+      const where = line === undefined ? origin : `${origin}:${line}`;
+      this.echoArea.message(`${where}: ${failure.kind === "quit" ? "Quit" : failure.text}`);
+    }
+  }
+
+  async restoreSession(): Promise<void> {
+    const session = this.options.session?.load();
+    if (!session) return;
+    this.restoring = true;
+    this.unrestoredBuffers = [];
+    try {
+      const restored = await restoredBuffers(session, this.bufferList.kinds, (entry, error) =>
+        this.keepUnrestored(entry, error),
+      );
+      const current = restored[session.current];
+      if (current) this.bufferList.show(current);
+    } finally {
+      this.restoring = false;
+      this.saveSession();
+    }
+  }
+
+  keepSession(): void {
+    this.saveSession();
+  }
+
+  private keepUnrestored(entry: SavedBuffer, error: unknown): void {
+    this.unrestoredBuffers.push(entry);
+    const failure = failureOf(error);
+    const reason = failure.kind === "quit" ? "Quit" : failure.text;
+    this.echoArea.message(`${nameOfSavedBuffer(entry)} did not come back: ${reason}`);
+  }
+
+  private async readArgument(parameter: Parameter): Promise<LispValue> {
+    if (!parameter.optional) return this.readParameter(parameter);
+    if (parameter.prompt === undefined) return null;
+    const value = await this.readParameter(parameter);
+    return value === "" ? null : value;
+  }
+
+  private saveSession(): void {
+    const store = this.options.session;
+    if (!store || this.restoring) return;
+    try {
+      const session = sessionOf(this.buffers, this.current, this.bufferList.kinds);
+      session.buffers.push(...this.unrestoredBuffers);
+      store.save(session);
+    } catch (error) {
+      this.report(error);
+    }
+  }
+
+  private labelOfCommand(name: string): string {
+    return this.lisp.describeFunction(name)?.label ?? name;
+  }
+
+  private labelOfPrefix(binding: KeyBinding): string {
+    if (binding.target.kind === "prefix" && this.modes.isNamedKeymap(binding.target.keymap)) {
+      return binding.target.keymap.name;
+    }
+    return formatKeySequence(binding.keys);
+  }
+
+  private defineEditorVariables(): void {
+    this.lisp.defineVariable({
+      name: "touch-row",
+      doc: "The commands (symbols) and keys (strings) every mode shows as buttons after its own.",
+      get: () => this.touchRowValue,
+      set: (value) => (this.touchRowValue = value),
+    });
+    this.lisp.defineVariable({ name: "this-command", doc: "The command running now." });
+    this.lisp.defineVariable({ name: "last-command", doc: "The command that ran before." });
+    this.lisp.defineVariable({
+      name: "default-directory",
+      doc: "The folder of the current buffer.",
+      kind: "directory",
+      get: () => this.current?.directory ?? "~",
+      set: (value) => {
+        if (this.current && typeof value === "string") this.current.directory = value;
+      },
+    });
+  }
+}
+
+export function callableOf(value: LispValue): LispFunction | string {
+  if (value instanceof LispSymbol) return value.name;
+  if (isLispFunction(value)) return value;
+  throw new LispError("invalid-function", `Invalid function: ${printValue(value)}`);
+}
