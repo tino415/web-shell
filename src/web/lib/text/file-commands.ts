@@ -6,6 +6,7 @@ import { expandFileName } from "../files/file-paths";
 import { homeFolderOf } from "../files/home-folder";
 import { baseName, parentOf } from "../machine/paths";
 import { languageOfPath } from "./languages";
+import type { TextBuffer } from "./text-buffer.svelte";
 import { createTextBuffer, loadLanguage } from "./text-buffers";
 import { userError, type TextTarget } from "./target";
 
@@ -40,21 +41,9 @@ export async function findFile(context: FileContext, path: string): Promise<void
 }
 
 export async function saveBuffer(context: FileContext, target: TextTarget): Promise<void> {
-  const { editor, buffer, text } = target;
-  if (!buffer.path) {
-    const file = await editor.readParameter({
-      name: "file",
-      kind: "file",
-      prompt: "File to save in: ",
-    });
-    await writeFile(context, target, String(file));
-    return;
-  }
-  if (!text.modified && text.modifiedMs !== undefined) {
-    editor.message("(No changes need to be saved)");
-    return;
-  }
-  await writeChecked(context, target, buffer.path, text.modifiedMs ?? "absent");
+  await saveInTurn(target, "save", async (sameSaveFailed) =>
+    sameSaveFailed ? "refused" : saveToItsFile(context, target),
+  );
 }
 
 export async function writeFile(
@@ -62,12 +51,72 @@ export async function writeFile(
   target: TextTarget,
   path: string,
 ): Promise<void> {
+  const directory = currentDirectory(context);
+  await saveInTurn(target, "save as", async () =>
+    saveToPath(context, target, await resolvePath(context, path, directory)),
+  );
+}
+
+type SaveOutcome = "wrote" | "unchanged" | "refused";
+
+interface SaveUnderWay {
+  command: "save" | "save as";
+  outcome: Promise<SaveOutcome>;
+}
+
+const savesUnderWay = new WeakMap<TextBuffer, SaveUnderWay>();
+
+async function saveInTurn(
+  { editor, text }: TextTarget,
+  command: SaveUnderWay["command"],
+  save: (sameSaveFailed: boolean) => Promise<SaveOutcome>,
+): Promise<void> {
+  const before = savesUnderWay.get(text);
+  const outcome = before
+    ? failed(before).then((hasFailed) => save(hasFailed && before.command === command))
+    : save(false);
+  const saving = { command, outcome };
+  savesUnderWay.set(text, saving);
+  const settled = await outcome.finally(() => {
+    if (savesUnderWay.get(text) === saving) savesUnderWay.delete(text);
+  });
+  if (settled === "wrote") await editor.runHook("after-save-hook");
+}
+
+function failed({ outcome }: SaveUnderWay): Promise<boolean> {
+  return outcome.then(
+    (settled) => settled === "refused",
+    () => true,
+  );
+}
+
+async function saveToItsFile(context: FileContext, target: TextTarget): Promise<SaveOutcome> {
+  const { editor, buffer, text } = target;
+  if (!buffer.path) {
+    const file = await editor.readParameter({
+      name: "file",
+      kind: "file",
+      prompt: "File to save in: ",
+    });
+    return saveToPath(context, target, await resolvePath(context, String(file)));
+  }
+  if (!text.modified && text.modifiedMs !== undefined) {
+    editor.message("(No changes need to be saved)");
+    return "unchanged";
+  }
+  return writeChecked(context, target, buffer.path, text.modifiedMs ?? "absent");
+}
+
+async function saveToPath(
+  context: FileContext,
+  target: TextTarget,
+  path: string,
+): Promise<SaveOutcome> {
   const { buffer, text } = target;
-  const absolute = await resolvePath(context, path);
-  const expected = absolute === buffer.path ? (text.modifiedMs ?? "absent") : "absent";
-  const visited = await writeChecked(context, target, absolute, expected);
-  if (!visited) return;
-  if (absolute !== buffer.path) await visitPath(target, absolute);
+  const expected = path === buffer.path ? (text.modifiedMs ?? "absent") : "absent";
+  const outcome = await writeChecked(context, target, path, expected);
+  if (outcome === "wrote" && path !== buffer.path) await visitPath(target, path);
+  return outcome;
 }
 
 export async function revertBuffer(context: FileContext, target: TextTarget): Promise<void> {
@@ -106,10 +155,17 @@ export async function readFile(
   }
 }
 
-export async function resolvePath(context: FileContext, path: string): Promise<string> {
-  const directory = context.editor.current?.directory ?? "/";
+export async function resolvePath(
+  context: FileContext,
+  path: string,
+  directory = currentDirectory(context),
+): Promise<string> {
   const home = [path, directory].some(startsAtHome) ? await homeFolderOf(context.machine)() : "/";
   return expandFileName(path, directory, home);
+}
+
+function currentDirectory({ editor }: FileContext): string {
+  return editor.current?.directory ?? "/";
 }
 
 function startsAtHome(path: string): boolean {
@@ -121,18 +177,17 @@ async function writeChecked(
   target: TextTarget,
   path: string,
   expected: ExpectedOnDisk,
-): Promise<boolean> {
+): Promise<SaveOutcome> {
   const { editor, text } = target;
   const contents = text.fileText();
   const written = await writeOrAsk(context, path, contents, expected);
   if (!written) {
     editor.message("Not saved");
-    return false;
+    return "refused";
   }
   text.markSaved(contents, written.modifiedMs);
   editor.message(`Wrote ${path}`);
-  await editor.runHook("after-save-hook");
-  return true;
+  return "wrote";
 }
 
 async function writeOrAsk(
