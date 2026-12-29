@@ -53,6 +53,7 @@ export class TextBuffer implements TextContent {
   private readonly undoHistory = new Compartment();
   private readonly language = new Compartment();
   private readonly readOnly = new Compartment();
+  private readonly label = new Compartment();
   private readonly viewOnly = new Compartment();
   private readonly modifiedListeners = new Set<(modified: boolean) => void>();
 
@@ -69,6 +70,7 @@ export class TextBuffer implements TextContent {
         searchHighlighting(),
         this.language.of([]),
         this.readOnly.of([]),
+        this.label.of([]),
         this.viewOnly.of([]),
       ],
     });
@@ -253,6 +255,11 @@ export class TextBuffer implements TextContent {
   setReadOnly(readOnly: boolean): void {
     if (this.state.readOnly === readOnly) return;
     this.dispatch({ effects: this.readOnly.reconfigure(EditorState.readOnly.of(readOnly)) });
+  }
+
+  setLabel(label: string): void {
+    const attributes = EditorView.contentAttributes.of({ "aria-label": label });
+    this.dispatch({ effects: this.label.reconfigure(attributes) });
   }
 
   watchModified(listener: (modified: boolean) => void): () => void {

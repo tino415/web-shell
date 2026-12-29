@@ -29,7 +29,7 @@ export function viewExtensions(editor: Editor, buffer: Buffer, text: TextBuffer)
     EditorView.updateListener.of((update) => {
       if (update.transactions.some(isTypedEdit)) editor.clearEcho();
     }),
-    EditorView.contentAttributes.of({ "data-testid": "text-input", "aria-label": buffer.name }),
+    EditorView.contentAttributes.of({ "data-testid": "text-input" }),
   ];
 }
 
