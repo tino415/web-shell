@@ -108,6 +108,30 @@ describe.each(states)("TextBuffer %s", (state) => {
   });
 });
 
+describe("TextBuffer and the selection of its view", () => {
+  function selectedInTheView(text: TextBuffer): TextBuffer {
+    const view = text.attach(document.createElement("div"), []);
+    view.dispatch({ selection: { anchor: 4, head: 7 }, userEvent: "select" });
+    return text;
+  }
+
+  it("takes a selection the view made as the region", () => {
+    const text = selectedInTheView(new TextBuffer({ text: "one two three" }));
+    expect(text.region).toEqual({ from: 4, to: 7 });
+    expect(text.markActive).toBe(true);
+    text.detach();
+  });
+
+  it("takes a selection the view made as the region when an older mark is set", () => {
+    const marked = new TextBuffer({ text: "one two three" });
+    marked.setMark(0, false);
+    const text = selectedInTheView(marked);
+    expect(text.region).toEqual({ from: 4, to: 7 });
+    expect(text.markActive).toBe(true);
+    text.detach();
+  });
+});
+
 describe("TextBuffer attach and detach", () => {
   it("keeps the text, the history and the point across attaching", () => {
     const text = new TextBuffer({ text: "abc" });

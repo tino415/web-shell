@@ -55,6 +55,29 @@ test("a file opens from Files, is edited, saved and reads back changed", async (
   expect(readFileSync(file, "utf8")).toBe("call home, buy milk\n");
 });
 
+test("Cut takes the word the page selected", async ({ shell }) => {
+  const file = fileWith("cut.txt", "alpha beta gamma\n");
+  await openFromFiles(shell, file);
+  await textOf(shell).click();
+  await selectInFirstLine(shell, "beta");
+
+  await keyRow(shell).locator('[data-command="kill-region"]').click();
+  await expect(textOf(shell)).toHaveText("alpha  gamma");
+});
+
+test("the mark still extends the region after a page down and up", async ({ shell }) => {
+  await openFromFiles(shell, fileWith("pages.txt", numberedLines(300)));
+  await textOf(shell).click();
+  await shell.keyboard.press("Alt+Shift+<");
+  await keyRow(shell).locator('[data-command="set-mark-command"]').click();
+
+  await shell.keyboard.press("Control+v");
+  await shell.keyboard.press("Alt+v");
+  await shell.keyboard.press("Control+f");
+  await shell.keyboard.press("Control+f");
+  await expect.poll(() => selectedText(shell)).toBe("li");
+});
+
 test("a file the editor refuses opens in the viewer of today", async ({ shell }) => {
   const file = fileWith("photo.txt", Buffer.from("﻿one", "utf16le"));
   const files = await openFromFiles(shell, file);
@@ -141,6 +164,10 @@ function fileWith(name: string, contents: string | Buffer): string {
   return file;
 }
 
+function numberedLines(count: number): string {
+  return Array.from({ length: count }, (_, index) => `line ${index + 1}\n`).join("");
+}
+
 async function openFromFiles(page: Page, file: string): Promise<Locator> {
   const cd = await runLine(page, `cd ${dirname(file)}`);
   await expect(status(cd).getByLabel("exit 0")).toBeVisible();
@@ -155,6 +182,22 @@ async function writeInFront(page: Page, text: string): Promise<void> {
   await page.keyboard.press("Control+p");
   await page.keyboard.press("Control+a");
   await page.keyboard.type(text);
+}
+
+async function selectInFirstLine(page: Page, word: string): Promise<void> {
+  await textOf(page)
+    .locator(".cm-line")
+    .first()
+    .evaluate((line, wanted) => {
+      const text = line.firstChild!;
+      const from = text.textContent!.indexOf(wanted);
+      getSelection()!.setBaseAndExtent(text, from, text, from + wanted.length);
+    }, word);
+  await expect(page.locator(".cm-selectionBackground")).toBeVisible();
+}
+
+function selectedText(page: Page): Promise<string> {
+  return page.evaluate(() => getSelection()!.toString());
 }
 
 async function save(page: Page): Promise<void> {

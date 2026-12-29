@@ -242,12 +242,12 @@ export class TextBuffer implements TextContent {
       this.markActive = false;
       this.version += 1;
       this.updateModified();
-    } else if (transaction.isUserEvent("select.pointer")) {
-      this.followPointerSelection(transaction.newSelection.main);
+    } else if (transaction.isUserEvent("select")) {
+      this.followViewSelection(transaction.newSelection.main);
     }
   }
 
-  private followPointerSelection(range: SelectionRange): void {
+  private followViewSelection(range: SelectionRange): void {
     if (range.empty) {
       this.markActive = false;
       return;
