@@ -46,6 +46,10 @@ export interface AnswerTo {
   history: MessageOf<"historyResult">;
   browse: MessageOf<"browsed">;
   readFile: MessageOf<"fileRead">;
+  statFile: MessageOf<"fileStat">;
+  readTextFile: MessageOf<"textFileRead">;
+  writeTextFile: MessageOf<"textFileWritten">;
+  makeDirectory: MessageOf<"directoryMade">;
   connectTarget: MessageOf<"ok">;
   saveCommand: MessageOf<"ok">;
   forgetCommand: MessageOf<"ok">;

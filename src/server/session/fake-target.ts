@@ -1,6 +1,13 @@
 import type { DirectoryReading, FileReading } from "../../shared/files";
-import type { MachineFacts, TargetStatus, TargetSummary } from "../../shared/machine";
+import type { MachineFacts, TargetKind, TargetStatus, TargetSummary } from "../../shared/machine";
 import type { BlockSignal, HistoryEntry, SessionId, TerminalSize } from "../../shared/protocol";
+import type {
+  DirectoryMaking,
+  ExpectedOnDisk,
+  FileStat,
+  TextReading,
+  TextWriting,
+} from "../../shared/text-files";
 import type {
   BashCompletionAnswer,
   BlockExit,
@@ -64,12 +71,18 @@ export class FakeTarget implements Target {
   readonly blocks: FakeBlockProcess[] = [];
   readonly readings = new Map<string, DirectoryReading>();
   readonly files = new Map<string, FileReading>();
+  readonly texts = new Map<string, string>();
+  readonly writes: { path: string; text: string; expected?: ExpectedOnDisk }[] = [];
+  readonly directoriesMade: string[] = [];
   private readonly statusListeners = new Set<(summary: TargetSummary) => void>();
 
-  constructor(readonly id = "local") {}
+  constructor(
+    readonly id = "local",
+    readonly kind: TargetKind = "local",
+  ) {}
 
   summary(): TargetSummary {
-    return { id: this.id, kind: "local", label: this.id, status: this.status };
+    return { id: this.id, kind: this.kind, label: this.id, status: this.status };
   }
 
   onStatusChange(listener: (summary: TargetSummary) => void): () => void {
@@ -135,6 +148,28 @@ export class FakeTarget implements Target {
 
   async readFile(path: string): Promise<FileReading> {
     return this.files.get(path) ?? { read: false, reason: "missing" };
+  }
+
+  async statFile(path: string): Promise<FileStat> {
+    const text = this.texts.get(path);
+    if (text === undefined) return { done: false, failure: "missing" };
+    return { done: true, kind: "file", size: text.length, modifiedMs: 1 };
+  }
+
+  async readTextFile(path: string): Promise<TextReading> {
+    const text = this.texts.get(path);
+    if (text === undefined) return { done: false, failure: "missing" };
+    return { done: true, text, modifiedMs: 1 };
+  }
+
+  async writeTextFile(path: string, text: string, expected?: ExpectedOnDisk): Promise<TextWriting> {
+    this.writes.push({ path, text, ...(expected === undefined ? {} : { expected }) });
+    return { done: true, modifiedMs: 2 };
+  }
+
+  async makeDirectory(path: string): Promise<DirectoryMaking> {
+    this.directoriesMade.push(path);
+    return { done: true };
   }
 
   async capture(): Promise<CapturedRun> {

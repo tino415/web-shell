@@ -1,6 +1,13 @@
 import type { DirectoryReading, FileReading } from "../../shared/files";
 import type { MachineFacts, TargetSummary } from "../../shared/machine";
 import type { BlockSignal, SessionId, TerminalSize } from "../../shared/protocol";
+import type {
+  DirectoryMaking,
+  ExpectedOnDisk,
+  FileStat,
+  TextReading,
+  TextWriting,
+} from "../../shared/text-files";
 
 export interface BashCompletionAnswer {
   words: string[];
@@ -57,5 +64,9 @@ export interface Target {
   listDirectory(sessionId: SessionId, path: string): Promise<DirectoryEntry[]>;
   browseDirectory(path: string): Promise<DirectoryReading>;
   readFile(path: string): Promise<FileReading>;
+  statFile(path: string): Promise<FileStat>;
+  readTextFile(path: string): Promise<TextReading>;
+  writeTextFile(path: string, text: string, expected?: ExpectedOnDisk): Promise<TextWriting>;
+  makeDirectory(path: string): Promise<DirectoryMaking>;
   capture(options: CaptureOptions): Promise<CapturedRun>;
 }

@@ -4,7 +4,9 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { emptyCompletion } from "../../../shared/completion";
 import type { DirectoryReading, FileReading } from "../../../shared/files";
 import { maxLineLength } from "../../../shared/line-limit";
-import { websocketPath, type SessionSummary } from "../../../shared/protocol";
+import { websocketPath, type ClientMessage, type SessionSummary } from "../../../shared/protocol";
+import { textWriteLimit } from "../../../shared/text-files";
+import { FakeTarget } from "../../session/fake-target";
 import { TestClient, startTestServer, testOrigin, type TestServer } from "../test-support";
 import { loggedOutCloseCode } from "./socket-hub";
 
@@ -110,6 +112,120 @@ describe("the upgrade", () => {
     await server.post("/api/auth/logout", {}, { Cookie: cookie });
 
     expect(await client.waitForClose()).toBe(loggedOutCloseCode);
+  });
+});
+
+describe("files of a machine", () => {
+  test("are read, looked at, written and put in new folders without a session", async () => {
+    const client = await connect();
+    server.target.texts.set("/a", "text");
+    const file = { targetId: "local", path: "/a" };
+
+    client.send({ type: "readTextFile", requestId: "read", ...file });
+    expect(await client.waitFor("textFileRead")).toEqual({
+      type: "textFileRead",
+      requestId: "read",
+      reading: { done: true, text: "text", modifiedMs: 1 },
+    });
+    client.send({ type: "statFile", requestId: "stat", ...file });
+    expect(await client.waitFor("fileStat")).toMatchObject({
+      requestId: "stat",
+      stat: { done: true, kind: "file" },
+    });
+    client.send({ type: "writeTextFile", requestId: "write", ...file, text: "new", expected: 1 });
+    expect(await client.waitFor("textFileWritten")).toEqual({
+      type: "textFileWritten",
+      requestId: "write",
+      writing: { done: true, modifiedMs: 2 },
+    });
+    client.send({ type: "makeDirectory", requestId: "make", targetId: "local", path: "/b" });
+    expect(await client.waitFor("directoryMade")).toMatchObject({ making: { done: true } });
+    expect(server.target.writes).toEqual([{ path: "/a", text: "new", expected: 1 }]);
+    expect(server.target.directoriesMade).toEqual(["/b"]);
+  });
+
+  test("a save reaches a machine that has no open session", async () => {
+    const nas = new FakeTarget("ssh:nas", "ssh");
+    await server.close();
+    server = await startTestServer({ options: { targets: [server.target, nas] } });
+    cookie = await server.enrolledLogin();
+    const client = await connect();
+    client.send({ type: "connectTarget", requestId: "connect", targetId: nas.id });
+    await client.waitFor("ok");
+
+    client.send({
+      type: "writeTextFile",
+      requestId: "write",
+      targetId: nas.id,
+      path: "/a",
+      text: "x",
+    });
+
+    expect(await client.waitFor("textFileWritten")).toMatchObject({ writing: { done: true } });
+    expect(nas.writes).toEqual([{ path: "/a", text: "x" }]);
+    expect(nas.openedSessions).toEqual([]);
+  });
+
+  test("a save to a machine that is not connected says so and connects nothing", async () => {
+    const nas = new FakeTarget("ssh:nas", "ssh");
+    await server.close();
+    server = await startTestServer({ options: { targets: [server.target, nas] } });
+    cookie = await server.enrolledLogin();
+    const client = await connect();
+
+    client.send({
+      type: "writeTextFile",
+      requestId: "write",
+      targetId: nas.id,
+      path: "/a",
+      text: "x",
+    });
+
+    expect(await client.waitFor("textFileWritten")).toMatchObject({
+      writing: { done: false, failure: "notConnected" },
+    });
+    expect(nas.connectCalls).toBe(0);
+    expect(nas.writes).toEqual([]);
+  });
+
+  test("a machine lost while it saves counts as not connected", async () => {
+    const client = await connect();
+    server.target.writeTextFile = async () => {
+      server.target.changeStatus("disconnected");
+      throw new Error("the agent exited");
+    };
+
+    client.send({
+      type: "writeTextFile",
+      requestId: "write",
+      targetId: "local",
+      path: "/a",
+      text: "x",
+    });
+
+    expect(await client.waitFor("textFileWritten")).toMatchObject({
+      writing: { done: false, failure: "notConnected" },
+    });
+  });
+
+  test("a machine nobody knows fails the request", async () => {
+    const client = await connect();
+    client.send({ type: "readTextFile", requestId: "read", targetId: "ssh:gone", path: "/a" });
+    expect(await client.waitFor("failed")).toMatchObject({ message: "no such target" });
+  });
+
+  test("a text at the limit made of characters JSON writes long arrives whole", async () => {
+    const client = await connect();
+    const text = "\u0001".repeat(textWriteLimit);
+    client.send({
+      type: "writeTextFile",
+      requestId: "write",
+      targetId: "local",
+      path: "/a",
+      text,
+    });
+    await client.waitFor("textFileWritten");
+    expect(server.target.writes[0]!.text === text).toBe(true);
   });
 });
 
@@ -591,6 +707,27 @@ describe("liveness", () => {
 
     expect(await client.waitForClose()).toBe(loggedOutCloseCode);
     expect(client.ofType("fileRead")).toEqual([]);
+  });
+
+  test("the socket refuses each of the four messages after log out", async () => {
+    const file = { requestId: "file", targetId: "local", path: "/a" };
+    const messages: ClientMessage[] = [
+      { type: "statFile", ...file },
+      { type: "readTextFile", ...file },
+      { type: "writeTextFile", ...file, text: "x" },
+      { type: "makeDirectory", ...file },
+    ];
+    server.target.texts.set("/a", "secret");
+    const connected = await Promise.all(messages.map(() => connect()));
+    server.clock.advance(31 * 24 * 60 * 60_000);
+
+    for (const [index, client] of connected.entries()) {
+      client.send(messages[index]!);
+      expect(await client.waitForClose()).toBe(loggedOutCloseCode);
+      expect(client.messages.map((message) => message.type)).toEqual(["ready", "savedCommands"]);
+    }
+    expect(server.target.writes).toEqual([]);
+    expect(server.target.directoriesMade).toEqual([]);
   });
 
   test("closing the server closes the sockets and disconnects the targets", async () => {

@@ -4,6 +4,15 @@ import { fileReadLimit } from "../../shared/file-read-limit";
 import type { MachineFacts, TargetKind, TargetStatus, TargetSummary } from "../../shared/machine";
 import type { BlockSignal, SessionId, TerminalSize } from "../../shared/protocol";
 import {
+  textReadLimit,
+  textWriteLimit,
+  type DirectoryMaking,
+  type ExpectedOnDisk,
+  type FileStat,
+  type TextReading,
+  type TextWriting,
+} from "../../shared/text-files";
+import {
   AgentClient,
   AgentFailure,
   type AgentChange,
@@ -30,6 +39,13 @@ import type {
   DirectoryEntry,
   Target,
 } from "./target";
+import {
+  agentTimeOf,
+  parseDirectoryMaking,
+  parseFileStat,
+  parseTextReading,
+  parseTextWriting,
+} from "./text-file-answers";
 
 export interface TargetTransport {
   startAgent(): AgentProcess | Promise<AgentProcess>;
@@ -51,6 +67,7 @@ const signalCommandDeadlineMs = 5_000;
 const browseLimit = 5000;
 const browseTimeoutMs = 5_000;
 const readTimeoutMs = 5_000;
+const textFileTimeoutMs = 20_000;
 
 const answerWithoutSpec: BashCompletionAnswer = {
   words: [],
@@ -221,6 +238,31 @@ export class AgentTarget implements Target {
     );
   }
 
+  async statFile(path: string): Promise<FileStat> {
+    return parseFileStat(await this.#client.request("stat-file", [path], textFileTimeoutMs));
+  }
+
+  async readTextFile(path: string): Promise<TextReading> {
+    const fields = [path, String(textReadLimit + 1)];
+    return parseTextReading(
+      await this.#client.request("read-text-file", fields, textFileTimeoutMs),
+      textReadLimit,
+    );
+  }
+
+  async writeTextFile(path: string, text: string, expected?: ExpectedOnDisk): Promise<TextWriting> {
+    if (Buffer.byteLength(text) > textWriteLimit) return { done: false, failure: "tooLarge" };
+    if (text.includes("\0") || !text.isWellFormed()) return { done: false, failure: "notText" };
+    const fields = [path, expectedByAgent(expected), { asFile: text }];
+    return parseTextWriting(await this.#client.request("write-file", fields, textFileTimeoutMs));
+  }
+
+  async makeDirectory(path: string): Promise<DirectoryMaking> {
+    return parseDirectoryMaking(
+      await this.#client.request("make-directory", [path], textFileTimeoutMs),
+    );
+  }
+
   async capture(options: CaptureOptions): Promise<CapturedRun> {
     const session =
       options.sessionId === undefined ? "" : await this.#liveSession(options.sessionId);
@@ -354,6 +396,11 @@ export class AgentTarget implements Target {
 
 function sessionKey(sessionId: SessionId): string {
   return createHash("sha256").update(sessionId, "utf8").digest("hex");
+}
+
+function expectedByAgent(expected: ExpectedOnDisk | undefined): string {
+  if (expected === undefined) return "anything";
+  return expected === "absent" ? "absent" : agentTimeOf(expected);
 }
 
 function parseFacts(payload: Buffer): MachineFacts {

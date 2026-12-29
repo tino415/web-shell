@@ -6,6 +6,7 @@ import {
   encodeRequest,
   splitFields,
   type AgentReply,
+  type RequestField,
 } from "./wire";
 
 export interface AgentProcess {
@@ -95,7 +96,11 @@ export class AgentClient {
     return this.#enqueue(async () => (await this.#liveAgent()).hello);
   }
 
-  request(request: string, fields: readonly string[] = [], timeoutMs?: number): Promise<Buffer> {
+  request(
+    request: string,
+    fields: readonly RequestField[] = [],
+    timeoutMs?: number,
+  ): Promise<Buffer> {
     return this.#enqueue(async () => {
       const { connection } = await this.#liveAgent();
       return this.#exchange(connection, request, fields, timeoutMs ?? this.#defaultTimeoutMs);
@@ -171,7 +176,7 @@ export class AgentClient {
   async #exchange(
     connection: AgentConnection,
     request: string,
-    fields: readonly string[],
+    fields: readonly RequestField[],
     timeoutMs: number,
   ): Promise<Buffer> {
     let reply: AgentReply;
@@ -235,7 +240,7 @@ class AgentConnection {
 
   exchange(
     request: string,
-    fields: readonly string[],
+    fields: readonly RequestField[],
     agentDeadlineMs: number,
     clientDeadlineMs: number,
   ): Promise<AgentReply> {

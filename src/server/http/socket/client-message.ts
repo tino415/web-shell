@@ -1,5 +1,6 @@
 import { maxLineLength } from "../../../shared/line-limit";
 import type { BlockSignal, ClientMessage, TerminalSize } from "../../../shared/protocol";
+import { textWriteLimit, type ExpectedOnDisk } from "../../../shared/text-files";
 
 export interface RefusedRequest {
   type: "refused";
@@ -106,6 +107,15 @@ const parsers: { [K in ClientMessage["type"]]: ParserOf<K> } = {
     sessionId: identifier(m, "sessionId"),
     path: absolutePath(m, "path"),
   }),
+  statFile: (m) => ({ type: "statFile", ...fileOnMachine(m) }),
+  readTextFile: (m) => ({ type: "readTextFile", ...fileOnMachine(m) }),
+  writeTextFile: (m) => ({
+    type: "writeTextFile",
+    ...fileOnMachine(m),
+    text: text(m, "text", textWriteLimit),
+    ...(m.expected === undefined ? {} : { expected: expectedOnDisk(m.expected) }),
+  }),
+  makeDirectory: (m) => ({ type: "makeDirectory", ...fileOnMachine(m) }),
   connectTarget: (m) => ({
     type: "connectTarget",
     requestId: identifier(m, "requestId"),
@@ -150,6 +160,20 @@ function line(fields: Fields): string {
 function identifier(fields: Fields, name: string): string {
   const value = text(fields, name, maxIdentifierLength);
   if (value.length === 0) throw new InvalidField();
+  return value;
+}
+
+function fileOnMachine(fields: Fields): { requestId: string; targetId: string; path: string } {
+  return {
+    requestId: identifier(fields, "requestId"),
+    targetId: identifier(fields, "targetId"),
+    path: absolutePath(fields, "path"),
+  };
+}
+
+function expectedOnDisk(value: unknown): ExpectedOnDisk {
+  if (value === "absent") return value;
+  if (typeof value !== "number" || !Number.isFinite(value)) throw new InvalidField();
   return value;
 }
 

@@ -10,13 +10,21 @@ export class AgentProtocolError extends Error {}
 
 export class UnencodableRequestError extends Error {}
 
+export type RequestField = string | FieldAsFile;
+
+export interface FieldAsFile {
+  asFile: string;
+}
+
 export function encodeRequest(
   id: number,
   deadlineMs: number,
   request: string,
-  fields: readonly string[],
+  fields: readonly RequestField[],
 ): string {
-  const encoded = [request, ...fields].map(encodeField);
+  const encoded = [request, ...fields].map((field) =>
+    typeof field === "string" ? encodeField(field) : encodeFieldAsFile(field),
+  );
   return `${id} ${Math.max(1, Math.round(deadlineMs))} ${encoded.join(" ")}\n`;
 }
 
@@ -31,6 +39,10 @@ export function encodeField(value: string): string {
       : `%${byte.toString(16).padStart(2, "0")}`;
   }
   return encoded;
+}
+
+function encodeFieldAsFile(field: FieldAsFile): string {
+  return `@${Buffer.from(field.asFile, "utf8").toString("base64")}`;
 }
 
 const safeBytes = /^[A-Za-z0-9_./,:@+=-]$/;

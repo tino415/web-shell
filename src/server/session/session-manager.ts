@@ -118,6 +118,15 @@ export class SessionManager {
     return target.summary();
   }
 
+  async connectedTarget(targetId: string): Promise<Target | undefined> {
+    const target = this.targetById(targetId);
+    const { kind, status } = target.summary();
+    if (status === "connected") return target;
+    if (kind === "ssh" && status !== "connecting") return undefined;
+    await this.connectTarget(targetId).catch(() => undefined);
+    return target.summary().status === "connected" ? target : undefined;
+  }
+
   async createSession(targetId: string): Promise<SessionSummary> {
     const target = this.targetById(targetId);
     await this.connectTarget(targetId);

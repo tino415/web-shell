@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { ClientMessage } from "../../../shared/protocol";
 import { maxLineLength } from "../../../shared/line-limit";
+import { textWriteLimit } from "../../../shared/text-files";
 import { parseClientMessage } from "./client-message";
 
 const size = { cols: 80, rows: 24 };
@@ -18,6 +19,19 @@ const validMessages: ClientMessage[] = [
   { type: "history", requestId: "r", sessionId: "s", query: "", limit: 20 },
   { type: "browse", requestId: "r", sessionId: "s", path: "/home/me/a b" },
   { type: "readFile", requestId: "r", sessionId: "s", path: "/home/me/a b.xml" },
+  { type: "statFile", requestId: "r", targetId: "ssh:nas", path: "/a b" },
+  { type: "readTextFile", requestId: "r", targetId: "ssh:nas", path: "/a b" },
+  { type: "writeTextFile", requestId: "r", targetId: "local", path: "/a", text: "it's\n" },
+  { type: "writeTextFile", requestId: "r", targetId: "local", path: "/a", text: "", expected: 1.5 },
+  {
+    type: "writeTextFile",
+    requestId: "r",
+    targetId: "local",
+    path: "/a",
+    text: "",
+    expected: "absent",
+  },
+  { type: "makeDirectory", requestId: "r", targetId: "local", path: "/a/b" },
   { type: "connectTarget", requestId: "r", targetId: "local" },
   { type: "saveCommand", requestId: "r", line: "git status" },
   { type: "forgetCommand", requestId: "r", line: "git status" },
@@ -111,6 +125,13 @@ describe("refused requests", () => {
     ["a relative path to browse", pathMessage("browse", "src")],
     ["a path to browse with a NUL", pathMessage("browse", "/a\0b")],
     ["a path to browse over 4096 characters", pathMessage("browse", tooLongPath)],
+    ["a relative path to write", writeMessage({ path: "a" })],
+    ["a path to write with a NUL", writeMessage({ path: "/a\0b" })],
+    ["a write that names no machine", writeMessage({ targetId: "" })],
+    ["a write without a text", writeMessage({ text: undefined })],
+    ["a text to write over the limit", writeMessage({ text: "x".repeat(textWriteLimit + 1) })],
+    ["an expected time that is no time", writeMessage({ expected: "yesterday" })],
+    ["an expected time of null", writeMessage({ expected: null })],
     ["a relative path to read", pathMessage("readFile", "a.xml")],
     ["a path to read with a NUL", pathMessage("readFile", "/a\0b")],
     ["a path to read over 4096 characters", pathMessage("readFile", tooLongPath)],
@@ -122,6 +143,17 @@ describe("refused requests", () => {
     });
   });
 });
+
+function writeMessage(fields: Record<string, unknown>): string {
+  const message = {
+    type: "writeTextFile",
+    requestId: "r",
+    targetId: "local",
+    path: "/a",
+    text: "",
+  };
+  return JSON.stringify({ ...message, ...fields });
+}
 
 function pathMessage(type: "browse" | "readFile", path: string): string {
   return JSON.stringify({ type, requestId: "r", sessionId: "s", path });
