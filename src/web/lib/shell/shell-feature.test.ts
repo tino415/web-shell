@@ -1,15 +1,23 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { box, FakeShell, far, sessionOn } from "./fake-shell";
+import type { UnsavedText } from "./saved-buffers";
 
 const onTextSize = vi.fn();
 const onSlideList = vi.fn();
 const onLogOut = vi.fn(async () => undefined);
+const unsavedInBrowser = vi.fn((): UnsavedText[] => []);
 
 let fake: FakeShell;
 
 beforeEach(async () => {
   vi.clearAllMocks();
-  fake = await FakeShell.with([sessionOn(box, "s1")], { onTextSize, onSlideList, onLogOut });
+  unsavedInBrowser.mockReturnValue([]);
+  fake = await FakeShell.with([sessionOn(box, "s1")], {
+    onTextSize,
+    onSlideList,
+    onLogOut,
+    unsavedInBrowser,
+  });
 });
 
 afterEach(() => fake.stop());
@@ -111,6 +119,59 @@ describe("the settings as commands", () => {
     await fake.editor.runCommand("set-text-size", [99]);
     expect(onTextSize).not.toHaveBeenCalled();
     expect(fake.editor.echo).toContain("No text size 99");
+  });
+});
+
+describe("logging out", () => {
+  function unsavedBuffer(name: string) {
+    const buffer = fake.editor.createBuffer({ kind: "text", name, mode: "text-mode", content: "" });
+    buffer.modified = true;
+  }
+
+  it("asks before it loses the text of a buffer that is not saved", async () => {
+    unsavedBuffer("notes.txt");
+    const running = fake.editor.runCommand("log-out");
+    await fake.settle();
+    expect(fake.editor.minibuffer.active?.prompt).toBe(
+      "notes.txt is not saved; log out and lose the changes? (y or n) ",
+    );
+    fake.editor.minibuffer.pick({ value: "n" });
+    await running;
+    expect(onLogOut).not.toHaveBeenCalled();
+  });
+
+  it("counts the buffers when several are not saved", async () => {
+    unsavedBuffer("a");
+    unsavedBuffer("b");
+    void fake.editor.runCommand("log-out");
+    await fake.settle();
+    expect(fake.editor.minibuffer.active?.prompt).toContain("2 buffers are not saved; log out");
+  });
+});
+
+describe("logging out with text only the browser holds", () => {
+  it("asks about text that did not come back", async () => {
+    unsavedInBrowser.mockReturnValue([{ name: "plan.txt", path: "/plan.txt" }]);
+    void fake.editor.runCommand("log-out");
+    await fake.settle();
+    expect(fake.editor.minibuffer.active?.prompt).toContain("plan.txt is not saved; log out");
+    expect(onLogOut).not.toHaveBeenCalled();
+  });
+
+  it("counts a file once, whether it is open or not", async () => {
+    const spec = { kind: "text", name: "plan.txt", mode: "text-mode", content: "" };
+    fake.editor.createBuffer({ ...spec, path: "/plan.txt" }).modified = true;
+    unsavedInBrowser.mockReturnValue([{ name: "plan.txt", path: "/plan.txt" }]);
+    void fake.editor.runCommand("log-out");
+    await fake.settle();
+    expect(fake.editor.minibuffer.active?.prompt).toContain("plan.txt is not saved; log out");
+  });
+
+  it("does not ask about a buffer with no file that is open and unchanged", async () => {
+    fake.editor.createBuffer({ kind: "text", name: "loose", mode: "text-mode", content: "" });
+    unsavedInBrowser.mockReturnValue([{ name: "loose", path: undefined }]);
+    await fake.editor.runCommand("log-out");
+    expect(onLogOut).toHaveBeenCalledOnce();
   });
 });
 

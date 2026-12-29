@@ -34,12 +34,21 @@ completion table are the shell's own.
 
 The folder button in the header opens Files, a sheet that walks the machine's
 folders from the session's own. A tap on a folder enters it and "cd here" runs
-a `cd` to it. A tap on a file shows the first 128 kB of its text, with
-Previous and Next for the files beside it. The plus on a row adds the path to
+a `cd` to it. A tap on a file opens it in the editor. A file the editor refuses
+shows in a viewer instead: the first 128 kB of its text, with Previous and Next
+for the files beside it. The plus on a row adds the path to
 the command line and leaves the sheet open for the next one. The list narrows
 to one file ending or to a part of a name, and Places jumps to home, root and
 the folders used last, which the browser remembers until the login ends. The agent on
 the machine lists and reads, so it works the same on a remote one.
+
+The editor holds a file as a text buffer with the Emacs keys. It opens UTF-8 text
+up to 200 kB, by a tap in Files or by name with `C-x C-f`, and `C-x C-s` saves
+it. A name such as `/nas:/etc/hosts` is a file on the machine `nas` of the menu;
+one with no machine in front is on the machine the server runs on. A save asks
+first when the file changed on disk, and replaces it in one step. Text not saved
+yet is kept in the browser's storage and comes back after a reload; Log out asks
+about it and then removes it.
 
 A tap on a word in the output of a finished block picks it: a row above the
 composer adds the word to the command line, copies it, or opens it when it is a
@@ -84,6 +93,8 @@ and on a screen too low for it.
 | `src/web/lib/lisp/`      | The small Lisp the frame's commands and keys are written in                               |
 | `src/web/lib/lists/`     | The lists that are buffers: buffers, keys, commands, messages                             |
 | `src/web/lib/screen/`    | The frame's parts on screen: buffer host, echo area, sheets, key row                      |
+| `src/web/lib/text/`      | The editor: text buffers, their commands and keys                                         |
+| `src/web/lib/machine/`   | Reads and writes files of a machine over the websocket                                    |
 | `src/web/lib/shell/`     | The shell's screen, and what joins its sessions to the frame                              |
 | `e2e/`                   | Playwright walks, phone and desktop                                                       |
 

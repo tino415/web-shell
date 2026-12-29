@@ -95,22 +95,19 @@
   .prompt-line {
     display: flex;
     flex: 0 0 auto;
+    flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-2);
+    gap: var(--space-1) var(--space-2);
     padding: var(--space-1) var(--space-3);
   }
 
   .prompt {
-    flex: 0 0 auto;
     color: var(--color-muted);
-    max-inline-size: 50%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
 
   .input {
-    flex: 1 1 auto;
+    flex: 1 1 50%;
     min-inline-size: 0;
     min-block-size: var(--size-tap);
     padding: 0 var(--space-2);

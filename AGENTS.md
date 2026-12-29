@@ -26,9 +26,12 @@ gate does not build the nix package: after a change to the lock file or to
 - `src/web/lib/lists/`: the lists that are buffers
 - `src/web/lib/screen/`: the parts on screen: buffer host, echo area, sheets,
   key row
+- `src/web/lib/text/`: text buffers. It reaches files only through the
+  `MachineClient` of `src/web/lib/machine/`
 
 `src/web/lib/shell/` joins the shell to it: `shell-feature.ts` its commands,
 `shell.lisp` its mode and keys, `session-buffers.ts` its sessions,
+`file-editor.ts` the text buffers, loaded after the shell is on screen,
 `AppScreen.svelte` the screen.
 
 ## What this app is not

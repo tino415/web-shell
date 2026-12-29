@@ -59,13 +59,41 @@ test.describe("a remote machine over ssh", () => {
     await files.getByRole("button", { name: "/", exact: true }).click();
     await files.getByRole("button", { name: "etc, folder", exact: true }).click();
     const text = files.getByRole("region", { name: "Text of the file" });
-    await files.getByRole("button", { name: "hostname, file", exact: true }).click();
-    await expect(text).toHaveText(/^\S+\s*$/);
-    await files.getByRole("button", { name: "Back to the folder" }).click();
     await files.getByRole("button", { name: "shadow, file", exact: true }).click();
     await expect(text).toHaveText("No permission to read this file.");
     await files.getByRole("button", { name: "Close files" }).click();
     await expect(files).toBeHidden();
+    await closeSessionsOn(shell, "remote");
+  });
+
+  test("a file on the remote machine opens, saves and reads back changed", async ({ shell }) => {
+    await newSessionOn(shell, "remote");
+    const made = await runLine(shell, 'cd "$(mktemp -d)" && echo far away > notes.txt');
+    await expect(status(made).getByLabel("exit 0")).toBeVisible();
+
+    await shell.getByRole("banner").getByRole("button", { name: "Files" }).click();
+    const files = shell.getByRole("dialog", { name: "Files" });
+    await files.getByRole("button", { name: "notes.txt, file", exact: true }).click();
+    const text = shell.getByTestId("text-view").locator(".cm-content");
+    await expect(text).toHaveText("far away");
+    await text.click();
+    await shell.keyboard.press("Control+p");
+    await shell.keyboard.press("Control+a");
+    await shell.keyboard.type("not so ");
+    await shell.locator('[data-command="save-buffer"]').click();
+    await expect(shell.getByTestId("echo-area")).toHaveText(
+      /^Wrote \/remote:\/tmp\/.+\/notes\.txt$/,
+    );
+    await screenshot(shell, "remote-file-saved");
+
+    await shell.keyboard.press("Control+x");
+    await shell.keyboard.press("b");
+    await shell
+      .getByRole("listbox", { name: "Candidates" })
+      .getByRole("option")
+      .filter({ hasText: "*shell* remote" })
+      .click();
+    await expect(output(await runLine(shell, "cat notes.txt"))).toHaveText("not so far away");
     await closeSessionsOn(shell, "remote");
   });
 

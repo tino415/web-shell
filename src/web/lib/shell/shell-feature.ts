@@ -6,6 +6,7 @@ import { slideLists, type SlideList } from "../picker/slide-list";
 import { textSizes, type TextSize } from "../terminal/text-size";
 import type { TargetSummary } from "../../../shared/machine";
 import { machineStatus } from "./machine-status";
+import type { UnsavedText } from "./saved-buffers";
 import { isSessionBuffer, SessionBuffers } from "./session-buffers";
 import shellSource from "./shell.lisp?raw";
 import type { ShellState } from "./shell-state.svelte";
@@ -16,6 +17,7 @@ export interface ShellFeatureOptions {
   onTextSize(size: TextSize): void;
   onSlideList(list: SlideList): void;
   onLogOut(): Promise<void>;
+  unsavedInBrowser(): UnsavedText[];
 }
 
 export function shellFeature(options: ShellFeatureOptions): Feature {
@@ -35,7 +37,7 @@ export function shellFeature(options: ShellFeatureOptions): Feature {
 function shellCommands(
   editor: Editor,
   buffers: SessionBuffers,
-  { shell, onTextSize, onSlideList, onLogOut }: ShellFeatureOptions,
+  { shell, onTextSize, onSlideList, onLogOut, unsavedInBrowser }: ShellFeatureOptions,
 ): NativeFunction[] {
   return [
     {
@@ -88,7 +90,10 @@ function shellCommands(
       label: "Log out",
       doc: "End the login on this device.",
       parameters: [],
-      run: () => onLogOut(),
+      run: async () => {
+        const doubt = doubtAboutLoggingOut(editor, unsavedInBrowser());
+        if (doubt === undefined || (await yOrNo(editor, doubt))) await onLogOut();
+      },
     },
   ];
 }
@@ -96,6 +101,22 @@ function shellCommands(
 function doubtAboutClosing({ blocks }: ShellState): string | undefined {
   if (blocks.running.length > 0) return "A program is running; close the session anyway? ";
   return blocks.isListed ? undefined : "The session is still loading; close it anyway? ";
+}
+
+function doubtAboutLoggingOut(
+  { buffers }: Editor,
+  inBrowser: readonly UnsavedText[],
+): string | undefined {
+  const open = buffers.filter((buffer) => buffer.modified);
+  const onlyInBrowser = inBrowser.filter(({ name, path }) =>
+    path === undefined
+      ? !buffers.some((buffer) => buffer.name === name)
+      : !open.some((buffer) => buffer.path === path),
+  );
+  const names = [...open, ...onlyInBrowser].map(({ name }) => name);
+  if (names.length === 0) return undefined;
+  const what = names.length === 1 ? `${names[0]} is` : `${names.length} buffers are`;
+  return `${what} not saved; log out and lose the changes? `;
 }
 
 function readMachine(editor: Editor, shell: ShellState): Promise<string> {

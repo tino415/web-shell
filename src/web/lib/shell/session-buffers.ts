@@ -1,5 +1,6 @@
-import type { SessionId } from "../../../shared/protocol";
+import type { SessionId, SessionSummary } from "../../../shared/protocol";
 import type { Buffer, Editor } from "../kernel";
+import { pathOnTarget } from "../machine/machine-path";
 import { oldestFirst, sessionNames } from "./session-names";
 import { pressOnThePage } from "./key-on-the-page";
 import type { ShellState } from "./shell-state.svelte";
@@ -69,7 +70,7 @@ export class SessionBuffers {
         name: names.get(session.id)!,
         mode: "shell-mode",
         content: session.id,
-        directory: session.cwd,
+        directory: directoryOf(session, this.shell),
       });
       this.#buffers.set(session.id, buffer);
     }
@@ -81,7 +82,7 @@ export class SessionBuffers {
       const buffer = this.#buffers.get(session.id);
       if (!buffer) continue;
       buffer.name = names.get(session.id)!;
-      buffer.directory = session.cwd;
+      buffer.directory = directoryOf(session, this.shell);
     }
   }
 
@@ -126,4 +127,9 @@ export class SessionBuffers {
 
 function sessionIdOf(buffer: Buffer): SessionId {
   return buffer.content as SessionId;
+}
+
+function directoryOf(session: SessionSummary, shell: ShellState): string {
+  const target = shell.targetOf(session);
+  return (target && pathOnTarget(target, session.cwd)) ?? "/";
 }

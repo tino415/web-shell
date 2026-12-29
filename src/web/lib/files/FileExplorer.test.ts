@@ -38,6 +38,7 @@ let connection: Connection;
 let socket: FakeSocket;
 let shell: ShellState;
 let onClose: () => void;
+let onEdit: Mock<(path: string, isStillWanted: () => boolean) => Promise<boolean>>;
 let onAddWord: Mock<(word: string) => boolean>;
 let setOpen: (open: boolean) => Promise<void>;
 
@@ -65,6 +66,7 @@ beforeEach(async () => {
   });
   await settle();
   onClose = vi.fn();
+  onEdit = vi.fn(async () => false);
   onAddWord = vi.fn(() => true);
   HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
     this.open = true;
@@ -76,6 +78,7 @@ beforeEach(async () => {
     shell,
     open: true,
     onRun: (line: string) => void shell.run(line),
+    onEdit,
     onClose,
     onAddWord,
   });
@@ -317,6 +320,71 @@ describe("using a path", () => {
     await answerWith();
     expect(isOff("cd here")).toBe(true);
     expect(isOff("Add path")).toBe(false);
+  });
+});
+
+describe("a tapped file and the editor", () => {
+  function whenTheEditorAnswers(): (opened: boolean) => Promise<void> {
+    const { promise, resolve } = Promise.withResolvers<boolean>();
+    onEdit.mockReturnValueOnce(promise);
+    return async (opened) => {
+      resolve(opened);
+      await settle();
+    };
+  }
+
+  it("asks the editor first and leaves the file to it", async () => {
+    onEdit.mockResolvedValueOnce(true);
+    await answerWith(entry("a.xml"));
+    await tap("a.xml, file");
+    expect(onEdit).toHaveBeenCalledWith(`${directory}/a.xml`, expect.any(Function));
+    expect(readPaths()).toEqual([]);
+  });
+
+  it("shows a file the editor refuses in the viewer", async () => {
+    await answerWith(entry("photo.jpg"));
+    await tap("photo.jpg, file");
+    expect(readPaths()).toEqual([`${directory}/photo.jpg`]);
+  });
+
+  it("does not ask the editor for what is neither a file nor a folder", async () => {
+    await answerWith(entry("socket", "other"));
+    await tap("socket, other");
+    expect(onEdit).not.toHaveBeenCalled();
+    expect(readPaths()).toEqual([`${directory}/socket`]);
+  });
+
+  it("marks the row while the editor reads the file, and asks once", async () => {
+    const answerEdit = whenTheEditorAnswers();
+    await answerWith(entry("a.xml"));
+    await tap("a.xml, file");
+    await tap("a.xml, file");
+    expect(screen.getByRole("button", { name: "a.xml, file" }).ariaBusy).toBe("true");
+    expect(onEdit).toHaveBeenCalledOnce();
+    await answerEdit(false);
+    expect(screen.queryByRole("button", { name: "a.xml, file", hidden: true })?.ariaBusy).toBe(
+      "false",
+    );
+  });
+
+  it("no longer wants the file once another folder is shown", async () => {
+    const answerEdit = whenTheEditorAnswers();
+    await answerWith(entry("a.xml"));
+    await tap("a.xml, file");
+    const isStillWanted = onEdit.mock.lastCall![1];
+    expect(isStillWanted()).toBe(true);
+    await tap("Up one folder");
+    expect(isStillWanted()).toBe(false);
+    await answerEdit(false);
+    expect(readPaths()).toEqual([]);
+  });
+
+  it("no longer wants the file once the sheet is closed", async () => {
+    whenTheEditorAnswers();
+    await answerWith(entry("a.xml"));
+    await tap("a.xml, file");
+    await setOpen(false);
+    expect(onEdit.mock.lastCall![1]()).toBe(false);
   });
 });
 

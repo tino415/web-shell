@@ -1,0 +1,98 @@
+import type { Buffer, BufferKind, BufferView, Editor } from "../kernel";
+import { LispError } from "../lisp/contract";
+import { MachineError, type MachineClient } from "../machine/client";
+import { socketMachine, type MachinesOverSocket } from "../machine/socket-machine";
+import { textFeature } from "../text";
+import { readFile, resolvePath, type FileContext } from "../text/file-commands";
+import { createTextBuffer, textContentOf } from "../text/text-buffers";
+import { textBufferKind, type SavedText } from "../text/text-kind";
+
+export interface FileEditor {
+  views: Record<string, BufferView>;
+  open(path: string, isStillWanted: () => boolean): Promise<boolean>;
+}
+
+export async function installFileEditor(
+  editor: Editor,
+  machines: MachinesOverSocket,
+): Promise<FileEditor> {
+  const machine = socketMachine(machines);
+  const feature = textFeature({ machine });
+  await feature.install(editor);
+  editor.registerBufferKind(keepingUnsavedText(editor, machine));
+  return {
+    views: feature.views ?? {},
+    open: (path, isStillWanted) => openExisting({ editor, machine }, path, isStillWanted),
+  };
+}
+
+async function openExisting(
+  context: FileContext,
+  path: string,
+  isStillWanted: () => boolean,
+): Promise<boolean> {
+  const { editor } = context;
+  try {
+    const absolute = await resolvePath(context, path);
+    const open = editor.bufferVisiting(absolute);
+    const buffer = open ?? (await bufferOfExisting(context, absolute, isStillWanted));
+    if (!buffer || !isStillWanted()) return false;
+    editor.show(buffer);
+    if (!open) await editor.runHook("find-file-hook");
+    return true;
+  } catch (error) {
+    if (!isRefusal(error)) editor.report(error);
+    return false;
+  }
+}
+
+async function bufferOfExisting(
+  context: FileContext,
+  path: string,
+  isStillWanted: () => boolean,
+): Promise<Buffer | undefined> {
+  const { editor } = context;
+  const file = await readFile(context, path);
+  if (file === undefined || file === "directory" || !isStillWanted()) return undefined;
+  const { text, modifiedMs } = file;
+  return editor.bufferVisiting(path) ?? createTextBuffer(editor, { path, text, modifiedMs });
+}
+
+function isRefusal(error: unknown): boolean {
+  if (error instanceof MachineError) return true;
+  return error instanceof LispError && error.condition === "user-error";
+}
+
+function keepingUnsavedText(editor: Editor, machine: MachineClient): BufferKind {
+  const kind = textBufferKind(editor, machine);
+  const untilConnected = textBufferKind(editor, unreachableUntilConnected(machine));
+  return {
+    ...kind,
+    restore: async (entry) => {
+      const { path, text, modifiedMs } = entry as Partial<SavedText>;
+      if (text === undefined) return untilConnected.restore!(entry);
+      const restored = await kind.restore!(entry);
+      if (restored && path !== undefined) putUnsavedText(restored, text, modifiedMs);
+      return restored;
+    },
+  };
+}
+
+function putUnsavedText(buffer: Buffer, saved: string, modifiedMs: number | undefined): void {
+  const text = textContentOf(buffer)!;
+  const unsaved = saved.replace(/\r\n?/g, "\n");
+  if (text.text() === unsaved) return;
+  if (text.modified) throw new Error("it is open with other unsaved text");
+  text.replaceAll(unsaved);
+  text.modifiedMs = modifiedMs;
+}
+
+function unreachableUntilConnected(machine: MachineClient): MachineClient {
+  return {
+    call: (route, request) =>
+      machine.call(route, request).catch((error: unknown) => {
+        const isEarly = error instanceof MachineError && error.code === "not-connected";
+        throw isEarly ? new MachineError("unreachable", error.message) : error;
+      }),
+  };
+}
