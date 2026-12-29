@@ -1,0 +1,323 @@
+import { describe, expect, it } from "vitest";
+import { createFakeEditor } from "./fake-editor";
+import { createFakeMachine, refuse } from "./fake-machine";
+import { findFile, revertBuffer, saveBuffer, scratchBuffer, writeFile } from "./file-commands";
+import { currentTextTarget } from "./target";
+import { TextBuffer } from "./text-buffer.svelte";
+
+function setup() {
+  const fake = createFakeEditor();
+  const server = createFakeMachine();
+  return { fake, server, context: { editor: fake.editor, machine: server.machine } };
+}
+
+describe("find-file", () => {
+  it("opens a file in a buffer named after it and runs find-file-hook", async () => {
+    const { fake, server, context } = setup();
+    server.answer("/api/files/read", () => ({ path: "/p/a.ts", text: "let a;", modifiedMs: 5 }));
+    await findFile(context, "/p/a.ts");
+    const buffer = fake.editor.current!;
+    expect(buffer.name).toBe("a.ts");
+    expect(buffer.mode).toBe("typescript-mode");
+    expect(buffer.directory).toBe("/p");
+    expect((buffer.content as TextBuffer).text()).toBe("let a;");
+    expect(buffer.modified).toBe(false);
+    expect(fake.hooks).toEqual(["find-file-hook"]);
+  });
+
+  it("shows a buffer already visiting the file instead of reading it again", async () => {
+    const { fake, server, context } = setup();
+    server.answer("/api/files/read", () => ({ path: "/p/a", text: "", modifiedMs: 1 }));
+    await findFile(context, "/p/a");
+    await findFile(context, "/p/a");
+    expect(server.calls).toHaveLength(1);
+    expect(fake.buffers).toHaveLength(1);
+  });
+
+  it("resolves a relative path in the current buffer's folder", async () => {
+    const { fake, server, context } = setup();
+    server.answer("/api/files/read", () => ({ path: "/p/a", text: "", modifiedMs: 1 }));
+    await findFile(context, "/p/a");
+    server.answer("/api/files/read", () => ({ path: "/p/b", text: "", modifiedMs: 1 }));
+    await findFile(context, "b");
+    expect(fake.editor.current!.path).toBe("/p/b");
+  });
+
+  it("expands ~ to the home folder of the machine", async () => {
+    const { fake, server, context } = setup();
+    server.answer("/api/machine", () => ({ home: "/home/u", user: "u", host: "h", shell: "sh" }));
+    server.answer("/api/files/read", () => ({
+      path: "/home/u/notes.org",
+      text: "",
+      modifiedMs: 1,
+    }));
+    await findFile(context, "~/notes.org");
+    expect(fake.editor.current!.path).toBe("/home/u/notes.org");
+  });
+
+  it("shows the buffer visiting a file reached through ..", async () => {
+    const { fake, server, context } = setup();
+    server.answer("/api/files/read", () => ({ path: "/p/a", text: "", modifiedMs: 1 }));
+    await findFile(context, "/p/a");
+    await findFile(context, "/p/q/../a");
+    expect(fake.buffers).toHaveLength(1);
+  });
+
+  it("opens an empty buffer visiting a path that does not exist", async () => {
+    const { fake, server, context } = setup();
+    server.answer("/api/files/read", refuse("not-found", "The path does not exist."));
+    await findFile(context, "/p/new.md");
+    const buffer = fake.editor.current!;
+    expect(buffer.path).toBe("/p/new.md");
+    expect((buffer.content as TextBuffer).text()).toBe("");
+    expect(fake.messages).toEqual(["(New file)"]);
+  });
+
+  it("hands a folder to open-directory when it exists", async () => {
+    const { fake, server, context } = setup();
+    server.answer("/api/files/read", refuse("is-a-directory", "The path is a folder."));
+    await expect(findFile(context, "/p")).rejects.toThrow("/p is a folder");
+    const opened: unknown[] = [];
+    fake.lispFunctions.set("open-directory", (path) => {
+      opened.push(path);
+      return null;
+    });
+    await findFile(context, "/p");
+    expect(opened).toEqual(["/p"]);
+  });
+
+  it.each(["binary", "too-large"] as const)("turns %s into a user-error", async (code) => {
+    const { server, context } = setup();
+    server.answer("/api/files/read", refuse(code, "The server sentence."));
+    await expect(findFile(context, "/p/x")).rejects.toMatchObject({
+      condition: "user-error",
+      message: "The server sentence.",
+    });
+  });
+});
+
+describe("save-buffer", () => {
+  async function opened(text = "a") {
+    const env = setup();
+    env.server.answer("/api/files/read", () => ({ path: "/p/f", text, modifiedMs: 5 }));
+    await findFile(env.context, "/p/f");
+    const target = currentTextTarget(env.fake.editor);
+    env.fake.hooks.length = 0;
+    env.fake.messages.length = 0;
+    return { ...env, target };
+  }
+
+  it("writes with the modifiedMs it read and runs after-save-hook", async () => {
+    const { fake, server, context, target } = await opened();
+    target.text.insertAtPoint("b");
+    server.answer("/api/files/write", () => ({ path: "/p/f", modifiedMs: 9 }));
+    await saveBuffer(context, target);
+    expect(server.calls.at(-1)).toEqual({
+      path: "/api/files/write",
+      request: { path: "/p/f", text: "ba", expectedModifiedMs: 5 },
+    });
+    expect(target.buffer.modified).toBe(false);
+    expect(target.text.modifiedMs).toBe(9);
+    expect(fake.messages).toEqual(["Wrote /p/f"]);
+    expect(fake.hooks).toEqual(["after-save-hook"]);
+  });
+
+  it("says when nothing needs saving", async () => {
+    const { fake, server, context, target } = await opened();
+    await saveBuffer(context, target);
+    expect(server.calls).toHaveLength(1);
+    expect(fake.messages).toEqual(["(No changes need to be saved)"]);
+  });
+
+  it("asks before overwriting a file changed on disk", async () => {
+    const { fake, server, context, target } = await opened();
+    target.text.insertAtPoint("b");
+    const questions: unknown[] = [];
+    fake.lispFunctions.set("y-or-n-p", (question) => {
+      questions.push(question);
+      return true;
+    });
+    server.answer("/api/files/write", refuse("changed-on-disk", "Changed."));
+    server.answer("/api/files/write", () => ({ path: "/p/f", modifiedMs: 11 }));
+    await saveBuffer(context, target);
+    expect(questions).toEqual(["f changed on disk; save anyway? "]);
+    expect(server.calls.at(-1)?.request).toEqual({ path: "/p/f", text: "ba" });
+    expect(target.buffer.modified).toBe(false);
+  });
+
+  it("keeps the buffer modified when the overwrite is declined", async () => {
+    const { fake, server, context, target } = await opened();
+    target.text.insertAtPoint("b");
+    fake.lispFunctions.set("y-or-n-p", () => null);
+    server.answer("/api/files/write", refuse("changed-on-disk", "Changed."));
+    await saveBuffer(context, target);
+    expect(target.buffer.modified).toBe(true);
+    expect(fake.messages).toEqual(["Not saved"]);
+    expect(fake.hooks).toEqual([]);
+  });
+
+  it("asks for a file when the buffer has none", async () => {
+    const { fake, server, context } = setup();
+    await scratchBuffer(fake.editor);
+    const target = currentTextTarget(fake.editor);
+    target.text.insertAtPoint("(+ 1 2)");
+    fake.parameterAnswers.push("/p/s.el");
+    server.answer("/api/files/write", () => ({ path: "/p/s.el", modifiedMs: 3 }));
+    await saveBuffer(context, target);
+    expect(fake.prompts).toEqual(["File to save in: "]);
+    expect(server.calls[0]?.request).toEqual({
+      path: "/p/s.el",
+      text: "(+ 1 2)",
+      expectedModifiedMs: "absent",
+    });
+    expect(target.buffer.path).toBe("/p/s.el");
+    expect(target.buffer.name).toBe("s.el");
+  });
+
+  it("writes a new file expecting it to be absent", async () => {
+    const { fake, server, context } = setup();
+    server.answer("/api/files/read", refuse("not-found", "Missing."));
+    await findFile(context, "/p/n.txt");
+    const target = currentTextTarget(fake.editor);
+    server.answer("/api/files/write", () => ({ path: "/p/n.txt", modifiedMs: 2 }));
+    await saveBuffer(context, target);
+    expect(server.calls.at(-1)?.request).toEqual({
+      path: "/p/n.txt",
+      text: "",
+      expectedModifiedMs: "absent",
+    });
+  });
+});
+
+describe("saving into a folder that does not exist", () => {
+  async function newFileIn(
+    folder: string,
+    answer: true | null,
+    firstRefusals = [refuse("not-found", "No such file or folder.")],
+  ) {
+    const env = setup();
+    env.server.answer("/api/files/read", refuse("not-found", "Missing."));
+    await findFile(env.context, `${folder}/init.lisp`);
+    env.fake.messages.length = 0;
+    const questions: unknown[] = [];
+    env.fake.lispFunctions.set("y-or-n-p", (question) => {
+      questions.push(question);
+      return answer;
+    });
+    for (const refusal of firstRefusals) env.server.answer("/api/files/write", refusal);
+    env.server.answer("/api/files/write", () => ({ path: `${folder}/init.lisp`, modifiedMs: 2 }));
+    return { ...env, questions, target: currentTextTarget(env.fake.editor) };
+  }
+
+  it("asks to make the folder, makes it and writes", async () => {
+    const { fake, server, context, target, questions } = await newFileIn("/p/config", true);
+    server.answer("/api/files/stat", refuse("not-found", "No such file or folder."));
+    server.answer("/api/files/make-directory", () => ({ path: "/p/config" }));
+    await saveBuffer(context, target);
+    expect(questions).toEqual(["Make missing folder /p/config? "]);
+    expect(server.calls.slice(-2)).toEqual([
+      { path: "/api/files/make-directory", request: { path: "/p/config" } },
+      {
+        path: "/api/files/write",
+        request: { path: "/p/config/init.lisp", text: "", expectedModifiedMs: "absent" },
+      },
+    ]);
+    expect(fake.messages).toEqual(["Wrote /p/config/init.lisp"]);
+  });
+
+  it("makes nothing and says so when the answer is no", async () => {
+    const { fake, server, context, target } = await newFileIn("/p/config", null);
+    server.answer("/api/files/stat", refuse("not-found", "No such file or folder."));
+    await saveBuffer(context, target);
+    expect(server.calls.at(-1)?.path).toBe("/api/files/stat");
+    expect(fake.messages).toEqual(["Not saved"]);
+  });
+
+  it("asks for the folder too when an opened file is gone with it", async () => {
+    const { fake, server, context, target, questions } = await newFileIn("/p/config", true, [
+      refuse("changed-on-disk", "Changed."),
+      refuse("not-found", "No such file or folder."),
+    ]);
+    server.answer("/api/files/stat", refuse("not-found", "No such file or folder."));
+    server.answer("/api/files/make-directory", () => ({ path: "/p/config" }));
+    await saveBuffer(context, target);
+    expect(questions).toEqual([
+      "init.lisp changed on disk; save anyway? ",
+      "Make missing folder /p/config? ",
+    ]);
+    expect(fake.messages).toEqual(["Wrote /p/config/init.lisp"]);
+  });
+
+  it("asks nothing when the folder is there", async () => {
+    const { server, context, target, questions } = await newFileIn("/p/config", true);
+    server.answer("/api/files/stat", () => ({ path: "/p/config" }));
+    await expect(saveBuffer(context, target)).rejects.toThrow("No such file or folder.");
+    expect(questions).toEqual([]);
+  });
+});
+
+describe("write-file and revert-buffer", () => {
+  it("writes to another path and visits it", async () => {
+    const { fake, server, context } = setup();
+    server.answer("/api/files/read", () => ({ path: "/p/a.txt", text: "x", modifiedMs: 1 }));
+    await findFile(context, "/p/a.txt");
+    const target = currentTextTarget(fake.editor);
+    server.answer("/api/files/write", () => ({ path: "/q/b.py", modifiedMs: 4 }));
+    await writeFile(context, target, "/q/b.py");
+    expect(target.buffer).toMatchObject({ path: "/q/b.py", name: "b.py", mode: "python-mode" });
+    expect(target.buffer.directory).toBe("/q");
+  });
+
+  it("writes to a path under ~, normalised", async () => {
+    const { fake, server, context } = setup();
+    server.answer("/api/files/read", () => ({ path: "/p/a.txt", text: "x", modifiedMs: 1 }));
+    await findFile(context, "/p/a.txt");
+    const target = currentTextTarget(fake.editor);
+    server.answer("/api/machine", () => ({ home: "/home/u", user: "u", host: "h", shell: "sh" }));
+    server.answer("/api/files/write", () => ({ path: "/home/u/b.txt", modifiedMs: 4 }));
+    await writeFile(context, target, "~/q/../b.txt");
+    expect(target.buffer.path).toBe("/home/u/b.txt");
+  });
+
+  it("saves a CRLF file with its CRLF line endings", async () => {
+    const { fake, server, context } = setup();
+    server.answer("/api/files/read", () => ({
+      path: "/p/w.txt",
+      text: "a\r\nb\r\n",
+      modifiedMs: 1,
+    }));
+    await findFile(context, "/p/w.txt");
+    const target = currentTextTarget(fake.editor);
+    target.text.insertAtPoint("x");
+    server.answer("/api/files/write", () => ({ path: "/p/w.txt", modifiedMs: 2 }));
+    await saveBuffer(context, target);
+    expect(server.calls.at(-1)?.request).toEqual({
+      path: "/p/w.txt",
+      text: "xa\r\nb\r\n",
+      expectedModifiedMs: 1,
+    });
+  });
+
+  it("reverts to the file on disk", async () => {
+    const { fake, server, context } = setup();
+    server.answer("/api/files/read", () => ({ path: "/p/a", text: "disk", modifiedMs: 1 }));
+    await findFile(context, "/p/a");
+    const target = currentTextTarget(fake.editor);
+    target.text.insertAtPoint("edit ");
+    fake.lispFunctions.set("y-or-n-p", () => true);
+    await revertBuffer(context, target);
+    expect(target.text.text()).toBe("disk");
+    expect(target.buffer.modified).toBe(false);
+  });
+});
+
+describe("scratch-buffer", () => {
+  it("shows one *scratch* buffer in lisp-mode with no file", async () => {
+    const { fake } = setup();
+    await scratchBuffer(fake.editor);
+    await scratchBuffer(fake.editor);
+    expect(fake.buffers).toHaveLength(1);
+    expect(fake.editor.current).toMatchObject({ name: "*scratch*", mode: "lisp-mode" });
+    expect(fake.editor.current!.path).toBeUndefined();
+  });
+});
