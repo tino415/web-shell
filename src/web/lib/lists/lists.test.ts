@@ -85,6 +85,39 @@ describe("listsFeature", () => {
     expect(editor.messages).toEqual(["notes.txt is closed"]);
   });
 
+  it.each([
+    ["describe-bindings", "*Bindings*", "Kill"],
+    ["list-commands", "*Commands*", "kill-buffer"],
+    ["describe-mode", "*Mode*", "Kill"],
+    ["describe-function", "*Help*", "Kill"],
+  ])("runs no row of %s once its buffer is closed", async (command, listName, title) => {
+    const editor = await installed();
+    editor.defineMode({ name: "text-mode", label: "Text" });
+    editor.modeNamed("text-mode")!.keymap.bind("C-x k", "kill-buffer");
+    editor.lisp.descriptions.push({
+      name: "kill-buffer",
+      kind: "command",
+      doc: "",
+      parameters: [],
+      label: "Kill",
+      native: true,
+    });
+    const notes = editor.createBuffer({
+      kind: "text",
+      name: "notes.txt",
+      mode: "text-mode",
+      content: {},
+    });
+    editor.show(notes);
+    await editor.lisp.run(command, intern("kill-buffer"));
+    const row = shownList(editor).rows.find((shown) => shown.title === title);
+    editor.kill(notes);
+    await row?.run?.();
+    expect(editor.commandNames).toEqual([]);
+    expect(editor.messages).toEqual(["notes.txt is closed"]);
+    expect(editor.current?.name).toBe(listName);
+  });
+
   it("reuses the list buffer of the same name", async () => {
     const editor = await installed();
     await editor.lisp.run("view-messages");
