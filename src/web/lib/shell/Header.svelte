@@ -1,6 +1,6 @@
 <script lang="ts">
+  import { shortPath } from "../../../shared/short-path";
   import EntryIcon from "../files/EntryIcon.svelte";
-  import { shortPath } from "../paths/short-path";
   import { keepFocus } from "../screen/keep-focus";
   import { connectionLabel } from "./connection-label";
   import { machineStatus } from "./machine-status";

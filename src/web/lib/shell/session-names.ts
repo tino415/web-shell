@@ -1,5 +1,5 @@
 import type { SessionId, SessionSummary } from "../../../shared/protocol";
-import { shortPath } from "../paths/short-path";
+import { shortPath } from "../../../shared/short-path";
 import type { ShellState } from "./shell-state.svelte";
 
 const folderLength = 40;

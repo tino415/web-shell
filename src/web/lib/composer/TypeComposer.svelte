@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { shortPath } from "../paths/short-path";
+  import { shortPath } from "../../../shared/short-path";
   import type { ComposerState } from "./composer-state.svelte";
   import ModeSwitch from "./ModeSwitch.svelte";
   import RunButton from "./RunButton.svelte";

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { shortPath } from "../paths/short-path";
+  import { shortPath } from "../../../shared/short-path";
   import CandidatePanel from "./CandidatePanel.svelte";
   import ChipActions from "./ChipActions.svelte";
   import ChipLine from "./ChipLine.svelte";

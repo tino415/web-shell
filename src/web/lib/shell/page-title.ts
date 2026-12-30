@@ -1,4 +1,4 @@
-import { shortPath } from "../paths/short-path";
+import { shortPath } from "../../../shared/short-path";
 
 const appName = "web-shell";
 const longestFolder = 40;
