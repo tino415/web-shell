@@ -1,10 +1,12 @@
-import { describe, expect, it } from "vitest";
+import type { Extension } from "@codemirror/state";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { createFakeEditor } from "./fake-editor";
 import { createFakeMachine, refuse } from "./fake-machine";
 import { findFile, revertBuffer, saveBuffer, scratchBuffer, writeFile } from "./file-commands";
+import { languageOfPath, type Language } from "./languages";
 import { currentTextTarget } from "./target";
 import { TextBuffer } from "./text-buffer.svelte";
-import { createTextBuffer } from "./text-buffers";
+import { createTextBuffer, textContentOf } from "./text-buffers";
 
 function setup() {
   const fake = createFakeEditor();
@@ -446,6 +448,193 @@ describe("a revert beside another command of the same buffer", () => {
     const failing = expect(saveBuffer(env.context, target)).rejects.toThrow("No connection.");
     await Promise.all([failing, revertBuffer(env.context, target)]);
     expect(target.text.text()).toBe("old");
+  });
+});
+
+describe("Save as onto a file that is open", () => {
+  async function twoOpenFiles() {
+    const env = setup();
+    env.server.answer("/api/files/read", (request) => {
+      const { path } = request as { path: string };
+      return { path, text: path, modifiedMs: 1 };
+    });
+    let duringTheWrite = () => {};
+    env.server.answer("/api/files/write", refuse("exists", "Exists."));
+    env.server.answer("/api/files/write", () => {
+      duringTheWrite();
+      return { path: "/p/b.txt", modifiedMs: 2 };
+    });
+    const questions: unknown[] = [];
+    env.fake.lispFunctions.set("y-or-n-p", (question) => {
+      questions.push(question);
+      return true;
+    });
+    await findFile(env.context, "/p/b.txt");
+    const replaced = currentTextTarget(env.fake.editor);
+    await findFile(env.context, "/p/a.txt");
+    return {
+      ...env,
+      replaced,
+      questions,
+      target: currentTextTarget(env.fake.editor),
+      duringTheWrite: (run: () => void) => (duringTheWrite = run),
+    };
+  }
+
+  it("closes the buffer whose file it replaced", async () => {
+    const env = await twoOpenFiles();
+    await writeFile(env.context, env.target, "/p/b.txt");
+    expect(env.fake.buffers).toEqual([env.target.buffer]);
+    expect(env.target.buffer.name).toBe("b.txt");
+  });
+
+  it("a save of a buffer with no file closes it too", async () => {
+    const env = await twoOpenFiles();
+    await scratchBuffer(env.fake.editor);
+    env.fake.parameterAnswers.push("/p/b.txt");
+    await saveBuffer(env.context, currentTextTarget(env.fake.editor));
+    expect(env.fake.buffers.map(({ name }) => name)).toEqual(["b.txt", "a.txt"]);
+  });
+
+  it("writes nothing while that buffer has unsaved changes", async () => {
+    const env = await twoOpenFiles();
+    env.replaced.text.insertAtPoint("draft ");
+    await expect(writeFile(env.context, env.target, "/p/b.txt")).rejects.toThrow(
+      "b.txt is open with unsaved changes; save or close it first",
+    );
+    expect(env.server.calls.map(({ path }) => path)).not.toContain("/api/files/write");
+    expect(env.target.buffer.path).toBe("/p/a.txt");
+  });
+
+  it("leaves it open when the overwrite is declined", async () => {
+    const env = await twoOpenFiles();
+    env.fake.lispFunctions.set("y-or-n-p", () => null);
+    await writeFile(env.context, env.target, "/p/b.txt");
+    expect(env.fake.buffers).toHaveLength(2);
+    expect(env.target.buffer.path).toBe("/p/a.txt");
+  });
+
+  it("keeps it when text was typed in it during the write, and its next save asks", async () => {
+    const env = await twoOpenFiles();
+    env.server.answer("/api/files/write", refuse("changed-on-disk", "Changed."));
+    env.duringTheWrite(() => env.replaced.text.insertAtPoint("draft "));
+    await writeFile(env.context, env.target, "/p/b.txt");
+    expect(env.fake.buffers).toContain(env.replaced.buffer);
+    expect(env.replaced.text.text()).toBe("draft /p/b.txt");
+    env.fake.lispFunctions.set("y-or-n-p", (question) => {
+      env.questions.push(question);
+      return null;
+    });
+    await saveBuffer(env.context, env.replaced);
+    expect(env.server.calls.at(-1)!.request).toMatchObject({ expectedModifiedMs: 1 });
+    expect(env.questions).toEqual([
+      "File b.txt exists; overwrite? ",
+      "b.txt changed on disk; save anyway? ",
+    ]);
+  });
+
+  it("writes nothing while a second buffer on that file has unsaved changes", async () => {
+    const env = await twoOpenFiles();
+    const second = await createTextBuffer(env.fake.editor, { path: "/p/b.txt", text: "" });
+    textContentOf(second)!.insertAtPoint("draft ");
+    await expect(writeFile(env.context, env.target, "/p/b.txt")).rejects.toThrow(
+      "b.txt<2> is open with unsaved changes; save or close it first",
+    );
+  });
+
+  it("writes nothing when that buffer was marked as saved and then edited", async () => {
+    const env = await twoOpenFiles();
+    env.replaced.text.insertAtPoint("draft ");
+    env.replaced.buffer.modified = false;
+    await expect(writeFile(env.context, env.target, "/p/b.txt")).rejects.toThrow(
+      "b.txt is open with unsaved changes; save or close it first",
+    );
+  });
+
+  it("shows the saved buffer when the one it closes is on screen", async () => {
+    const env = await twoOpenFiles();
+    await scratchBuffer(env.fake.editor);
+    env.duringTheWrite(() => env.fake.editor.show(env.replaced.buffer));
+    await writeFile(env.context, env.target, "/p/b.txt");
+    expect(env.fake.editor.current).toBe(env.target.buffer);
+  });
+
+  it("is not undone by an open of that file whose language still loads", async () => {
+    const env = setup();
+    const languageLoads = Promise.withResolvers<Extension>();
+    const typescript = languageOfPath("/p/b.ts") as Required<Language>;
+    const slowLanguage = vi.spyOn(typescript, "load").mockReturnValue(languageLoads.promise);
+    onTestFinished(() => slowLanguage.mockRestore());
+    env.server.answer("/api/files/read", (request) => ({
+      path: (request as { path: string }).path,
+      text: "old",
+      modifiedMs: 1,
+    }));
+    env.server.answer("/api/files/write", refuse("exists", "Exists."));
+    env.server.answer("/api/files/write", () => ({ path: "/p/b.ts", modifiedMs: 2 }));
+    env.fake.lispFunctions.set("y-or-n-p", () => true);
+    await findFile(env.context, "/p/a.txt");
+    const target = currentTextTarget(env.fake.editor);
+    const opening = findFile(env.context, "/p/b.ts");
+    await vi.waitFor(() => expect(env.fake.buffers).toHaveLength(2));
+    const saveAs = writeFile(env.context, target, "/p/b.ts");
+    await vi.waitFor(() => expect(env.fake.messages).toContain("Wrote /p/b.ts"));
+    languageLoads.resolve([]);
+    await Promise.all([opening, saveAs]);
+    expect(env.fake.buffers).toEqual([target.buffer]);
+  });
+
+  it("keeps it when its file was gone from the disk, as no other copy of its text is left", async () => {
+    const env = setup();
+    env.server.answer("/api/files/read", (request) => {
+      const { path } = request as { path: string };
+      return { path, text: path, modifiedMs: 1 };
+    });
+    env.server.answer("/api/files/write", () => ({ path: "/p/b.txt", modifiedMs: 2 }));
+    await findFile(env.context, "/p/b.txt");
+    const gone = currentTextTarget(env.fake.editor);
+    await findFile(env.context, "/p/a.txt");
+    const target = currentTextTarget(env.fake.editor);
+    await writeFile(env.context, target, "/p/b.txt");
+    expect(env.fake.buffers).toEqual([target.buffer, gone.buffer]);
+    expect(gone.text.text()).toBe("/p/b.txt");
+    expect(gone.buffer.modified).toBe(true);
+    await saveBuffer(env.context, gone);
+    expect(env.server.calls.at(-1)!.request).toMatchObject({ expectedModifiedMs: 1 });
+  });
+
+  it("closes an empty buffer of a file that was never saved", async () => {
+    const env = setup();
+    env.server.answer("/api/files/read", refuse("not-found", "Missing."));
+    env.server.answer("/api/files/write", () => ({ path: "/p/b.txt", modifiedMs: 2 }));
+    await findFile(env.context, "/p/b.txt");
+    await scratchBuffer(env.fake.editor);
+    const target = currentTextTarget(env.fake.editor);
+    await writeFile(env.context, target, "/p/b.txt");
+    expect(env.fake.buffers).toEqual([target.buffer]);
+  });
+
+  it("closes nothing when the saved buffer was closed during the write", async () => {
+    const env = await twoOpenFiles();
+    env.duringTheWrite(() => env.fake.editor.kill(env.target.buffer));
+    await writeFile(env.context, env.target, "/p/b.txt");
+    expect(env.fake.buffers).toEqual([env.replaced.buffer]);
+  });
+
+  it("a save that waits for it goes to the new file when the buffer was closed meanwhile", async () => {
+    const env = await twoOpenFiles();
+    env.duringTheWrite(() => {
+      env.target.text.insertAtPoint("typed ");
+      env.fake.editor.kill(env.target.buffer);
+      env.duringTheWrite(() => {});
+    });
+    const saveAs = writeFile(env.context, env.target, "/p/b.txt");
+    await Promise.all([saveAs, saveBuffer(env.context, env.target)]);
+    expect(env.server.calls.at(-1)!.request).toEqual({
+      path: "/p/b.txt",
+      text: "typed /p/a.txt",
+      expectedModifiedMs: 2,
+    });
   });
 });
 

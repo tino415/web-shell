@@ -149,6 +149,10 @@ export class TextBuffer implements TextContent {
     return printFileText(this.file);
   }
 
+  savedText(): string {
+    return printFileText(this.saved);
+  }
+
   slice(from: number, to: number): string {
     return this.state.sliceDoc(from, to);
   }

@@ -6,7 +6,7 @@ import { resolvePathFrom } from "../files/resolve-path";
 import { baseName, parentOf } from "../machine/paths";
 import { languageOfPath } from "./languages";
 import type { TextBuffer } from "./text-buffer.svelte";
-import { createTextBuffer, loadLanguage } from "./text-buffers";
+import { createTextBuffer, loadLanguage, textContentOf, type TextBufferSpec } from "./text-buffers";
 import { userError, type TextTarget } from "./target";
 
 export interface FileContext {
@@ -26,7 +26,7 @@ export async function findFile(context: FileContext, path: string): Promise<void
     return;
   }
   if (showBufferVisiting(editor, absolute)) return;
-  const buffer = await createTextBuffer(editor, {
+  const buffer = await openInBuffer(editor, {
     path: absolute,
     text: file?.text ?? "",
     modifiedMs: file?.modifiedMs,
@@ -40,6 +40,14 @@ function showBufferVisiting(editor: Editor, path: string): boolean {
   const open = editor.bufferVisiting(path);
   if (open) editor.show(open);
   return open !== undefined;
+}
+
+export async function openInBuffer(
+  editor: Editor,
+  file: TextBufferSpec & { path: string },
+): Promise<Buffer> {
+  const opened = await createTextBuffer(editor, file);
+  return editor.bufferVisiting(file.path) ?? opened;
 }
 
 export async function saveBuffer(context: FileContext, target: TextTarget): Promise<void> {
@@ -59,7 +67,7 @@ export async function writeFile(
   );
 }
 
-type FileOutcome = "wrote" | "reverted" | "unchanged" | "refused";
+type FileOutcome = "wrote" | "overwrote" | "reverted" | "unchanged" | "refused";
 
 interface CommandUnderWay {
   command: "save" | "save as" | "revert";
@@ -74,7 +82,11 @@ async function saveInTurn(
   save: (sameCommandFailed: boolean) => Promise<FileOutcome>,
 ): Promise<void> {
   const outcome = await inTurn(text, command, save);
-  if (outcome === "wrote") await editor.runHook("after-save-hook");
+  if (hasWritten(outcome)) await editor.runHook("after-save-hook");
+}
+
+function hasWritten(outcome: FileOutcome): boolean {
+  return outcome === "wrote" || outcome === "overwrote";
 }
 
 async function inTurn(
@@ -122,11 +134,45 @@ async function saveToPath(
   target: TextTarget,
   path: string,
 ): Promise<FileOutcome> {
-  const { buffer, text } = target;
-  const expected = path === buffer.path ? (text.modifiedMs ?? "absent") : "absent";
-  const outcome = await writeChecked(context, target, path, expected);
-  if (outcome === "wrote" && path !== buffer.path) await visitPath(target, path);
+  const { editor, buffer, text } = target;
+  if (path === buffer.path) {
+    return writeChecked(context, target, path, text.modifiedMs ?? "absent");
+  }
+  const unsaved = buffersVisiting(editor, path).find(hasUnsavedText);
+  if (unsaved) {
+    throw userError(`${unsaved.name} is open with unsaved changes; save or close it first`);
+  }
+  const outcome = await writeChecked(context, target, path, "absent");
+  if (!hasWritten(outcome)) return outcome;
+  if (outcome === "wrote") markTextsGoneFromDisk(editor, path, text.savedText());
+  if (editor.buffers.includes(buffer)) closeOthersWithNothingUnsaved(editor, path, buffer);
+  await visitPath(target, path);
   return outcome;
+}
+
+function markTextsGoneFromDisk(editor: Editor, path: string, onDisk: string): void {
+  for (const text of buffersVisiting(editor, path).map(textContentOf)) {
+    if (text?.modifiedMs !== undefined) text.markSaved(onDisk, text.modifiedMs);
+  }
+}
+
+function closeOthersWithNothingUnsaved(editor: Editor, path: string, saved: Buffer): void {
+  for (const other of buffersVisiting(editor, path)) {
+    if (!hasUnsavedText(other)) replaceBuffer(editor, other, saved);
+  }
+}
+
+function buffersVisiting(editor: Editor, path: string): Buffer[] {
+  return editor.buffers.filter((buffer) => buffer.path === path);
+}
+
+function hasUnsavedText(buffer: Buffer): boolean {
+  return buffer.modified || textContentOf(buffer)?.modified === true;
+}
+
+function replaceBuffer(editor: Editor, replaced: Buffer, by: Buffer): void {
+  if (editor.current === replaced) editor.show(by);
+  editor.kill(replaced);
 }
 
 export async function revertBuffer(context: FileContext, target: TextTarget): Promise<void> {
@@ -200,7 +246,11 @@ async function writeChecked(
   }
   text.markSaved(contents, written.modifiedMs);
   editor.message(`Wrote ${path}`);
-  return "wrote";
+  return written.hasOverwritten ? "overwrote" : "wrote";
+}
+
+interface AnsweredWrite extends WrittenFile {
+  hasOverwritten: boolean;
 }
 
 async function writeOrAsk(
@@ -208,10 +258,12 @@ async function writeOrAsk(
   path: string,
   text: string,
   expected?: ExpectedOnDisk,
-): Promise<WrittenFile | undefined> {
+): Promise<AnsweredWrite | undefined> {
   const { editor, machine } = context;
   try {
-    return await machine.call("/api/files/write", { path, text, expectedModifiedMs: expected });
+    const request = { path, text, expectedModifiedMs: expected };
+    const written = await machine.call("/api/files/write", request);
+    return { ...written, hasOverwritten: expected === undefined };
   } catch (error) {
     if (!(error instanceof MachineError)) throw error;
     if (error.code === "not-found" && (await isMissing(machine, parentOf(path)))) {
