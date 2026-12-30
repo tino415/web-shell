@@ -138,6 +138,10 @@ const parsers: { [K in ClientMessage["type"]]: ParserOf<K> } = {
     type: "turnOffNotifications",
     requestId: identifier(m, "requestId"),
   }),
+  watchSession: (m) => ({
+    type: "watchSession",
+    sessionId: m.sessionId === null ? null : identifier(m, "sessionId"),
+  }),
 };
 
 const maxIdentifierLength = 128;
