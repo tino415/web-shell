@@ -109,8 +109,8 @@ agent_answer() {
       files+=("$value")
       arguments+=("$value")
       agent_write_field "${field#@}" "$value" && continue
-      agent_send "$id" error "$agent_runtime/reply-errors"
       rm -f -- "${files[@]}"
+      agent_send "$id" error "$agent_runtime/reply-errors"
       return
     fi
     field=${field#_}
@@ -123,8 +123,8 @@ agent_answer() {
     return
   fi
   agent_run_worker "$deadline" "${arguments[@]}"
-  agent_reply "$id" "$agent_worker_status"
   ((${#files[@]} == 0)) || rm -f -- "${files[@]}"
+  agent_reply "$id" "$agent_worker_status"
 }
 
 agent_write_field() {
