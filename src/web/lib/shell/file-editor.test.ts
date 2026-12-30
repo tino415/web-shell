@@ -60,6 +60,18 @@ describe("the editor of files", () => {
       expect(await opening).toBe(true);
     });
 
+    it("does not say yet which files are open", async () => {
+      const told = vi.fn();
+      void files.openFilesAt("/x").then(told);
+      await fake.settle();
+      expect(told).not.toHaveBeenCalled();
+      await textBuffers.createTextBuffer(fake.editor, { path: "/x", text: "one" });
+      bring();
+      await vi.waitFor(() =>
+        expect(told).toHaveBeenCalledWith([expect.objectContaining({ name: "x" })]),
+      );
+    });
+
     it("runs no command that opens one", async () => {
       void fake.editor.runCommand("find-file", ["/y"]);
       void fake.editor.runCommand("scratch-buffer");

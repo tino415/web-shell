@@ -2,7 +2,14 @@ import type { Extension } from "@codemirror/state";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { createFakeEditor } from "./fake-editor";
 import { createFakeMachine, refuse } from "./fake-machine";
-import { findFile, revertBuffer, saveBuffer, scratchBuffer, writeFile } from "./file-commands";
+import {
+  findFile,
+  openFilesAt,
+  revertBuffer,
+  saveBuffer,
+  scratchBuffer,
+  writeFile,
+} from "./file-commands";
 import { languageOfMode, languageOfPath, type Language } from "./languages";
 import { currentTextTarget } from "./target";
 import { TextBuffer } from "./text-buffer.svelte";
@@ -808,6 +815,50 @@ describe("write-file and revert-buffer", () => {
     await revertBuffer(context, target);
     expect(target.text.text()).toBe("disk");
     expect(target.buffer.modified).toBe(false);
+  });
+});
+
+describe("the open files at a path", () => {
+  async function opened(...paths: string[]) {
+    const env = setup();
+    env.server.answer("/api/files/read", (request) => {
+      const { path } = request as { path: string };
+      return { path, text: path, modifiedMs: 1 };
+    });
+    for (const path of paths) await findFile(env.context, path);
+    return env;
+  }
+
+  it("are the file itself and those under a folder, not those that only start alike", async () => {
+    const { fake } = await opened("/p/app/main.ts", "/p/app/src/a.ts", "/p/app2/b.ts", "/p/app.md");
+    const names = (path: string) => openFilesAt(fake.editor, path).map(({ name }) => name);
+    expect(names("/p/app").sort()).toEqual(["a.ts", "main.ts"]);
+    expect(names("/p/app/main.ts")).toEqual(["main.ts"]);
+    expect(names("/p/ap")).toEqual([]);
+  });
+
+  it("say whether they hold unsaved text", async () => {
+    const { fake } = await opened("/p/a.txt", "/p/b.txt");
+    currentTextTarget(fake.editor).text.replaceAll("edited");
+    expect(openFilesAt(fake.editor, "/p").sort((a, b) => (a.name < b.name ? -1 : 1))).toEqual([
+      { name: "a.txt", hasUnsavedText: false, isBeingSaved: false },
+      { name: "b.txt", hasUnsavedText: true, isBeingSaved: false },
+    ]);
+  });
+
+  it("say that they are being saved until the question about it is answered", async () => {
+    const { fake, server, context } = await opened("/p/a.txt");
+    const answered = Promise.withResolvers<null>();
+    server.answer("/api/files/write", refuse("changed-on-disk", "It changed."));
+    fake.lispFunctions.set("y-or-n-p", () => answered.promise);
+    const target = currentTextTarget(fake.editor);
+    target.text.replaceAll("edited");
+    const saving = saveBuffer(context, target);
+    await vi.waitFor(() => expect(server.calls.at(-1)?.path).toBe("/api/files/write"));
+    expect(openFilesAt(fake.editor, "/p/a.txt")[0]?.isBeingSaved).toBe(true);
+    answered.resolve(null);
+    await saving;
+    expect(openFilesAt(fake.editor, "/p/a.txt")[0]?.isBeingSaved).toBe(false);
   });
 });
 

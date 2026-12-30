@@ -1,4 +1,4 @@
-import type { BlockId, BlockSummary, TerminalSize } from "../../../shared/protocol";
+import type { BlockId, BlockState, BlockSummary, TerminalSize } from "../../../shared/protocol";
 import type { OutputRenderer } from "../output/output-renderer";
 import type { RenderedOutput } from "../output/rendered-output";
 import {
@@ -8,12 +8,20 @@ import {
   type ReceivedOutput,
 } from "./received-output";
 
+export type BlockEnd = Extract<BlockState, { status: "exited" }>;
+
+interface EndAwaited {
+  blockId: BlockId;
+  tell(end: BlockEnd | "lost"): void;
+}
+
 export class BlockStore {
   blocks = $state.raw<ClientBlock[]>([]);
   private listed = false;
   private replaying = false;
   private renderQueue: ClientBlock[] = [];
   private rendering = false;
+  private endsAwaited: EndAwaited[] = [];
 
   constructor(private readonly renderer: OutputRenderer) {}
 
@@ -24,6 +32,13 @@ export class BlockStore {
   hasEnded(blockId: BlockId): boolean {
     const block = this.find(blockId);
     return block ? !block.isRunning : this.listed;
+  }
+
+  endOf(blockId: BlockId): Promise<BlockEnd | "lost"> {
+    return new Promise((tell) => {
+      this.endsAwaited.push({ blockId, tell });
+      this.tellTheEnds();
+    });
   }
 
   get isListed(): boolean {
@@ -45,6 +60,7 @@ export class BlockStore {
         return known;
       })
       .sort(byStart);
+    this.tellTheEnds();
   }
 
   replayed(): void {
@@ -66,10 +82,12 @@ export class BlockStore {
     if (!block) return;
     block.summary = summary;
     if (!this.replaying) this.renderFinished([block]);
+    this.tellTheEnds();
   }
 
   removed(blockId: BlockId): void {
     this.blocks = this.blocks.filter((block) => block.id !== blockId);
+    this.tellTheEnds();
   }
 
   resized(blockId: BlockId, size: TerminalSize): void {
@@ -82,6 +100,17 @@ export class BlockStore {
     this.renderQueue = [];
     this.listed = false;
     this.replaying = false;
+    this.tellTheEnds();
+  }
+
+  private tellTheEnds(): void {
+    const stillRunning: EndAwaited[] = [];
+    for (const awaited of this.endsAwaited) {
+      const state = this.find(awaited.blockId)?.summary.state;
+      if (state?.status === "running") stillRunning.push(awaited);
+      else awaited.tell(state ?? "lost");
+    }
+    this.endsAwaited = stillRunning;
   }
 
   private renderFinished(blocks: ClientBlock[]): void {

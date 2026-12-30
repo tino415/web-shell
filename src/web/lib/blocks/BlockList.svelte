@@ -43,6 +43,7 @@
 
   let scroller: HTMLElement;
   let content: HTMLDivElement;
+  let blockViews: HTMLElement;
   let measureCell: HTMLSpanElement;
   let stuckToBottom = $state(true);
   let lastScrollByUserAt = -Infinity;
@@ -113,6 +114,11 @@
     const ended = blocks.filter((block) => !block.isRunning).map((block) => block.id);
     untrack(() => endBlocks(ended));
   });
+
+  export function showBlock(blockId: BlockId) {
+    const position = blocks.findIndex(({ id }) => id === blockId);
+    void keepInView(() => blockViews.children[position]?.getBoundingClientRect());
+  }
 
   function endBlocks(ended: BlockId[]) {
     const { focused } = focus;
@@ -298,7 +304,7 @@
           : "Not connected: the blocks show once the shell connects."}
       </p>
     {/if}
-    <section class="blocks" aria-label="Blocks">
+    <section class="blocks" aria-label="Blocks" bind:this={blockViews}>
       {#each blocks as block (block.id)}
         <BlockView
           {block}

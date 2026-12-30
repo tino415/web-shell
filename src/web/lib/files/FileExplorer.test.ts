@@ -2,11 +2,12 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/sve
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import type { BrowsedEntry, DirectoryReading, EntryKind, FileReading } from "../../../shared/files";
 import type { MachineFacts, TargetSummary } from "../../../shared/machine";
-import type { ClientMessage, SessionSummary } from "../../../shared/protocol";
+import type { BlockSummary, ClientMessage, SessionSummary } from "../../../shared/protocol";
 import { Connection } from "../connection/connection";
 import { FakeSockets, type FakeSocket } from "../connection/fake-socket";
 import { plainOutput } from "../output/rendered-output";
 import { ShellState } from "../shell/shell-state.svelte";
+import type { OpenFile } from "../text/file-commands";
 import FileExplorer from "./FileExplorer.svelte";
 import type { FolderToOpen } from "./folder-to-open";
 import { recallFolders } from "./recent-folders";
@@ -41,6 +42,8 @@ let shell: ShellState;
 let onClose: () => void;
 let onEdit: Mock<(path: string, isStillWanted: () => boolean) => Promise<boolean>>;
 let onAddWord: Mock<(word: string) => boolean>;
+let onShowBlock: Mock<(blockId: string) => void>;
+let openInEditor: OpenFile[];
 let openOn: (folder: FolderToOpen) => Promise<void>;
 let close: () => Promise<void>;
 
@@ -70,6 +73,8 @@ beforeEach(async () => {
   onClose = vi.fn();
   onEdit = vi.fn(async () => false);
   onAddWord = vi.fn(() => true);
+  onShowBlock = vi.fn();
+  openInEditor = [];
   HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
     this.open = true;
   };
@@ -83,6 +88,8 @@ beforeEach(async () => {
     onEdit,
     onClose,
     onAddWord,
+    onShowBlock,
+    filesInEditor: { openAt: async () => openInEditor },
   });
   openOn = (folder) => rerender({ folder });
   close = () => rerender({ folder: undefined });
@@ -800,6 +807,106 @@ describe("spaces in names", () => {
       .getAllByRole("button")
       .at(-1)!;
     expect(spacesMarkedIn(crumb)).toEqual([" ", "  "]);
+  });
+});
+
+describe("New folder", () => {
+  const field = () => screen.getByRole<HTMLInputElement>("textbox", { name: "Name of the folder" });
+
+  async function askForAFolder(...entries: BrowsedEntry[]): Promise<void> {
+    await answerWith(...entries);
+    await tap("New folder");
+  }
+
+  async function submitName(name: string): Promise<void> {
+    await fireEvent.input(field(), { target: { value: name } });
+    await tap("Make folder");
+    await settle();
+    await answer({ opened: false, reason: "missing" });
+  }
+
+  async function endTheLine(exitCode: number, ...entries: BrowsedEntry[]): Promise<void> {
+    const block: BlockSummary = {
+      id: "b1",
+      sessionId: "s1",
+      line: "",
+      cwd: directory,
+      startedAt: 1,
+      size: { cols: 80, rows: 24 },
+      state: { status: "running" },
+    };
+    socket.receive({ type: "blockStarted", requestId: requestIdOf(socket.lastSent()), block });
+    await settle();
+    const state = { status: "exited", exitCode, signal: null, endedAt: 2 } as const;
+    socket.receive({ type: "blockExited", block: { ...block, state } });
+    await settle();
+    await answer(exitCode === 0 ? { opened: true, entries: [], truncated: false } : gone);
+    await answerWith(...entries);
+  }
+
+  const gone: DirectoryReading = { opened: false, reason: "missing" };
+
+  it("waits for the folder to be read", async () => {
+    expect(isOff("New folder")).toBe(true);
+    await answerWith();
+    expect(isOff("New folder")).toBe(false);
+  });
+
+  it("asks for a name with the focus in the field and the list out of reach", async () => {
+    await askForAFolder();
+    expect(document.activeElement).toBe(field());
+    expect(screen.queryByRole("list", { name: "Entries" })).toBeNull();
+    expect(isOff("Make folder")).toBe(true);
+    expect(screen.getByRole("group").textContent).toContain("in ~/src/web-shell");
+  });
+
+  it("runs the line, reads the folder again and marks the new row", async () => {
+    await askForAFolder(entry("todo.txt"));
+    await submitName("notes");
+    expect(socket.lastSent()).toMatchObject({ type: "run", line: `mkdir -- ${directory}/notes` });
+    await endTheLine(0, entry("todo.txt"), entry("notes", "directory"));
+    expect(rowNames()).toEqual(["notes, folder", "todo.txt, file"]);
+    const row = screen.getByRole("button", { name: "notes, folder" });
+    expect(row.closest(".marked")).not.toBeNull();
+    expect(document.activeElement).toBe(row);
+    expect(screen.getByRole("status").textContent).toBe("Made notes.");
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("leaves a filter alone that was opened after a slow change was put away", async () => {
+    await askForAFolder(entry("report.md"), entry("todo.txt"));
+    await submitName("notes");
+    await vi.advanceTimersByTimeAsync(2000);
+    await tap("Close");
+    await tap("Filter by name");
+    await fireEvent.input(screen.getByRole("searchbox"), { target: { value: "rep" } });
+    await endTheLine(0, entry("report.md"), entry("todo.txt"), entry("notes", "directory"));
+    expect(rowNames()).toEqual(["report.md, file"]);
+    expect(screen.getByRole("status").textContent).toBe("Made notes.");
+  });
+
+  it("shows hidden names and all files again when they would hide the new row", async () => {
+    await askForAFolder(entry("a.md"), entry("b.ts"));
+    await submitName(".cache");
+    await endTheLine(0, entry("a.md"), entry("b.ts"), entry(".cache", "directory"));
+    expect(rowNames()).toContain(".cache, folder");
+  });
+
+  it("offers the block of a line that failed", async () => {
+    await askForAFolder();
+    await submitName("notes");
+    await endTheLine(1);
+    expect(screen.getByRole("group", { name: "“notes” was not made." })).toBeTruthy();
+    await tap("Show it");
+    expect(onShowBlock).toHaveBeenCalledWith("b1");
+  });
+
+  it("goes back to the list by a step back, which leaves Files open", async () => {
+    await askForAFolder(entry("todo.txt"));
+    expect(await goBackByGesture()).toEqual({ closes: false });
+    expect(rowNames()).toEqual(["todo.txt, file"]);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "New folder" }));
+    expect(await goBackByGesture()).toEqual({ closes: true });
   });
 });
 

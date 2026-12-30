@@ -35,6 +35,7 @@
   const panelBody = recallPanelBody();
 
   let composer: Composer;
+  let blockList = $state<BlockList>();
   let composerFolded = $state(false);
   let dockHeight = $state(0);
 
@@ -54,6 +55,10 @@
   export function run(line: string) {
     wordPick.close();
     void shell.run(line);
+  }
+
+  export function showBlock(blockId: BlockId) {
+    blockList?.showBlock(blockId);
   }
 
   export function addPath(raw: string): boolean {
@@ -154,6 +159,7 @@
   <main class="main">
     {#if look}
       <BlockList
+        bind:this={blockList}
         {shell}
         {focus}
         {look}

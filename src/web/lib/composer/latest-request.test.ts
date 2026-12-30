@@ -118,6 +118,37 @@ describe("LatestRequest", () => {
     expect(request.status).toBe("waiting");
   });
 
+  describe("asking again unseen", () => {
+    async function answered() {
+      const { fetch, pending } = controlledFetch();
+      const request = new LatestRequest(fetch, timing);
+      void request.ask("a", { now: true });
+      pending[0]!.resolve("A");
+      await vi.advanceTimersByTimeAsync(0);
+      return { request, pending };
+    }
+
+    test("keeps the answer and stays ready, however slow, until the fresh one is in", async () => {
+      const { request, pending } = await answered();
+      const again = request.askAgainUnseen("a");
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(request.status).toBe("ready");
+      expect(request.answer?.result).toBe("A");
+      pending[1]!.resolve("A2");
+      await expect(again).resolves.toEqual({ query: "a", result: "A2" });
+      expect(request.answer?.result).toBe("A2");
+    });
+
+    test("is dropped by a newer question", async () => {
+      const { request, pending } = await answered();
+      const again = request.askAgainUnseen("a");
+      void request.ask("b", { now: true });
+      pending[1]!.resolve("A2");
+      await expect(again).resolves.toBeNull();
+      expect(request.status).toBe("waiting");
+    });
+  });
+
   test("cancel drops what is in flight", async () => {
     const { fetch, pending } = controlledFetch();
     const request = new LatestRequest(fetch, timing);

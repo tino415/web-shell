@@ -2,11 +2,14 @@
   import { tick, untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import type { BrowsedEntry, UnopenedReason } from "../../../shared/files";
+  import type { BlockId } from "../../../shared/protocol";
   import { shortPath } from "../paths/short-path";
   import type { ShellState } from "../shell/shell-state.svelte";
   import { childOf, crumbsOf } from "./crumbs";
+  import { EntryChange, type EndedChange, type FilesInEditor } from "./entry-change.svelte";
   import { kindWords, metaOf } from "./entry-format";
   import EntryIcon from "./EntryIcon.svelte";
+  import EntryPanel from "./EntryPanel.svelte";
   import { FileExplorerState } from "./file-explorer.svelte";
   import { FileViewerState } from "./file-viewer.svelte";
   import FileName from "./FileName.svelte";
@@ -20,16 +23,24 @@
   interface Props {
     shell: ShellState;
     folder: FolderToOpen | undefined;
+    filesInEditor: FilesInEditor;
     onRun(line: string): void;
     onEdit(path: string, isStillWanted: () => boolean): Promise<boolean>;
     onClose(): void;
     onAddWord(word: string): boolean;
+    onShowBlock(blockId: BlockId): void;
   }
 
-  let { shell, folder, onRun, onEdit, onClose, onAddWord }: Props = $props();
+  let { shell, folder, filesInEditor, onRun, onEdit, onClose, onAddWord, onShowBlock }: Props =
+    $props();
 
   const explorer = new FileExplorerState((targetId, path) => shell.browse(targetId, path));
   const viewer = new FileViewerState((targetId, path) => shell.readFile(targetId, path));
+  const change = new EntryChange(
+    untrack(() => shell),
+    untrack(() => filesInEditor),
+    showWhatChanged,
+  );
   const added = new SvelteSet<string>();
 
   const whyUnopened: Record<UnopenedReason, string> = {
@@ -42,11 +53,13 @@
   let dialog: HTMLDialogElement;
   let trail: HTMLOListElement;
   let entries: HTMLUListElement;
+  let newFolder = $state<HTMLButtonElement>();
   let search = $state<HTMLInputElement>();
   let shown = $state.raw<FolderToOpen | undefined>();
   let followedSession: string | undefined;
   let followed: string | undefined;
-  let lastRead = $state<string | undefined>();
+  let marked = $state<string | undefined>();
+  let said = $state("");
   let asked = $state.raw<BrowsedEntry | undefined>();
   let pressedOutside = false;
 
@@ -61,6 +74,7 @@
   const listing = $derived(explorer.listing);
   const opened = $derived(listing.shows === "entries");
   const reading = $derived(viewer.file !== undefined);
+  const panel = $derived(reading ? undefined : change.panel);
   const addedCount = $derived(
     added.size === 0 ? "" : added.size === 1 ? "1 path added" : `${added.size} paths added`,
   );
@@ -98,13 +112,21 @@
     entries.scrollTop = 0;
   });
 
+  let panelWasOpen = false;
+  $effect(() => {
+    const isOpen = panel !== undefined;
+    if (panelWasOpen && !isOpen && shown && !reading) untrack(focusAfterThePanel);
+    panelWasOpen = isOpen;
+  });
+
   function openOn(wanted: FolderToOpen) {
     if (shown) leaveTheFolder();
     shown = wanted;
     followedSession = shell.sessionId;
     if (!dialog.open) dialog.showModal();
     followed = sessionDirectory;
-    lastRead = undefined;
+    marked = undefined;
+    said = "";
     added.clear();
     explorer.open(wanted.targetId, wanted.path);
   }
@@ -118,6 +140,7 @@
   function leaveTheFolder() {
     rememberTheFolder();
     asked = undefined;
+    change.putAway();
     viewer.leave();
     explorer.leave();
   }
@@ -155,11 +178,15 @@
   }
 
   async function backToTheFolder() {
-    lastRead = viewer.path;
-    if (!rowPaths().includes(lastRead)) explorer.drawAll();
+    marked = viewer.path;
+    if (!rowPaths().includes(marked)) explorer.drawAll();
     viewer.leave();
     await tick();
-    const row = entries.querySelector<HTMLElement>(".last-read .entry");
+    focusTheMarkedRow();
+  }
+
+  function focusTheMarkedRow() {
+    const row = entries.querySelector<HTMLElement>(".marked .entry");
     (row ?? entries).focus();
   }
 
@@ -169,7 +196,8 @@
   }
 
   function stepBack(event: Event) {
-    if (reading) void backToTheFolder();
+    if (panel) change.putAway();
+    else if (reading) void backToTheFolder();
     else if (explorer.showsPlaces || explorer.filtersByName) showPlainList();
     else return;
     event.preventDefault();
@@ -227,7 +255,41 @@
     const word = spellFromSession(path, { directory: sessionDirectory, home });
     if (!onAddWord(word)) return onClose();
     added.add(path);
+    said = "";
     rememberTheFolder();
+  }
+
+  function askForAFolderName() {
+    const { sessionId } = shell;
+    if (shown === undefined || sessionId === undefined) return;
+    marked = undefined;
+    const { path, entries, showsHidden } = explorer;
+    change.askForAFolderName({
+      targetId: shown.targetId,
+      sessionId,
+      path,
+      entries,
+      showsHidden,
+    });
+  }
+
+  async function showWhatChanged({ folder, says, changedName }: EndedChange) {
+    said = says;
+    if (!isShown(folder)) return;
+    await explorer.readAgain();
+    if (changedName === undefined || !isShown(folder)) return;
+    if (change.panel !== undefined) explorer.reveal(changedName);
+    marked = childOf(folder.path, changedName);
+  }
+
+  function isShown({ targetId, path }: EndedChange["folder"]): boolean {
+    return shown?.targetId === targetId && explorer.path === path;
+  }
+
+  function focusAfterThePanel() {
+    if (marked !== undefined) focusTheMarkedRow();
+    else if (newFolder) newFolder.focus({ preventScroll: true });
+    else focusTheList();
   }
 
   function changeDirectory() {
@@ -254,7 +316,11 @@
   onclick={closeOnBackdrop}
 >
   <div class={["sheet", { filtering: explorer.filtersByName }]}>
-    <div class="browser" inert={reading} aria-hidden={reading}>
+    <div
+      class="browser"
+      inert={reading || panel !== undefined}
+      aria-hidden={reading || panel !== undefined}
+    >
       <div class="head">
         <h2>Files</h2>
         <button
@@ -369,7 +435,7 @@
         {:else}
           {#each listing.rows as entry}
             {const path = $derived(childOf(explorer.path, entry.name))}
-            <li class={["item", { "last-read": path === lastRead }]}>
+            <li class={["item", { marked: path === marked }]}>
               <button
                 type="button"
                 class="entry"
@@ -472,6 +538,15 @@
             {added.has(explorer.path) ? "✓ Added" : "Add path"}
           </button>
           <button
+            bind:this={newFolder}
+            type="button"
+            class="add"
+            disabled={!opened}
+            onclick={askForAFolderName}
+          >
+            New folder
+          </button>
+          <button
             type="button"
             class="go"
             disabled={!opened || added.size > 0 || explorer.path === sessionDirectory}
@@ -492,7 +567,10 @@
         {onClose}
       />
     {/if}
-    <span class="announced" role="status">{addedCount}</span>
+    {#if panel}
+      <EntryPanel {change} {panel} {home} {onShowBlock} />
+    {/if}
+    <span class="announced" role="status">{said || addedCount}</span>
   </div>
 </dialog>
 
@@ -716,7 +794,7 @@
     border-block-end: 1px solid color-mix(in srgb, var(--color-border) 50%, transparent);
   }
 
-  .item.last-read {
+  .item.marked {
     box-shadow: inset 3px 0 0 var(--color-accent);
   }
 
@@ -878,6 +956,7 @@
   .go {
     flex: 1 1 0;
     min-block-size: var(--size-tap);
+    padding: 0 var(--space-1);
     border: 1px solid var(--color-border);
     border-radius: var(--radius);
     background: var(--color-raised);
@@ -898,7 +977,8 @@
   }
 
   @container (max-height: 36rem) {
-    .sheet.filtering {
+    .sheet.filtering,
+    .sheet:has(:global(.naming)) {
       block-size: 100%;
     }
 

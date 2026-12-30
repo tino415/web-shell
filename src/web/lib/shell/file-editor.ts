@@ -10,11 +10,13 @@ import {
 } from "../machine/socket-machine";
 import { textFeature } from "../text";
 import {
+  openFilesAt,
   openInBuffer,
   readFile,
   resolvePath,
   showFile,
   type FileContext,
+  type OpenFile,
 } from "../text/file-commands";
 import { textContentOf } from "../text/text-buffers";
 import { textBufferKind, type SavedText } from "../text/text-kind";
@@ -23,6 +25,7 @@ import { serverIsUnreachable } from "./shell-feature";
 export interface FileEditor {
   views: Record<string, BufferView>;
   open(path: string, isStillWanted: () => boolean): Promise<boolean>;
+  openFilesAt(path: string): Promise<OpenFile[]>;
 }
 
 interface Surroundings {
@@ -49,6 +52,10 @@ export async function installFileEditor(
     open: async (path, isStillWanted) => {
       await filesAreBack;
       return isStillWanted() && openExisting({ editor, machine }, path, isStillWanted);
+    },
+    openFilesAt: async (path) => {
+      await filesAreBack;
+      return openFilesAt(editor, path);
     },
   };
 }

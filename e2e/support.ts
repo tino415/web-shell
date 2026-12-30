@@ -340,4 +340,9 @@ export async function phoneKeyboardOn(page: Page): Promise<PhoneKeyboard> {
   return new PhoneKeyboard(await page.context().newCDPSession(page));
 }
 
+export async function tap(at: Locator): Promise<void> {
+  if (test.info().project.use.hasTouch) await at.tap();
+  else await at.click();
+}
+
 export { expect };

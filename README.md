@@ -40,8 +40,9 @@ are any. No shell starts by itself.
 The folder button in the header opens Files, as `C-x d` does: a sheet that walks
 a machine's folders from the one of the shell or the file on screen, and from
 home with neither. It needs no shell. A tap on a folder enters it. While the
-last shell used runs on that machine "cd here" runs a `cd` to it. A tap on a
-file opens it in the editor. A file the editor refuses shows in a viewer
+last shell used runs on that machine "cd here" runs a `cd` to it. There New
+folder makes a folder, as a line in that shell with the full path: `mkdir`. A
+tap on a file opens it in the editor. A file the editor refuses shows in a viewer
 instead: the first 128 kB of its text, with Previous and Next for the files
 beside it. The plus on a row adds the path to the command line and leaves the
 sheet open for the next one. The list narrows to one file ending or to a part of
