@@ -58,6 +58,7 @@ function renderBlock(
     remove: () => {},
     toggleFullScreen: () => {},
     typed: () => {},
+    composed: () => false,
     focus: () => {},
     alternateScreen: () => {},
     fitted: () => {},

@@ -52,4 +52,35 @@ describe("BlockFocus", () => {
     expect(focus.key("ArrowLeft", false)).toBe("\x1b[1;3D");
     expect(focus.alt).toBe(false);
   });
+
+  it("keeps Ctrl for the letter when the terminal answers the program first", () => {
+    const focus = new BlockFocus();
+    focus.toggleModifier("ctrl");
+    expect(focus.typed("\x1b[I")).toBe("\x1b[I");
+    expect(focus.typed("\x1b[>0;276;0c")).toBe("\x1b[>0;276;0c");
+    expect(focus.typed("x")).toBe("\x18");
+    expect(focus.typed("x")).toBe("x");
+  });
+
+  it("takes the letter a keyboard still composes once Ctrl is on, after the ones it held", () => {
+    const focus = new BlockFocus();
+    expect(focus.chordIn("ab", "a")).toBeUndefined();
+    focus.toggleModifier("ctrl");
+    expect(focus.chordIn("a", "ab")).toBeUndefined();
+    expect(focus.chordIn("abx", "ab")).toBe("ab\x18");
+    expect(focus.ctrl).toBe(false);
+  });
+
+  it("keeps Ctrl for the next letter when the keyboard finishes the word it held", () => {
+    const focus = new BlockFocus();
+    focus.toggleModifier("ctrl");
+    expect(focus.typed("cat", "cat")).toBe("cat");
+    expect(focus.typed("x")).toBe("\x18");
+  });
+
+  it("sends the held letters as the keyboard corrected them", () => {
+    const focus = new BlockFocus();
+    focus.toggleModifier("ctrl");
+    expect(focus.chordIn("the ", "teh")).toBe("the\x00");
+  });
 });

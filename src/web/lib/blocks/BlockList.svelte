@@ -257,7 +257,12 @@
         focus.toggleFullScreen(id);
         if (leaving) shell.resizeBlock(id, shell.terminalSize);
       },
-      typed: (data) => shell.input(id, focus.typed(data)),
+      typed: (data, held) => shell.input(id, focus.typed(data, held)),
+      composed: (unsent, held) => {
+        const chord = focus.chordIn(unsent, held);
+        if (chord !== undefined) shell.input(id, chord);
+        return chord !== undefined;
+      },
       focus: () => focus.focus(id),
       alternateScreen: (active) => {
         const wasFullScreen = focus.isFullScreen(id);

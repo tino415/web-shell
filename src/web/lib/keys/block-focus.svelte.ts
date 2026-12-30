@@ -65,8 +65,15 @@ export class BlockFocus {
     this[modifier] = !this[modifier];
   }
 
-  typed(data: string): string {
-    return applyModifiers(data, this.takeModifiers());
+  typed(data: string, held = ""): string {
+    const letters = data.slice(held.length);
+    if (letters === "" || isTerminalAnswer(data)) return data;
+    return data.slice(0, held.length) + applyModifiers(letters, this.takeModifiers());
+  }
+
+  chordIn(unsent: string, held: string): string | undefined {
+    if (unsent.length <= held.length || !(this.ctrl || this.alt)) return undefined;
+    return this.typed(unsent, held);
   }
 
   key(key: BarKey, applicationCursor: boolean): string {
@@ -79,4 +86,8 @@ export class BlockFocus {
     this.alt = false;
     return modifiers;
   }
+}
+
+function isTerminalAnswer(data: string): boolean {
+  return data.length > 1 && data.startsWith("\x1b");
 }
