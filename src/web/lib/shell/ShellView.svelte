@@ -128,7 +128,7 @@
     if (wordPick.current === undefined) composerFolded = false;
   }
 
-  function putBack(line: string) {
+  export function putBack(line: string) {
     showComposer();
     composer.replaceLine(line);
   }

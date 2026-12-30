@@ -72,6 +72,8 @@ beforeEach(async () => {
       onOpenFolder: () => undefined,
       fileEditorLoaded: async () => true,
       onOpenSettings: () => undefined,
+      onRunLine: () => undefined,
+      onInsertLine: () => undefined,
       onLogOut: async () => undefined,
       unsavedInBrowser: () => [],
       onInstalled,

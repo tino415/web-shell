@@ -2,13 +2,15 @@ import type { Connection } from "../connection/connection";
 import type { FolderToOpen } from "../files/folder-to-open";
 import { resolvePathFrom } from "../files/resolve-path";
 import { completionFrom, type Candidate, type Editor, type Feature } from "../kernel";
+import { wrongType } from "../kernel/natives/arguments";
 import { yOrNo } from "../kernel/parameter-readers";
-import { LispError, type NativeFunction } from "../lisp/contract";
+import { LispError, type NativeFunction, type Parameter } from "../lisp/contract";
 import type { LispValue } from "../lisp/values";
 import { placeOf, socketMachine } from "../machine/socket-machine";
 import { slideLists, type SlideList } from "../picker/slide-list";
 import { textSizes, type TextSize } from "../terminal/text-size";
 import type { TargetSummary } from "../../../shared/machine";
+import { lineWithWords, takesWords } from "./line-with-words";
 import { machineStatus } from "./machine-status";
 import type { UnsavedText } from "./saved-buffers";
 import { isSessionBuffer, SessionBuffers } from "./session-buffers";
@@ -23,6 +25,8 @@ export interface ShellFeatureOptions {
   onSlideList(list: SlideList): void;
   onOpenFolder(folder: FolderToOpen): void;
   onOpenSettings(): void;
+  onRunLine(line: string): void;
+  onInsertLine(line: string): void;
   fileEditorLoaded(): Promise<boolean>;
   onLogOut(): Promise<void>;
   unsavedInBrowser(): UnsavedText[];
@@ -40,6 +44,9 @@ export function shellFeature(options: ShellFeatureOptions): Feature {
       const buffers = new SessionBuffers(editor, options.shell);
       for (const command of shellCommands(editor, buffers, options)) {
         editor.lisp.defineFunction({ category: "Shell", ...command, interactive: true });
+      }
+      for (const shellFunction of shellFunctions(editor, options)) {
+        editor.lisp.defineFunction({ category: "Shell", ...shellFunction });
       }
       await editor.load(shellSource, "shell.lisp");
       options.onInstalled(buffers);
@@ -141,11 +148,56 @@ function shellCommands(
       doc: "End the login on this device.",
       parameters: [],
       run: async () => {
+        if (editor.loading)
+          throw refused("Log out waits until the init file has loaded. Quit stops it.");
         const doubt = doubtAboutLoggingOut(editor, unsavedInBrowser());
         if (doubt === undefined || (await yOrNo(editor, doubt))) await onLogOut();
       },
     },
   ];
+}
+
+function shellFunctions(editor: Editor, options: ShellFeatureOptions): NativeFunction[] {
+  const lineOf = (given: LispValue[]) => lineForTheShell(editor, options.shell, given);
+  const parameters: Parameter[] = [
+    { name: "line", kind: "string" },
+    { name: "words", kind: "expression", rest: true },
+  ];
+  return [
+    {
+      name: "shell-run",
+      doc: "Run LINE in the shell used last, as if typed there, with each of WORDS quoted behind it.",
+      parameters,
+      run: (...given) => options.onRunLine(lineOf(given)),
+    },
+    {
+      name: "shell-insert",
+      doc: "Put LINE, with each of WORDS quoted behind it, on the command line without running it.",
+      parameters,
+      run: (...given) => options.onInsertLine(lineOf(given)),
+    },
+  ];
+}
+
+function lineForTheShell(editor: Editor, shell: ShellState, given: LispValue[]): string {
+  if (editor.loading) throw refused("Nothing runs in a shell while the init file loads.");
+  if (!shell.isConnected) throw refused(serverIsUnreachable);
+  if (!shell.session)
+    throw refused("No shell is in use. Open one with New shell or under Buffers.");
+  const [line = "", ...words] = given.map(textOrNumber);
+  if (words.length > 0 && !takesWords(line))
+    throw refused("The line takes no words: it ends in an open quote, an operator or a comment.");
+  return lineWithWords(line, words);
+}
+
+function textOrNumber(value: LispValue): string {
+  if (typeof value === "string") return value;
+  if (typeof value === "number") return String(value);
+  throw wrongType("stringp", value);
+}
+
+function refused(why: string): LispError {
+  return new LispError("user-error", why);
 }
 
 function openedOnceLoaded(

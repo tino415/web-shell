@@ -213,9 +213,14 @@
     return document.querySelector('dialog[open], [role="dialog"]') !== null;
   }
 
-  function runFromFiles(line: string) {
+  export function runInShell(line: string) {
     buffers.showSession();
     shellView.run(line);
+  }
+
+  export function insertInShell(line: string) {
+    buffers.showSession();
+    shellView.putBack(line);
   }
 
   function addPathFromFiles(raw: string): boolean {
@@ -357,7 +362,7 @@
 <FileExplorer
   {shell}
   {folder}
-  onRun={runFromFiles}
+  onRun={runInShell}
   onEdit={openFromFiles}
   onClose={() => (folder = undefined)}
   onAddWord={addPathFromFiles}
