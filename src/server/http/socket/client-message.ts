@@ -1,5 +1,10 @@
 import { maxLineLength } from "../../../shared/line-limit";
-import type { BlockSignal, ClientMessage, TerminalSize } from "../../../shared/protocol";
+import type {
+  BlockSignal,
+  ClientMessage,
+  DeviceSubscription,
+  TerminalSize,
+} from "../../../shared/protocol";
 import { textWriteLimit, type ExpectedOnDisk } from "../../../shared/text-files";
 
 export interface RefusedRequest {
@@ -122,6 +127,17 @@ const parsers: { [K in ClientMessage["type"]]: ParserOf<K> } = {
     requestId: identifier(m, "requestId"),
     line: line(m),
   }),
+  notificationKey: (m) => ({ type: "notificationKey", requestId: identifier(m, "requestId") }),
+  turnOnNotifications: (m) => ({
+    type: "turnOnNotifications",
+    requestId: identifier(m, "requestId"),
+    subscription: deviceSubscription(m.subscription),
+    sayHello: yesOrNo(m, "sayHello"),
+  }),
+  turnOffNotifications: (m) => ({
+    type: "turnOffNotifications",
+    requestId: identifier(m, "requestId"),
+  }),
 };
 
 const maxIdentifierLength = 128;
@@ -129,6 +145,9 @@ const maxPathLength = 4096;
 const maxInputLength = 256 * 1024;
 const maxHistoryLimit = 1000;
 const maxTerminalDimension = 1000;
+const maxEndpointLength = 2048;
+const publicKeyBytes = 65;
+const authSecretBytes = 16;
 const blockSignals: readonly BlockSignal[] = ["INT", "TERM", "KILL", "HUP", "QUIT"];
 
 class InvalidField extends Error {
@@ -171,6 +190,37 @@ function expectedOnDisk(value: unknown): ExpectedOnDisk {
 function absolutePath(fields: Fields, name: string): string {
   const value = text(fields, name, maxPathLength);
   if (!value.startsWith("/") || value.includes("\0")) throw new InvalidField();
+  return value;
+}
+
+function deviceSubscription(value: unknown): DeviceSubscription {
+  if (!isRecord(value) || !isRecord(value.keys)) throw new InvalidField();
+  return {
+    endpoint: httpsUrl(value, "endpoint"),
+    keys: {
+      p256dh: base64Url(value.keys, "p256dh", publicKeyBytes),
+      auth: base64Url(value.keys, "auth", authSecretBytes),
+    },
+  };
+}
+
+function httpsUrl(fields: Fields, name: string): string {
+  const value = text(fields, name, maxEndpointLength);
+  if (!URL.canParse(value) || new URL(value).protocol !== "https:") throw new InvalidField();
+  return value;
+}
+
+function base64Url(fields: Fields, name: string, bytes: number): string {
+  const value = text(fields, name, Math.ceil((bytes * 4) / 3));
+  if (!/^[A-Za-z0-9_-]+$/.test(value) || Buffer.from(value, "base64url").length !== bytes) {
+    throw new InvalidField();
+  }
+  return value;
+}
+
+function yesOrNo(fields: Fields, name: string): boolean {
+  const value = fields[name];
+  if (typeof value !== "boolean") throw new InvalidField();
   return value;
 }
 

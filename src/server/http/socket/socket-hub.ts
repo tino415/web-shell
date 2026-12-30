@@ -12,6 +12,7 @@ import type {
 } from "../../../shared/protocol";
 import { textWriteLimit, type FileRefusal } from "../../../shared/text-files";
 import type { Completer } from "../../completion/completer";
+import type { Notifications } from "../../notifications/notifications";
 import { Refusal } from "../../session/refusal";
 import type { SavedCommands } from "../../session/saved-commands";
 import type { SessionEvent, SessionManager } from "../../session/session-manager";
@@ -21,6 +22,7 @@ import { parseClientMessage } from "./client-message";
 export interface SocketHubOptions {
   sessions: SessionManager;
   savedCommands: SavedCommands;
+  notifications: Pick<Notifications, "key" | "turnOn" | "turnOff">;
   completer: Completer;
   user: string;
   isLoginCurrent: (loginId: string) => boolean;
@@ -140,7 +142,7 @@ export class SocketHub {
   }
 
   private async dispatch(client: Client, message: ClientMessage): Promise<void> {
-    const { sessions } = this.options;
+    const { sessions, notifications } = this.options;
     switch (message.type) {
       case "createSession":
         return this.createSession(client, message);
@@ -200,6 +202,17 @@ export class SocketHub {
         return this.ok(client, message.requestId);
       case "forgetCommand":
         await this.options.savedCommands.forget(message.line);
+        return this.ok(client, message.requestId);
+      case "notificationKey":
+        if (!this.options.isLoginCurrent(client.loginId)) return closeAsLoggedOut(client);
+        return this.notificationKey(client, message);
+      case "turnOnNotifications":
+        if (!this.options.isLoginCurrent(client.loginId)) return closeAsLoggedOut(client);
+        await notifications.turnOn(client.loginId, message.subscription, message.sayHello);
+        return this.ok(client, message.requestId);
+      case "turnOffNotifications":
+        if (!this.options.isLoginCurrent(client.loginId)) return closeAsLoggedOut(client);
+        await notifications.turnOff(client.loginId);
         return this.ok(client, message.requestId);
     }
   }
@@ -308,6 +321,14 @@ export class SocketHub {
       target.makeDirectory(message.path),
     );
     this.send(client, { type: "directoryMade", requestId: message.requestId, making });
+  }
+
+  private async notificationKey(
+    client: Client,
+    { requestId }: MessageOfType<"notificationKey">,
+  ): Promise<void> {
+    const key = await this.options.notifications.key();
+    this.send(client, { type: "notificationKey", requestId, key });
   }
 
   private async onMachine<Answer>(

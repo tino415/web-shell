@@ -1,11 +1,13 @@
-import { mkdir, rm } from "node:fs/promises";
+import { mkdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { emptyCompletion } from "../../../shared/completion";
 import type { DirectoryReading, FileReading, FolderMeasuring } from "../../../shared/files";
 import { maxLineLength } from "../../../shared/line-limit";
 import { websocketPath, type ClientMessage, type SessionSummary } from "../../../shared/protocol";
 import { textWriteLimit } from "../../../shared/text-files";
+import { subscriptionsPath } from "../../notifications/subscriptions";
+import { FakeDevice, signedClaims } from "../../notifications/test-support";
 import { FakeTarget } from "../../session/fake-target";
 import { TestClient, startTestServer, testOrigin, type TestServer } from "../test-support";
 import { loggedOutCloseCode } from "./socket-hub";
@@ -659,6 +661,59 @@ describe("saved commands", () => {
       requestId: "save",
       message: "An empty line cannot be saved.",
     });
+  });
+});
+
+describe("notifications", () => {
+  const phone = new FakeDevice("phone");
+  const keptDevices = async () =>
+    JSON.parse(await readFile(subscriptionsPath(server.home), "utf8")) as unknown[];
+
+  function turnOn(client: TestClient, requestId: string, sayHello = true): void {
+    client.send({
+      type: "turnOnNotifications",
+      requestId,
+      subscription: phone.subscription,
+      sayHello,
+    });
+  }
+
+  test("a client asks for the key, turns them on and off", async () => {
+    const client = await connect();
+    client.send({ type: "notificationKey", requestId: "key" });
+    const { key } = await client.waitFor("notificationKey");
+    turnOn(client, "on");
+    await client.waitFor("ok", (message) => message.requestId === "on");
+
+    const [post] = server.pushService.posts;
+    expect(signedClaims(post!, key)).toMatchObject({ sub: "mailto:web-shell@localhost" });
+    expect(phone.read(post!)).toMatchObject({ title: "Notifications are on" });
+    expect(await keptDevices()).toHaveLength(1);
+
+    client.send({ type: "turnOffNotifications", requestId: "off" });
+    await client.waitFor("ok", (message) => message.requestId === "off");
+    expect(await keptDevices()).toEqual([]);
+  });
+
+  test("a first notification that cannot be sent is answered with the reason", async () => {
+    const client = await connect();
+    server.pushService.answerWith(500);
+    turnOn(client, "on");
+
+    expect(await client.waitFor("failed")).toEqual({
+      type: "failed",
+      requestId: "on",
+      message: "The first notification could not be sent, so this stays off. Try again later.",
+    });
+  });
+
+  test("a logout forgets the device", async () => {
+    const client = await connect();
+    turnOn(client, "on", false);
+    await client.waitFor("ok");
+    await server.post("/api/auth/logout", {}, { Cookie: cookie });
+
+    await vi.waitFor(async () => expect(await keptDevices()).toEqual([]));
   });
 });
 

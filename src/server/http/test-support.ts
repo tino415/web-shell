@@ -8,6 +8,7 @@ import type { ServerMessage } from "../../shared/protocol";
 import { websocketPath } from "../../shared/protocol";
 import type { Completer } from "../completion/completer";
 import type { Config } from "../config";
+import { FakePushService } from "../notifications/test-support";
 import { FakeTarget } from "../session/fake-target";
 import type { PasskeyCeremony } from "./auth/ceremony";
 import { issueEnrollCode } from "./auth/enroll-codes";
@@ -76,6 +77,7 @@ export interface TestServer {
   clock: Clock;
   target: FakeTarget;
   completer: SlowCompleter;
+  pushService: FakePushService;
   server: RunningServer;
   restart(): Promise<void>;
   close(): Promise<void>;
@@ -96,6 +98,7 @@ export async function startTestServer(
   const clock = new Clock();
   const target = new FakeTarget();
   const completer = new SlowCompleter();
+  const pushService = new FakePushService();
   const start = () =>
     startServer({
       config: {
@@ -112,6 +115,7 @@ export async function startTestServer(
       ceremony: new FakeCeremony(),
       user: "owner",
       now: clock.now,
+      fetch: pushService.fetch,
       ...overrides.options,
     });
 
@@ -122,6 +126,7 @@ export async function startTestServer(
     clock,
     target,
     completer,
+    pushService,
     server: await start(),
     async restart() {
       await testServer.server.close();

@@ -6,6 +6,8 @@ import type { Duplex } from "node:stream";
 import { websocketPath } from "../../shared/protocol";
 import type { Completer } from "../completion/completer";
 import { preparePrivateHome, type Config } from "../config";
+import { Notifications } from "../notifications/notifications";
+import { subjectOf } from "../notifications/push-request";
 import { HistoryFile, historyPath, type History } from "../session/history";
 import { SavedCommands, savedCommandsPath } from "../session/saved-commands";
 import { SessionManager } from "../session/session-manager";
@@ -31,6 +33,7 @@ export interface ServerOptions {
   loginCheckIntervalMs?: number;
   completionTimeoutMs?: number;
   authAttempts?: AttemptBudget;
+  fetch?: typeof fetch;
 }
 
 const authAttemptsPerAddress: AttemptBudget = { burst: 30, refillMs: 2000 };
@@ -59,12 +62,20 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     now,
   });
   const savedCommands = await SavedCommands.open(savedCommandsPath(config.home), now);
+  const isLoginCurrent = (loginId: string) => auth.isLoginCurrent(loginId);
+  const notifications = await Notifications.open({
+    home: config.home,
+    subject: subjectOf(config.origin),
+    isLoginCurrent,
+    fetch: options.fetch ?? fetch,
+  });
   const hub = new SocketHub({
     sessions,
     savedCommands,
+    notifications,
     completer: options.completer,
     user,
-    isLoginCurrent: (loginId) => auth.isLoginCurrent(loginId),
+    isLoginCurrent,
     loginCheckIntervalMs: options.loginCheckIntervalMs,
     pingIntervalMs: options.pingIntervalMs,
     completionTimeoutMs: options.completionTimeoutMs,
@@ -78,7 +89,12 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     authAttempts: new AttemptLimit(options.authAttempts ?? authAttemptsPerAddress, now),
     cookie,
     webRoot: options.webRoot,
-    onLogout: (login) => hub.closeLogin(login.hash),
+    onLogout: ({ hash }) => {
+      hub.closeLogin(hash);
+      notifications.turnOff(hash).catch((error: unknown) => {
+        console.error("web-shell: could not forget the device of a login:", messageOf(error));
+      });
+    },
   });
 
   const server = createAdaptorServer({ fetch: app.fetch }) as Server;
@@ -93,7 +109,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       cookie,
       hub,
     }).catch((error: unknown) => {
-      console.error("web-shell: upgrade failed:", error instanceof Error ? error.message : error);
+      console.error("web-shell: upgrade failed:", messageOf(error));
       refuseUpgrade(socket, 500);
     });
   });
@@ -104,6 +120,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   return {
     port,
     async close() {
+      notifications.close();
       await hub.close();
       await new Promise<void>((resolve) => {
         server.close(() => resolve());
@@ -140,6 +157,10 @@ function refuseUpgrade(socket: Duplex, status: number): void {
   socket.end(
     `HTTP/1.1 ${status} ${STATUS_CODES[status]}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`,
   );
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 function pathOf(url: string | undefined): string {
