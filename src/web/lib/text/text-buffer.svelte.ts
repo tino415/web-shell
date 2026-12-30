@@ -326,9 +326,7 @@ export class TextBuffer implements TextContent {
   }
 
   private updateModified(): void {
-    const modified = !isSameFileText(this.file, this.saved);
-    if (modified === this.modified) return;
-    this.modified = modified;
-    for (const listener of this.modifiedListeners) listener(modified);
+    this.modified = !isSameFileText(this.file, this.saved);
+    for (const listener of this.modifiedListeners) listener(this.modified);
   }
 }
