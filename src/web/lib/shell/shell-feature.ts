@@ -119,6 +119,12 @@ function shellCommands(
       doc: "Show the *scratch* buffer.",
       parameters: [],
     }),
+    openedOnceLoaded(editor, options, {
+      name: "edit-init-file",
+      label: "Init file",
+      doc: "Open the file with your own commands.",
+      parameters: [],
+    }),
     {
       name: "machines-and-settings",
       label: "Machines and settings",

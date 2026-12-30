@@ -39,6 +39,7 @@ describe("MenuSheet", () => {
       "Buffers",
       "Keys",
       "Messages",
+      "Init file",
       "Machines and settings",
       "Log out",
     ]);
@@ -60,6 +61,7 @@ describe("MenuSheet", () => {
     ["Buffers", "list-buffers"],
     ["Keys", "describe-bindings"],
     ["Messages", "view-messages"],
+    ["Init file", "edit-init-file"],
     ["Machines and settings", "machines-and-settings"],
     ["Log out", "log-out"],
   ])("%s closes the menu and runs %s", async (label, command) => {

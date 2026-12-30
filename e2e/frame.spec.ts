@@ -286,6 +286,7 @@ test("Each row of the menu shows its key and runs its command", async ({ shell }
     /^Buffers\s*C-x C-b$/,
     /^Keys\s*C-h b$/,
     /^Messages\s*C-h e$/,
+    /^Init file\s*$/,
     /^Machines and settings\s*$/,
     /^Log out\s*$/,
   ]);

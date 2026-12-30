@@ -22,6 +22,7 @@ import {
 } from "../text/file-commands";
 import { textContentOf } from "../text/text-buffers";
 import { textBufferKind, type SavedText } from "../text/text-kind";
+import { installInitFile } from "./init-file";
 import { serverIsUnreachable } from "./shell-feature";
 
 export interface FileEditor {
@@ -43,12 +44,14 @@ export async function installFileEditor(
   const machine = socketMachine(machines);
   const feature = textFeature({ machine });
   await feature.install(editor);
+  installInitFile({ editor, machine });
   editor.registerParameterReader(
     "file",
     fileNameReader(onceItsMachinesAreNamed(machine, machines), () => knownHomeOf(machines)),
   );
   const waitForTheFiles = waitingFor(filesAreBack, machines.connection);
-  for (const name of ["find-file", "scratch-buffer"]) runOnceBack(editor, name, waitForTheFiles);
+  for (const name of ["find-file", "scratch-buffer", "edit-init-file"])
+    runOnceBack(editor, name, waitForTheFiles);
   editor.registerBufferKind(keepingUnsavedText(editor, machine));
   return {
     views: feature.views ?? {},

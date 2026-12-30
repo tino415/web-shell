@@ -237,16 +237,19 @@ describe("opening a file before the file editor has loaded", () => {
     fake = await FakeShell.with([], { fileEditorLoaded: () => fileEditorLoaded });
   });
 
-  it.each(["find-file", "scratch-buffer"])("%s waits and then runs", async (name) => {
-    const run = vi.fn();
-    void fake.editor.runCommand(name);
-    await fake.settle();
-    fake.editor.lisp.defineFunction({ name, doc: "", parameters: [], interactive: true, run });
-    expect(run).not.toHaveBeenCalled();
-    loaded(true);
-    await fake.settle();
-    expect(run).toHaveBeenCalledOnce();
-  });
+  it.each(["find-file", "scratch-buffer", "edit-init-file"])(
+    "%s waits and then runs",
+    async (name) => {
+      const run = vi.fn();
+      void fake.editor.runCommand(name);
+      await fake.settle();
+      fake.editor.lisp.defineFunction({ name, doc: "", parameters: [], interactive: true, run });
+      expect(run).not.toHaveBeenCalled();
+      loaded(true);
+      await fake.settle();
+      expect(run).toHaveBeenCalledOnce();
+    },
+  );
 
   it("find-file hands on the file it was given", async () => {
     const run = vi.fn();
