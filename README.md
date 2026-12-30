@@ -52,20 +52,21 @@ reads, so it works the same on a remote one.
 The editor holds a file as a text buffer with the Emacs keys. It opens UTF-8
 text up to 200 kB, by a tap in Files or by name with `C-x C-f`, which opens a
 folder in Files, and `C-x C-s` saves it. A name such as `/nas:/etc/hosts` is a
-file on the machine `nas` of the menu; one with no machine in front is on the
-machine the server runs on. A save asks first when the file changed on disk, and
-replaces it in one step. Text not saved yet is kept in the browser's storage and
-comes back after a reload; Log out asks about it and then removes it.
+file on the machine `nas` of Machines and settings; one with no machine in front
+is on the machine the server runs on. A save asks first when the file changed on
+disk, and replaces it in one step. Text not saved yet is kept in the browser's
+storage and comes back after a reload; Log out asks about it and then removes
+it.
 
 A tap on a word in the output of a finished block picks it: a row above the
 composer adds the word to the command line, copies it, or opens it when it is a
 web address. A word such as `src/main.ts:12` also offers its pieces.
 
-A slide in from the right edge of the screen picks the next word: slide in,
-then up or down through the list in letter order, and lift on the word. When
-the list is too long for the screen, up and down goes by letter and a slide to
-the left goes name by name. Sliding back to the right edge and lifting there
-cancels. Slide list in the menu switches to a list of only what fits the
+A slide in from the right edge of the screen picks the next word: slide in, then
+up or down through the list in letter order, and lift on the word. When the list
+is too long for the screen, up and down goes by letter and a slide to the left
+goes name by name. Sliding back to the right edge and lifting there cancels.
+Slide list under Machines and settings switches to a list of only what fits the
 screen, the most used first.
 
 Swipe in the head of the suggestions swaps the list for a small keyboard. A
@@ -77,16 +78,24 @@ is kept on the device.
 Around the shell is a small frame in the manner of Emacs. Each session is a
 buffer named `*shell* <machine>`, and lists such as the buffers, the keys and
 the messages are buffers too. The row under the composer holds Ctrl, Alt, ESC,
-`C-x`, Command (`M-x`) and Buffer (`C-x b`); the same chords work on a physical
-keyboard, and every plain key goes into the command line. `C-x` therefore opens
-the frame's keys in the command line too, and Shift-Delete cuts there. `C-x k`
-closes the session, and asks first when a program runs in it, and `C-x t` opens
-a new one. A tap on the machine's name in the header lists the buffers. Every
-row of the menu is a command as well, so `M-x` reaches it. The row hides while a
-running program has the keys, and on a screen too low for it.
+`C-x`, Command (`M-x`), Buffer (`C-x b`) and Quit, which lets go of a chord half
+typed. The same chords work on a physical keyboard, and every plain key goes
+into the command line. `C-x` therefore opens the frame's keys in the command
+line too, and Shift-Delete cuts there. `C-x k` closes the session, and asks
+first when a program runs in it, and `C-x t` opens a new one. The row hides
+while a running program has the keys, and in a shell on a screen too low for it.
+A file and a list keep it with the keyboard up.
+
+The bar on top is one line. It names the buffer, with a dot while a file has
+text not saved yet, and then its mode, or the folder of a shell, cut at its left
+end when the screen is narrow. A ring turns while a command works. A tap on the
+name lists the buffers. Menu at the right end opens the commands with their
+keys, so `M-x` reaches every one of them. Its row Machines and settings opens
+the drawer with the machines, their sessions, the text size and the build.
 
 A new version of the app never loads by itself. A toast over the row offers
-Reload, and its ✕ moves the offer into the menu, whose button then wears a dot.
+Reload, and its ✕ moves the offer to the top of the menu, whose button then
+wears a dot.
 
 ## Layout
 

@@ -22,6 +22,7 @@ export interface ShellFeatureOptions {
   onTextSize(size: TextSize): void;
   onSlideList(list: SlideList): void;
   onOpenFolder(folder: FolderToOpen): void;
+  onOpenSettings(): void;
   fileEditorLoaded(): Promise<boolean>;
   onLogOut(): Promise<void>;
   unsavedInBrowser(): UnsavedText[];
@@ -51,7 +52,7 @@ function shellCommands(
   buffers: SessionBuffers,
   options: ShellFeatureOptions,
 ): NativeFunction[] {
-  const { shell, onTextSize, onSlideList, onLogOut, unsavedInBrowser } = options;
+  const { shell, onTextSize, onSlideList, onOpenSettings, onLogOut, unsavedInBrowser } = options;
   return [
     {
       name: "shell",
@@ -111,6 +112,13 @@ function shellCommands(
       doc: "Show the *scratch* buffer.",
       parameters: [],
     }),
+    {
+      name: "machines-and-settings",
+      label: "Machines and settings",
+      doc: "Show the sessions, the machines and the settings of this device.",
+      parameters: [],
+      run: () => onOpenSettings(),
+    },
     {
       name: "set-text-size",
       label: "Text size",

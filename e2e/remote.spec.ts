@@ -1,6 +1,18 @@
 import { existsSync } from "node:fs";
 import type { Locator, Page } from "@playwright/test";
-import { block, composer, expect, output, runLine, screenshot, status, test } from "./support";
+import {
+  block,
+  closeSettings,
+  composer,
+  expect,
+  openSettings,
+  output,
+  runLine,
+  screenshot,
+  settings,
+  status,
+  test,
+} from "./support";
 
 test.describe("a remote machine over ssh", () => {
   test.skip(({ isMobile }) => !isMobile, "the remote walks are the phone's");
@@ -109,14 +121,13 @@ test.describe("a remote machine over ssh", () => {
     await expect(output(near)).toHaveText("near");
     await expect(machineInHeader(shell)).toHaveText(localName);
 
-    await openMenu(shell);
-    const menu = shell.getByRole("dialog", { name: "Menu" });
-    await expect(menu.getByRole("button", { name: "Open session on remote in ~" })).toBeVisible();
+    const drawer = await openSettings(shell);
+    await expect(drawer.getByRole("button", { name: "Open session on remote in ~" })).toBeVisible();
     await expect(
-      menu.getByRole("button", { name: `Open session on ${localName} in ~` }).last(),
+      drawer.getByRole("button", { name: `Open session on ${localName} in ~` }).last(),
     ).toBeVisible();
     await screenshot(shell, "remote-two-machines-menu");
-    await menu.getByRole("button", { name: "Open session on remote in ~" }).click();
+    await drawer.getByRole("button", { name: "Open session on remote in ~" }).click();
 
     await expect(machineInHeader(shell)).toHaveText("remote");
     await expect(output(far)).toHaveText("far demo");
@@ -150,10 +161,10 @@ test.describe("a remote machine over ssh", () => {
     await closeSessionsOn(shell, "remote");
   });
 
-  test("a machine that cannot be reached says why in the menu and can be tried again", async ({
+  test("a machine that cannot be reached says why in the drawer and can be tried again", async ({
     shell,
   }) => {
-    await openMenu(shell);
+    await openSettings(shell);
     const unreachable = machineRow(shell, "unreachable");
     await unreachable.getByRole("button", { name: "New session on unreachable" }).click();
     await expect(unreachable.getByRole("status")).toHaveText("Could not connect", {
@@ -166,8 +177,8 @@ test.describe("a remote machine over ssh", () => {
     await expect(unreachable.getByText("unreachable cannot be reached.")).toBeVisible({
       timeout: 20_000,
     });
-    await expect(shell.getByRole("dialog", { name: "Menu" })).toBeVisible();
-    await closeMenu(shell);
+    await expect(settings(shell)).toBeVisible();
+    await closeSettings(shell);
   });
 
   test("a dropped connection shows at once and the next command reconnects", async ({ shell }) => {
@@ -183,11 +194,10 @@ test.describe("a remote machine over ssh", () => {
     const kill = await runLine(shell, `pkill -KILL -f -- '-N -f -o ControlPath=${sshHome}'`);
     await expect(status(kill).getByLabel("exit 0")).toBeVisible();
 
-    await openMenu(shell);
+    await openSettings(shell);
     await expect(machineRow(shell, "remote").getByRole("status")).toHaveText("Not connected");
     await screenshot(shell, "remote-dropped-menu");
-    await shell
-      .getByRole("dialog", { name: "Menu" })
+    await settings(shell)
       .getByRole("button", { name: "Open session on remote in /usr/share" })
       .click();
     await expect(machineInHeader(shell)).toHaveText("remote · Not connected");
@@ -203,31 +213,29 @@ test.describe("a remote machine over ssh", () => {
 });
 
 async function newSessionOn(page: Page, machine: string): Promise<void> {
-  await openMenu(page);
+  await openSettings(page);
   await machineRow(page, machine)
     .getByRole("button", { name: `New session on ${machine}` })
     .click();
-  await expect(page.getByRole("dialog", { name: "Menu" })).toBeHidden({ timeout: 20_000 });
+  await expect(settings(page)).toBeHidden({ timeout: 20_000 });
   await expect(machineInHeader(page)).toHaveText(machine);
   await expect(page.getByRole("article")).toHaveCount(0);
 }
 
 async function closeSessionsOn(page: Page, machine: string): Promise<void> {
-  await openMenu(page);
-  const menu = page.getByRole("dialog", { name: "Menu" });
-  const closers = menu.getByRole("button", { name: new RegExp(`^Close session on ${machine} `) });
+  const drawer = await openSettings(page);
+  const closers = drawer.getByRole("button", { name: new RegExp(`^Close session on ${machine} `) });
   while ((await closers.count()) > 0) {
     const before = await closers.count();
     await closers.first().click();
     await expect(closers).toHaveCount(before - 1);
   }
-  if (await menu.isVisible()) await closeMenu(page);
+  if (await drawer.isVisible()) await closeSettings(page);
 }
 
 async function openSessionIn(page: Page, machine: string, directory: string): Promise<void> {
-  await openMenu(page);
-  await page
-    .getByRole("dialog", { name: "Menu" })
+  await openSettings(page);
+  await settings(page)
     .getByRole("button", { name: `Open session on ${machine} in ${directory}` })
     .first()
     .click();
@@ -238,17 +246,8 @@ function commandLine(page: Page): Locator {
   return composer(page).getByRole("combobox", { name: "Command line" });
 }
 
-async function openMenu(page: Page): Promise<void> {
-  await page.getByRole("button", { name: "Menu" }).click();
-  await expect(page.getByRole("dialog", { name: "Menu" })).toBeVisible();
-}
-
-async function closeMenu(page: Page): Promise<void> {
-  await page.getByRole("button", { name: "Close the menu" }).click();
-}
-
 function machineRow(page: Page, machine: string): Locator {
-  return page.getByRole("dialog", { name: "Menu" }).getByRole("listitem", { name: machine });
+  return settings(page).getByRole("listitem", { name: machine });
 }
 
 function machineInHeader(page: Page): Locator {

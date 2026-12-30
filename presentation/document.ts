@@ -72,7 +72,7 @@ const features: Feature[] = [
   },
   {
     title: "Sessions keep their folder",
-    text: "A session keeps its folder, exported variables, aliases and functions on the machine. Open several from the menu and switch between them; each comes back where you left it.",
+    text: "A session keeps its folder, exported variables, aliases and functions on the machine. Open several from Machines and settings in the menu and switch between them; each comes back where you left it.",
     shot: "menu-two-sessions",
   },
   {
@@ -92,7 +92,7 @@ const features: Feature[] = [
   },
   {
     title: "Remote machines over ssh",
-    text: "Every host of the server's ssh config is in the menu with its state: not connected, connecting, connected, or why it failed. A session on it gets its commands, files and completions from that machine, and the header names the machine. Nothing is installed there; it needs bash and a key login.",
+    text: "Every host of the server's ssh config is under Machines and settings, with its state: not connected, connecting, connected, or why it failed. A session on it gets its commands, files and completions from that machine, and the header names the machine. Nothing is installed there; it needs bash and a key login.",
     shot: "remote-session",
   },
   {

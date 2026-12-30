@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
-import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TargetSummary } from "../../../shared/machine";
 import type { ClientMessage, SessionSummary } from "../../../shared/protocol";
 import { Connection } from "../connection/connection";
@@ -33,11 +33,9 @@ let shell: ShellState;
 let onClose: () => void;
 let onTextSize: (size: TextSize) => void;
 let onSlideList: (list: SlideList) => void;
-let onLogOut: () => Promise<void>;
 let editor: Editor;
 let buffers: SessionBuffers;
-let onCommand: Mock<(name: string, ...args: LispValue[]) => Promise<void>>;
-let drawer: ReturnType<typeof render<typeof MenuDrawer>>;
+let onCommand: (name: string, ...args: LispValue[]) => Promise<void>;
 
 beforeEach(async () => {
   vi.useFakeTimers();
@@ -63,7 +61,6 @@ beforeEach(async () => {
   };
   onTextSize = vi.fn();
   onSlideList = vi.fn();
-  onLogOut = vi.fn(async () => undefined);
   const onInstalled = (installed: SessionBuffers) => (buffers = installed);
   const starting = startEditor({}, [
     listsFeature(),
@@ -74,7 +71,8 @@ beforeEach(async () => {
       onSlideList,
       onOpenFolder: () => undefined,
       fileEditorLoaded: async () => true,
-      onLogOut,
+      onOpenSettings: () => undefined,
+      onLogOut: async () => undefined,
       unsavedInBrowser: () => [],
       onInstalled,
     }),
@@ -82,14 +80,13 @@ beforeEach(async () => {
   await vi.runOnlyPendingTimersAsync();
   editor = await starting;
   buffers.keepInStep();
-  onCommand = vi.fn((name, ...args) => editor.runCommand(name, args.length > 0 ? args : undefined));
-  drawer = render(MenuDrawer, {
+  onCommand = (name, ...args) => editor.runCommand(name, args.length > 0 ? args : undefined);
+  render(MenuDrawer, {
     shell,
     open: true,
     buildId: "test",
     textSize: 13,
     slideList: "all",
-    offersNewVersion: false,
     bufferOf: (sessionId: string) => buffers.bufferOf(sessionId),
     onCommand,
     onClose,
@@ -110,19 +107,21 @@ function requestIdOf(message: ClientMessage): string {
   return "requestId" in message ? message.requestId : "";
 }
 
-describe("a new version in the menu", () => {
-  it("is offered at the top and reloads the app", async () => {
-    expect(screen.queryByRole("button", { name: "Reload to the new version" })).toBeNull();
-    await drawer.rerender({ offersNewVersion: true });
-    expect(screen.getAllByRole("button")[0]?.textContent?.trim()).toBe("Reload to the new version");
-    await fireEvent.click(screen.getByRole("button", { name: "Reload to the new version" }));
-    await vi.advanceTimersByTimeAsync(0);
+describe("the drawer", () => {
+  it("is named after what it holds, and so is its cross", async () => {
+    expect(screen.getByRole("dialog", { name: "Machines and settings" })).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: "Close machines and settings" }));
     expect(onClose).toHaveBeenCalledOnce();
-    expect(onCommand).toHaveBeenCalledExactlyOnceWith("reload-app");
+  });
+
+  it("leaves the commands and Log out to the menu", () => {
+    for (const row of ["Run a command", "Buffers", "Keys", "Messages", "Log out"]) {
+      expect(screen.queryByRole("button", { name: row }), row).toBeNull();
+    }
   });
 });
 
-describe("the machines in the menu", () => {
+describe("the machines in the drawer", () => {
   it("lists every machine with its status", () => {
     expect(machine("box").getByRole("status").textContent).toBe("Connected");
     expect(machine("far").getByRole("status").textContent).toBe("Not connected");
@@ -179,7 +178,7 @@ describe("the machines in the menu", () => {
   });
 });
 
-describe("the text size in the menu", () => {
+describe("the text size in the drawer", () => {
   it("shows the size with the columns of the shell and passes a new size on", async () => {
     const textSize = within(screen.getByRole("group", { name: "Text size" }));
     expect(textSize.getByRole("status").textContent).toBe("Size 13, 80 columns");
@@ -188,7 +187,7 @@ describe("the text size in the menu", () => {
   });
 });
 
-describe("the slide list in the menu", () => {
+describe("the slide list in the drawer", () => {
   it("shows the group and passes a new list on", async () => {
     const slideList = within(screen.getByRole("group", { name: "Slide list" }));
     await fireEvent.click(slideList.getByRole("button", { name: "What fits" }));
@@ -196,26 +195,7 @@ describe("the slide list in the menu", () => {
   });
 });
 
-describe("the commands in the menu", () => {
-  it.each([
-    ["Run a command", "M-x "],
-    ["Buffers", "*Buffers*"],
-    ["Keys", "*Bindings*"],
-    ["Messages", "*Messages*"],
-  ])("%s closes the menu and opens %s", async (row, opened) => {
-    await fireEvent.click(screen.getByRole("button", { name: row }));
-    await vi.advanceTimersByTimeAsync(0);
-    expect(onClose).toHaveBeenCalled();
-    expect(editor.minibuffer.active?.prompt ?? editor.current?.name).toBe(opened);
-  });
-
-  it("logs out by the command", async () => {
-    await fireEvent.click(screen.getByRole("button", { name: "Log out" }));
-    await vi.advanceTimersByTimeAsync(0);
-    expect(onClose).toHaveBeenCalled();
-    expect(onLogOut).toHaveBeenCalledOnce();
-  });
-
+describe("the sessions in the drawer", () => {
   it("closes a session from its row and stays open", async () => {
     await fireEvent.click(screen.getByRole("button", { name: "Close session on box in /home/me" }));
     await vi.advanceTimersByTimeAsync(0);

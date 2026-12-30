@@ -6,12 +6,15 @@ import {
   block,
   closeCurrentSession,
   closeEverySession,
+  closeSettings,
   composer,
   connectionStatus,
   expect,
+  openSettings,
   output,
   runLine,
   screenshot,
+  settings,
   startScreen,
   startShellFromTheStartScreen,
   test,
@@ -74,17 +77,16 @@ test("A reload after the shell was closed elsewhere shows the start screen", asy
 test("Closing the last shell shows the start screen, and no shell starts", async ({ shell }) => {
   await closeOtherSessions(shell);
   await closeCurrentSession(shell);
-  const menu = shell.getByRole("dialog", { name: "Menu" });
-  await expect(menu.getByText("No session is open.")).toBeVisible();
-  await menu.getByRole("button", { name: "Close the menu" }).click();
+  await expect(settings(shell).getByText("No session is open.")).toBeVisible();
+  await closeSettings(shell);
   await expect(startScreen(shell)).toBeVisible();
 
   await shell.reload();
   await expect(connectionStatus(shell)).toHaveText("Connected");
   await expect(startScreen(shell)).toBeVisible();
-  await shell.getByRole("button", { name: "Menu" }).click();
-  await expect(menu.getByText("No session is open.")).toBeVisible();
-  await menu.getByRole("button", { name: "Close the menu" }).click();
+  const drawer = await openSettings(shell);
+  await expect(drawer.getByText("No session is open.")).toBeVisible();
+  await closeSettings(shell);
 });
 
 test("Open a folder walks folders and opens a file with no shell open", async ({ shell }) => {
@@ -124,9 +126,8 @@ async function startWith(page: Page, label: string): Promise<void> {
 }
 
 async function closeOtherSessions(page: Page): Promise<void> {
-  await page.getByRole("button", { name: "Menu" }).click();
-  const menu = page.getByRole("dialog", { name: "Menu" });
-  const others = menu
+  const drawer = await openSettings(page);
+  const others = drawer
     .getByRole("listitem")
     .filter({ hasNot: page.locator("[aria-current=true]") })
     .getByRole("button", { name: /^Close session on / });
@@ -134,8 +135,7 @@ async function closeOtherSessions(page: Page): Promise<void> {
     await others.first().click();
     await expect(others).toHaveCount(left - 1);
   }
-  await menu.getByRole("button", { name: "Close the menu" }).click();
-  await expect(menu).toBeHidden();
+  await closeSettings(page);
 }
 
 async function killBuffer(page: Page): Promise<void> {

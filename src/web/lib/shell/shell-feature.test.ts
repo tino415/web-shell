@@ -6,6 +6,7 @@ import type { UnsavedText } from "./saved-buffers";
 const onTextSize = vi.fn();
 const onSlideList = vi.fn();
 const onOpenFolder = vi.fn();
+const onOpenSettings = vi.fn();
 const onLogOut = vi.fn(async () => undefined);
 const unsavedInBrowser = vi.fn((): UnsavedText[] => []);
 
@@ -18,6 +19,7 @@ beforeEach(async () => {
     onTextSize,
     onSlideList,
     onOpenFolder,
+    onOpenSettings,
     onLogOut,
     unsavedInBrowser,
   });
@@ -270,6 +272,11 @@ describe("opening a file before the file editor has loaded", () => {
 });
 
 describe("the settings as commands", () => {
+  it("opens the machines and the settings", async () => {
+    await fake.editor.runCommand("machines-and-settings");
+    expect(onOpenSettings).toHaveBeenCalledOnce();
+  });
+
   it("passes on a size and a list it knows", async () => {
     await fake.editor.runCommand("set-text-size", [14]);
     await fake.editor.runCommand("set-slide-list", ["fits"]);
@@ -408,12 +415,30 @@ describe("the keys of a session's buffer", () => {
     expect(fake.editor.minibuffer.active).toBeDefined();
   });
 
-  it("offers ESC, C-x, a command and a buffer in the row", () => {
+  it("ends a half-typed key and a question by the row's Quit", async () => {
+    const quit = async () => {
+      const button = fake.editor.touchRow.find(({ label }) => label === "Quit");
+      fake.editor.pressTouchButton(button!);
+      await fake.settle();
+    };
+    fake.editor.keys.pressFromKeyboard("C-x");
+    await quit();
+    expect(fake.editor.keys.pending).toEqual([]);
+
+    void fake.editor.runCommand("shell");
+    await fake.settle();
+    expect(fake.editor.minibuffer.active).toBeDefined();
+    await quit();
+    expect(fake.editor.minibuffer.active).toBeUndefined();
+  });
+
+  it("offers ESC, C-x, a command, a buffer and Quit in the row", () => {
     expect(fake.editor.touchRow.map(({ label }) => label)).toEqual([
       "ESC",
       "C-x",
       "Command",
       "Buffer",
+      "Quit",
     ]);
   });
 });

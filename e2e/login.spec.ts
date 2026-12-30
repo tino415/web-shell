@@ -2,10 +2,13 @@ import type { Page } from "@playwright/test";
 import {
   addVirtualAuthenticator,
   closeCurrentSession,
+  closeSettings,
   composer,
   connectionStatus,
   enroll,
   expect,
+  openMenu,
+  openSettings,
   screenshot,
   startShellFromTheStartScreen,
   test,
@@ -37,9 +40,10 @@ test("logging out and in again", async ({ page }) => {
   await files.getByRole("button", { name: "Close files" }).click();
   await expect.poll(() => rememberedFolders(page)).not.toBeNull();
 
-  await page.getByRole("button", { name: "Menu" }).click();
-  const menu = page.getByRole("dialog", { name: "Menu" });
-  await expect(menu.getByText(/^Build \S+/)).toBeVisible();
+  const drawer = await openSettings(page);
+  await expect(drawer.getByText(/^Build \S+/)).toBeVisible();
+  await closeSettings(page);
+  const menu = await openMenu(page);
   await menu.getByRole("button", { name: "Log out" }).click();
 
   const logIn = page.getByRole("button", { name: "Log in with a passkey" });

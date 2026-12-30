@@ -152,17 +152,17 @@ export async function playTapScenes(page: Page, director: Director): Promise<voi
   await director.hold();
 
   await director.scene("A second session from the menu, with its own folder");
-  await director.tap(page.getByRole("button", { name: "Menu" }));
-  const menu = page.getByRole("dialog", { name: "Menu" });
+  const drawer = page.getByRole("dialog", { name: "Machines and settings" });
+  await tapToTheDrawer(page, director);
   await director.hold("menu");
-  await director.tap(menu.getByRole("button", { name: "New session on demo" }));
+  await director.tap(drawer.getByRole("button", { name: "New session on demo" }));
   await expect(headerDirectory(page, "~")).toBeVisible();
   await director.hold("second-session");
   await director.scene("The first session kept its folder");
-  await director.tap(page.getByRole("button", { name: "Menu" }));
+  await tapToTheDrawer(page, director);
   await director.hold("menu-two-sessions");
   await director.tap(
-    menu
+    drawer
       .getByRole("listitem")
       .getByRole("button", { name: /notes-app/ })
       .first(),
@@ -205,11 +205,11 @@ export async function playTapScenes(page: Page, director: Director): Promise<voi
   await director.hold();
 
   await director.scene("Another machine over ssh, from the menu");
-  await director.tap(page.getByRole("button", { name: "Menu" }));
-  const remote = menu.getByRole("listitem", { name: "remote" });
+  await tapToTheDrawer(page, director);
+  const remote = drawer.getByRole("listitem", { name: "remote" });
   await director.hold("machines-menu");
   await director.tap(remote.getByRole("button", { name: "New session on remote" }));
-  await expect(menu).toBeHidden({ timeout: 20_000 });
+  await expect(drawer).toBeHidden({ timeout: 20_000 });
   await expect(headerMachine(page)).toHaveText("remote");
   await director.scene("Its commands, files and completions come from there");
   await shell.filterTo("cat");
@@ -220,16 +220,26 @@ export async function playTapScenes(page: Page, director: Director): Promise<voi
   await director.hold("remote-session");
 
   await director.scene("Back to the first machine");
-  await director.tap(page.getByRole("button", { name: "Menu" }));
+  await tapToTheDrawer(page, director);
   await director.hold("menu-two-machines");
   await director.tap(
-    menu
+    drawer
       .getByRole("listitem")
       .getByRole("button", { name: /notes-app/ })
       .first(),
   );
   await expect(headerMachine(page)).toHaveText("demo");
   await director.hold();
+}
+
+async function tapToTheDrawer(page: Page, director: Director): Promise<void> {
+  await director.tap(page.getByRole("button", { name: "Menu" }));
+  await director.hold();
+  await director.tap(
+    page
+      .getByRole("dialog", { name: "Menu" })
+      .getByRole("button", { name: "Machines and settings" }),
+  );
 }
 
 export async function playTypeScene(page: Page, director: Director): Promise<void> {

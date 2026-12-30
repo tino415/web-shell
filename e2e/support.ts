@@ -51,14 +51,37 @@ export function connectionStatus(page: Page): Locator {
   return page.getByRole("banner").getByRole("status");
 }
 
-export async function startFreshSession(page: Page): Promise<void> {
+export async function openMenu(page: Page): Promise<Locator> {
   await page.getByRole("button", { name: "Menu" }).click();
   const menu = page.getByRole("dialog", { name: "Menu" });
-  await menu
+  await expect(menu).toBeVisible();
+  return menu;
+}
+
+export async function openSettings(page: Page): Promise<Locator> {
+  const menu = await openMenu(page);
+  await menu.getByRole("button", { name: "Machines and settings" }).click();
+  await expect(menu).toBeHidden();
+  await expect(settings(page)).toBeVisible();
+  return settings(page);
+}
+
+export async function closeSettings(page: Page): Promise<void> {
+  await settings(page).getByRole("button", { name: "Close machines and settings" }).click();
+  await expect(settings(page)).toBeHidden();
+}
+
+export function settings(page: Page): Locator {
+  return page.getByRole("dialog", { name: "Machines and settings" });
+}
+
+export async function startFreshSession(page: Page): Promise<void> {
+  const drawer = await openSettings(page);
+  await drawer
     .getByRole("button", { name: /^New session on / })
     .first()
     .click();
-  await expect(menu).toBeHidden();
+  await expect(drawer).toBeHidden();
   await expect(page.getByRole("article")).toHaveCount(0);
   await expect(composer(page)).toBeVisible();
 }
@@ -184,12 +207,11 @@ async function storedPasskeyOf({ devtools, authenticatorId }: VirtualAuthenticat
 export async function closeCurrentSession(page: Page): Promise<void> {
   const leaveFullScreen = page.getByRole("button", { name: "Leave full screen" });
   if (await leaveFullScreen.isVisible()) await leaveFullScreen.click();
-  await page.getByRole("button", { name: "Menu" }).click();
-  const menu = page.getByRole("dialog", { name: "Menu" });
-  const sessions = menu
+  const drawer = await openSettings(page);
+  const sessions = drawer
     .getByRole("listitem")
     .filter({ has: page.getByRole("button", { name: closesASession }) });
-  await expect(sessions.or(menu.getByText("No session is open.")).first()).toBeVisible();
+  await expect(sessions.or(drawer.getByText("No session is open.")).first()).toBeVisible();
   const onScreen = sessions.filter({ has: page.locator("[aria-current=true]") });
   const wanted = (await onScreen.count()) > 0 ? onScreen : sessions.last();
   if ((await wanted.count()) === 0) return;
@@ -205,16 +227,14 @@ export async function startShellFromTheStartScreen(page: Page): Promise<void> {
 }
 
 export async function closeEverySession(page: Page): Promise<void> {
-  await page.getByRole("button", { name: "Menu" }).click();
-  const menu = page.getByRole("dialog", { name: "Menu" });
-  const closeButtons = menu.getByRole("button", { name: closesASession });
-  await expect(closeButtons.or(menu.getByText("No session is open.")).first()).toBeVisible();
+  const drawer = await openSettings(page);
+  const closeButtons = drawer.getByRole("button", { name: closesASession });
+  await expect(closeButtons.or(drawer.getByText("No session is open.")).first()).toBeVisible();
   for (let left = await closeButtons.count(); left > 0; left--) {
     await closeButtons.last().click();
     await expect(closeButtons).toHaveCount(left - 1);
   }
-  await menu.getByRole("button", { name: "Close the menu" }).click();
-  await expect(menu).toBeHidden();
+  await closeSettings(page);
 }
 
 export function startScreen(page: Page): Locator {

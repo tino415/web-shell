@@ -57,6 +57,7 @@
     onTextSize: chooseTextSize,
     onSlideList: chooseSlideList,
     onOpenFolder: (folder) => screen?.openFolder(folder),
+    onOpenSettings: () => screen?.openSettings(),
     fileEditorLoaded: async () => (await fileEditorLoaded) !== undefined,
     onLogOut: logOutHere,
     unsavedInBrowser: () => saved.unsaved(),

@@ -11,36 +11,18 @@
   import SlideListSetting from "./SlideListSetting.svelte";
   import TextSizeSetting from "./TextSizeSetting.svelte";
 
-  const frameCommands = [
-    { label: "Run a command", command: "execute-extended-command" },
-    { label: "Buffers", command: "list-buffers" },
-    { label: "Keys", command: "describe-bindings" },
-    { label: "Messages", command: "view-messages" },
-  ];
-
   interface Props {
     shell: ShellState;
     open: boolean;
     buildId: string;
     textSize: TextSize;
     slideList: SlideList;
-    offersNewVersion: boolean;
     bufferOf(sessionId: SessionId): Buffer | undefined;
     onCommand(name: string, ...args: LispValue[]): Promise<void>;
     onClose(): void;
   }
 
-  let {
-    shell,
-    open,
-    buildId,
-    textSize,
-    slideList,
-    offersNewVersion,
-    bufferOf,
-    onCommand,
-    onClose,
-  }: Props = $props();
+  let { shell, open, buildId, textSize, slideList, bufferOf, onCommand, onClose }: Props = $props();
 
   let dialog: HTMLDialogElement;
 
@@ -70,7 +52,8 @@
   );
 
   async function openSession(sessionId: SessionId) {
-    await leave();
+    onClose();
+    await tick();
     runOnSession("switch-to-buffer", sessionId);
   }
 
@@ -84,16 +67,6 @@
     if (!shell.startFailures.has(targetId)) onClose();
   }
 
-  async function leaveWith(command: string) {
-    await leave();
-    await onCommand(command);
-  }
-
-  async function leave() {
-    onClose();
-    await tick();
-  }
-
   function closeOnBackdrop(event: MouseEvent) {
     if (event.target === dialog) onClose();
   }
@@ -102,19 +75,21 @@
 <dialog
   bind:this={dialog}
   class="drawer"
-  aria-label="Menu"
+  aria-label="Machines and settings"
   onclose={onClose}
   onclick={closeOnBackdrop}
 >
   <div class="panel">
-    {#if offersNewVersion}
-      <button type="button" class="new-version" onclick={() => leaveWith("reload-app")}>
-        Reload to the new version
-      </button>
-    {/if}
     <div class="top">
       <h2>Sessions</h2>
-      <button type="button" class="close" aria-label="Close the menu" onclick={onClose}>✕</button>
+      <button
+        type="button"
+        class="close"
+        aria-label="Close machines and settings"
+        onclick={onClose}
+      >
+        ✕
+      </button>
     </div>
     {#if sessions.length === 0}
       <p class="muted">No session is open.</p>
@@ -173,15 +148,6 @@
       {/each}
     </ul>
 
-    <h2>Commands</h2>
-    <ul class="commands">
-      {#each frameCommands as { label, command } (command)}
-        <li>
-          <button type="button" class="command" onclick={() => leaveWith(command)}>{label}</button>
-        </li>
-      {/each}
-    </ul>
-
     <h2>Text size</h2>
     <TextSizeSetting
       size={textSize}
@@ -197,10 +163,7 @@
       />
     </section>
 
-    <div class="account">
-      <button type="button" class="logout" onclick={() => leaveWith("log-out")}>Log out</button>
-      <p class="muted build">Build {buildId}</p>
-    </div>
+    <p class="muted build">Build {buildId}</p>
   </div>
 </dialog>
 
@@ -311,19 +274,12 @@
     color: var(--color-muted);
   }
 
-  .new,
-  .new-version,
-  .command,
-  .logout {
+  .new {
     inline-size: 100%;
     padding: 0 var(--space-3);
     border: 1px solid var(--color-border);
-    text-align: start;
-  }
-
-  .new,
-  .new-version {
     color: var(--color-accent);
+    text-align: start;
   }
 
   .new:disabled {
@@ -392,14 +348,6 @@
     }
   }
 
-  .account {
-    margin-block-start: auto;
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-    padding-block-start: var(--space-4);
-  }
-
   .muted {
     margin: 0;
     color: var(--color-muted);
@@ -407,6 +355,8 @@
   }
 
   .build {
+    margin-block-start: auto;
+    padding-block-start: var(--space-4);
     font-family: var(--font-mono);
   }
 </style>
