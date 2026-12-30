@@ -1,19 +1,21 @@
 import { listToArray, LispSymbol, type LispValue } from "../lisp/values";
 import type { TouchButton, TouchRowEntry } from "./contract";
-import { whereIs, type Keymap } from "./keymap";
+import { lookupKey, whereIs, type Keymap } from "./keymap";
 import { formatKeySequence, parseKeySequence } from "./keys";
 
 export interface TouchRowSources {
   modeEntries: readonly TouchRowEntry[];
   variableEntries: readonly TouchRowEntry[];
   keymaps: Keymap[];
+  globalMap: Keymap;
   labelOfCommand(name: string): string;
 }
 
 export function touchButtons(sources: TouchRowSources): TouchButton[] {
   const seen = new Set<string>();
   const buttons: TouchButton[] = [];
-  for (const entry of [...sources.modeEntries, ...sources.variableEntries]) {
+  const sharedEntries = sources.variableEntries.map((entry) => entryOfTheBuffer(entry, sources));
+  for (const entry of [...sources.modeEntries, ...sharedEntries]) {
     const identity = "command" in entry ? `command ${entry.command}` : `key ${entry.key}`;
     if (seen.has(identity)) continue;
     seen.add(identity);
@@ -33,6 +35,16 @@ export function touchRowEntriesOf(value: LispValue): TouchRowEntry[] {
       return [];
     }
   });
+}
+
+function entryOfTheBuffer(
+  entry: TouchRowEntry,
+  { keymaps, globalMap }: TouchRowSources,
+): TouchRowEntry {
+  if ("key" in entry) return entry;
+  const globalKeys = whereIs([globalMap], entry.command)[0];
+  const inTheBuffer = globalKeys && lookupKey(keymaps, globalKeys);
+  return inTheBuffer?.kind === "command" ? { command: inTheBuffer.command } : entry;
 }
 
 function buttonOf(entry: TouchRowEntry, sources: TouchRowSources): TouchButton {

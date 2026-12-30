@@ -46,6 +46,11 @@ describe("listsFeature", () => {
     }
   });
 
+  it("closes a list by a button no other of the row is named like", async () => {
+    const editor = await installed();
+    expect(editor.lisp.natives.get("list-quit")?.label).toBe("Close");
+  });
+
   it("lists the buffers with mode and path, and shows the tapped one", async () => {
     const editor = await installed();
     editor.defineMode({ name: "text-mode", label: "Text" });

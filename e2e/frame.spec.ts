@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   block,
+  closeEverySession,
   closeSettings,
   composer,
   expect,
@@ -192,9 +193,73 @@ test("With the keyboard up a file keeps its key row, and a shell hides it", asyn
   await expect(commandRow(shell)).toBeInViewport({ ratio: 1 });
   await expect(textOf(shell)).toBeInViewport();
   await commandRow(shell).getByRole("button", { name: "Quit" }).scrollIntoViewIfNeeded();
+  await screenshot(shell, "frame-file-with-the-keyboard-up");
   await commandRow(shell).getByRole("button", { name: "Save" }).click();
   await expect(shell.getByTestId("echo-area")).toContainText("No changes need to be saved");
-  await screenshot(shell, "frame-file-with-the-keyboard-up");
+
+  await shell.setViewportSize({ width: 800, height: 150 });
+  await expect(commandRow(shell)).toBeHidden();
+  await expect(textOf(shell).locator(".cm-line").first()).toBeInViewport({ ratio: 1 });
+});
+
+test("Quit of the row lets go of the mark in a file", async ({ shell }) => {
+  await openFile(shell, fileWith("marked.txt", "buy milk\n"));
+  await textOf(shell).click();
+  await shell.keyboard.press("Alt+Shift+<");
+  await commandRow(shell).getByRole("button", { name: "Mark" }).click();
+  await shell.keyboard.press("Control+f");
+  await expect.poll(() => selectedText(shell)).toBe("b");
+  await commandRow(shell).getByRole("button", { name: "Quit" }).click();
+  await expect.poll(() => selectedText(shell)).toBe("");
+});
+
+test("The menu shows a key bound since it was last open", async ({ shell }) => {
+  await chooseFromTheMenu(shell, "Buffers");
+  await shell.keyboard.press("Alt+Shift+:");
+  await expect(minibuffer(shell)).toBeFocused();
+  await minibuffer(shell).fill('(global-set-key "<f9>" \'log-out)');
+  await shell.keyboard.press("Enter");
+  await expect(minibufferSheet(shell)).toBeHidden();
+  const menu = await openMenu(shell);
+  await expect(menu.getByRole("button", { name: "Log out" })).toHaveText(/<f9>$/);
+  await shell.keyboard.press("Escape");
+});
+
+test("The menu takes the place of a question left open", async ({ shell }) => {
+  await chooseFromTheMenu(shell, "Open a file");
+  await expect(minibufferSheet(shell)).toContainText("Find file:");
+  await expect(busyRing(shell)).toHaveCount(0);
+
+  const menu = await openMenu(shell);
+  await expect(minibufferSheet(shell)).toBeHidden();
+  await expect(menu.getByRole("button", { name: "Open a file" })).toHaveAccessibleDescription(
+    "C-x C-f",
+  );
+  await menu.getByRole("button", { name: "Run a command" }).click();
+  await expect(minibufferSheet(shell)).toContainText("M-x");
+  await expect(minibuffer(shell)).toBeFocused();
+
+  await machineInHeader(shell).getByRole("button").click();
+  await expect(minibufferSheet(shell)).toContainText("Switch to buffer:");
+  await expect(minibuffer(shell)).toBeFocused();
+});
+
+test("The menu takes the place of a command that waits for a key", async ({ shell }) => {
+  await chooseFromTheMenu(shell, "Buffers");
+  await shell.keyboard.press("Control+h");
+  await shell.keyboard.press("k");
+  await chooseFromTheMenu(shell, "Run a command");
+  await expect(minibuffer(shell)).toBeFocused();
+  await shell.keyboard.type("shell");
+  await expect(minibuffer(shell)).toHaveValue("shell");
+});
+
+test("A low start screen scrolls to its first row", async ({ shell }) => {
+  await closeEverySession(shell);
+  await shell.setViewportSize({ width: 800, height: 320 });
+  const first = shell.getByRole("main").getByRole("button", { name: "Open a file" });
+  await first.scrollIntoViewIfNeeded();
+  await expect(first).toBeInViewport({ ratio: 1 });
 });
 
 test("A changed file wears the dot until it is saved", async ({ shell }) => {
@@ -280,6 +345,14 @@ async function openFile(page: Page, file: string): Promise<void> {
   await minibuffer(page).fill(file);
   await page.keyboard.press("Enter");
   await expect(textOf(page)).toBeVisible();
+}
+
+function busyRing(page: Page): Locator {
+  return page.getByRole("banner").getByRole("img", { name: "Busy" });
+}
+
+function selectedText(page: Page): Promise<string> {
+  return page.evaluate(() => getSelection()!.toString());
 }
 
 function textOf(page: Page): Locator {

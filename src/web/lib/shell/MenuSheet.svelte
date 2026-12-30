@@ -32,12 +32,14 @@
     if (!open && dialog.open) dialog.close();
   });
 
-  const shownRows = $derived(
-    (offersNewVersion ? [newVersion, ...rows] : rows).map((row) => ({
+  const shownRows = $derived(open ? rowsWithTheirKeys() : []);
+
+  function rowsWithTheirKeys() {
+    return (offersNewVersion ? [newVersion, ...rows] : rows).map((row) => ({
       ...row,
       keys: keysOfCommand(editor, row.command),
-    })),
-  );
+    }));
+  }
 
   async function leaveWith(command: string) {
     onClose();

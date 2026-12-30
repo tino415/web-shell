@@ -51,11 +51,15 @@ export function connectionStatus(page: Page): Locator {
   return page.getByRole("banner").getByRole("status");
 }
 
-export async function openMenu(page: Page): Promise<Locator> {
-  await page.getByRole("button", { name: "Menu" }).click();
-  const menu = page.getByRole("dialog", { name: "Menu" });
-  await expect(menu).toBeVisible();
-  return menu;
+export async function startFreshSession(page: Page): Promise<void> {
+  const drawer = await openSettings(page);
+  await drawer
+    .getByRole("button", { name: /^New session on / })
+    .first()
+    .click();
+  await expect(drawer).toBeHidden();
+  await expect(page.getByRole("article")).toHaveCount(0);
+  await expect(composer(page)).toBeVisible();
 }
 
 export async function openSettings(page: Page): Promise<Locator> {
@@ -75,15 +79,11 @@ export function settings(page: Page): Locator {
   return page.getByRole("dialog", { name: "Machines and settings" });
 }
 
-export async function startFreshSession(page: Page): Promise<void> {
-  const drawer = await openSettings(page);
-  await drawer
-    .getByRole("button", { name: /^New session on / })
-    .first()
-    .click();
-  await expect(drawer).toBeHidden();
-  await expect(page.getByRole("article")).toHaveCount(0);
-  await expect(composer(page)).toBeVisible();
+export async function openMenu(page: Page): Promise<Locator> {
+  await page.getByRole("button", { name: "Menu" }).click();
+  const menu = page.getByRole("dialog", { name: "Menu" });
+  await expect(menu).toBeVisible();
+  return menu;
 }
 
 export function composer(page: Page): Locator {

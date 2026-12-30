@@ -196,6 +196,22 @@ describe("touchRow", () => {
     expect(editor.touchRow).toEqual([{ label: "C-x", keys: "", entry: { key: "C-x" } }]);
   });
 
+  it("gives a button of touch-row the command its key runs in the buffer", async () => {
+    const { editor } = await editorWithTouchRow();
+    await evaluate(
+      editor,
+      `(defcommand quit-here () :label "Quit" nil)
+       (global-set-key "C-g" 'keyboard-quit)
+       (define-key fundamental-mode-map "C-g" 'quit-here)
+       (setq touch-row '(keyboard-quit))`,
+    );
+    expect(editor.touchRow.at(-1)).toEqual({
+      label: "Quit",
+      keys: "C-g",
+      entry: { command: "quit-here" },
+    });
+  });
+
   it("runs a command button and presses a key button", async () => {
     const { editor, kind } = await editorWithTouchRow();
     await evaluate(editor, "(defvar saved 0) (defcommand save-buffer () (setq saved (1+ saved)))");

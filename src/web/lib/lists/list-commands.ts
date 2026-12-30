@@ -139,7 +139,7 @@ function listModeCommands(editor: Editor): Command[] {
     },
     {
       name: "list-quit",
-      label: "Quit",
+      label: "Close",
       doc: "Kill this list buffer.",
       run: () => {
         const buffer = editor.current;

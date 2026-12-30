@@ -62,6 +62,7 @@
   let shellView: ShellView;
   let host = $state<BufferHost | undefined>(undefined);
   let openPanel = $state<Panel | undefined>();
+  let menuOffersNewVersion = $state(false);
   let folder = $state.raw<FolderToOpen | undefined>();
   let touched = $state(false);
   let rowHeight = $state(0);
@@ -79,7 +80,7 @@
   );
   const blockHasTheKeys = $derived(showsShell && focus.focused !== undefined);
   const isLowScreen = $derived(screenHeight < lowScreenHeight);
-  const showsKeyRow = $derived(!blockHasTheKeys && !(showsShell && isLowScreen));
+  const showsKeyRow = $derived(!blockHasTheKeys && !isLowScreen);
   const showsToast = $derived(update.ready && !update.putAway && showsKeyRow);
   const newVersionInMenu = $derived(update.ready && !showsToast);
   const echoOverTheSheet = $derived(editor.minibuffer.active !== undefined && editor.echo !== "");
@@ -133,6 +134,11 @@
     openPanel = "settings";
   }
 
+  function openMenu() {
+    menuOffersNewVersion = newVersionInMenu;
+    openPanel = "menu";
+  }
+
   function closePanel(panel: Panel) {
     if (openPanel === panel) openPanel = undefined;
   }
@@ -183,8 +189,10 @@
     if (editor.keys.offerTypedText(event.data)) event.preventDefault();
   }
 
-  function letGoOfThePrefixAnd(open: () => void) {
-    if (editor.keys.pending.length > 0) editor.keys.cancel();
+  async function letGoOfTheSheetAnd(open: () => void) {
+    editor.keys.cancel();
+    if (editor.minibuffer.active) editor.minibuffer.quit();
+    await tick();
     open();
   }
 
@@ -225,7 +233,11 @@
 />
 
 <div class="screen" bind:clientHeight={screenHeight}>
-  <div class="low-screen" aria-hidden="true" bind:clientHeight={lowScreenHeight}></div>
+  <div
+    class={["low-screen", { "for-the-composer": showsShell }]}
+    aria-hidden="true"
+    bind:clientHeight={lowScreenHeight}
+  ></div>
   <Header
     {shell}
     otherBuffer={otherBuffer && {
@@ -234,13 +246,13 @@
       modified: otherBuffer.modified,
     }}
     atStart={nothingIsOpen && !showsShell}
-    busy={editor.busy}
+    busy={editor.busy && !editor.minibuffer.active}
     {newVersionInMenu}
     menuOpen={openPanel === "menu"}
     filesOpen={folder !== undefined}
-    onMenu={() => letGoOfThePrefixAnd(() => (openPanel = "menu"))}
-    onFiles={() => letGoOfThePrefixAnd(() => void editor.runCommand("open-directory"))}
-    onBuffers={() => letGoOfThePrefixAnd(() => void editor.runCommand("switch-to-buffer"))}
+    onMenu={() => letGoOfTheSheetAnd(openMenu)}
+    onFiles={() => letGoOfTheSheetAnd(() => void editor.runCommand("open-directory"))}
+    onBuffers={() => letGoOfTheSheetAnd(() => void editor.runCommand("switch-to-buffer"))}
   />
   <div class={["stage", { "above-the-row": showsKeyRow }]}>
     <ShellView
@@ -306,7 +318,7 @@
 <MenuSheet
   {editor}
   open={openPanel === "menu"}
-  offersNewVersion={newVersionInMenu}
+  offersNewVersion={menuOffersNewVersion}
   onClose={() => closePanel("menu")}
 />
 <MenuDrawer
@@ -369,6 +381,10 @@
   .low-screen {
     position: absolute;
     visibility: hidden;
+    block-size: 12rem;
+  }
+
+  .low-screen.for-the-composer {
     block-size: 30rem;
   }
 
