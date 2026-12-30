@@ -363,6 +363,7 @@
   onAddWord={addPathFromFiles}
   {filesInEditor}
   onShowBlock={showBlockOfFiles}
+  onChanged={() => shellView.reloadRecent()}
 />
 
 <style>

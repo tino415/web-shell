@@ -571,6 +571,10 @@ export class ComposerState {
     this.#refresh(true);
   }
 
+  reloadRecent(): void {
+    void this.#loadRecent();
+  }
+
   dispose(): void {
     this.completions.cancel();
     this.alternatives.cancel();

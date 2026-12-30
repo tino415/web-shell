@@ -43,3 +43,14 @@ export function wasTakenMeanwhile(name: string): Failure {
 export function isGone(name: string): Failure {
   return { heading: `${name} is no longer here.`, why: listIsFresh };
 }
+
+export function folderIsStillHere(name: string): Failure {
+  return {
+    heading: `${name} is still here.`,
+    why: "The delete did not finish. Some of what was in it may be gone.",
+  };
+}
+
+export function isStillHere(name: string): Failure {
+  return { heading: `${name} is still here.`, why: shellSaysWhy };
+}

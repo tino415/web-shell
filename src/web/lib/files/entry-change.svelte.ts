@@ -1,11 +1,13 @@
-import type { BrowsedEntry, DirectoryReading } from "../../../shared/files";
+import type { BrowsedEntry, DirectoryReading, FolderMeasuring } from "../../../shared/files";
 import type { BlockId, SessionId } from "../../../shared/protocol";
 import type { BlockEnd } from "../blocks/block-store.svelte";
 import type { OpenFile, WhereNow } from "../text/file-commands";
 import {
   couldNotBeRead,
+  folderIsStillHere,
   isBeingSaved,
   isGone,
+  isStillHere,
   lineNotTaken,
   shellWasLeft,
   wasNotMade,
@@ -13,7 +15,7 @@ import {
   wasTakenMeanwhile,
   type Failure,
 } from "./change-failures";
-import { newFolderLine, renameLine } from "./change-lines";
+import { deleteLine, isRealFolder, newFolderLine, renameLine } from "./change-lines";
 import { childOf } from "./crumbs";
 import {
   alreadyHere,
@@ -28,6 +30,7 @@ export interface ShellOfChanges {
   readonly sessionId: SessionId | undefined;
   readonly blocks: { endOf(blockId: BlockId): Promise<BlockEnd | "lost"> };
   browse(targetId: string, path: string): Promise<DirectoryReading>;
+  measureFolder(targetId: string, path: string): Promise<FolderMeasuring>;
   run(line: string): Promise<BlockId | undefined>;
 }
 
@@ -48,7 +51,7 @@ export interface EndedChange {
   changedName?: string;
 }
 
-export type ChangePanel = ActionsPanel | NamePanel | RunningPanel | FailedPanel;
+export type ChangePanel = ActionsPanel | NamePanel | QuestionPanel | RunningPanel | FailedPanel;
 
 interface ActionsPanel {
   shows: "actions";
@@ -63,9 +66,18 @@ interface NamePanel {
   renames: BrowsedEntry | undefined;
 }
 
+interface QuestionPanel {
+  shows: "question";
+  folder: FolderOfChange;
+  entry: BrowsedEntry;
+  path: string;
+  holds: FolderMeasuring | "counting" | undefined;
+  open: OpenFile[] | undefined;
+}
+
 interface RunningPanel {
   shows: "running";
-  doing: "Making" | "Renaming";
+  doing: "Making" | "Renaming" | "Deleting";
   name: string;
   isSlow: boolean;
   blockId: BlockId | undefined;
@@ -86,7 +98,7 @@ interface WorkedOutcome {
   whereNow?: WhereNow;
 }
 
-type FailedOutcome = { worked: false; whereNow?: undefined } & Failure;
+type FailedOutcome = { worked: false; whereNow?: WhereNow } & Failure;
 
 interface Change {
   folder: FolderOfChange;
@@ -133,6 +145,11 @@ export class EntryChange {
     return refusal?.name === check.name ? { usable: false, ...refusal } : check;
   }
 
+  get isQuestionComplete(): boolean {
+    const panel = this.#panel;
+    return panel?.shows === "question" && panel.holds !== "counting" && panel.open !== undefined;
+  }
+
   askForAFolderName(folder: FolderOfChange): void {
     this.#open({ shows: "name", folder, renames: undefined });
   }
@@ -147,6 +164,16 @@ export class EntryChange {
     this.#open({ shows: "name", folder, renames: entry }, nameInAField(entry.name));
   }
 
+  askWhetherToDelete(): void {
+    if (this.#panel?.shows !== "actions" || this.#panel.whyNot !== undefined) return;
+    const { folder, entry } = this.#panel;
+    const path = childOf(folder.path, entry.name);
+    const holds = isRealFolder(entry) ? "counting" : undefined;
+    this.#open({ shows: "question", folder, entry, path, holds, open: undefined });
+    void this.#countWhatGoes(folder, path, holds);
+    void this.#findOpenFiles(folder, path);
+  }
+
   putAway(): void {
     if (this.#panel?.shows === "running") this.#isPutAway = true;
     else this.#panel = undefined;
@@ -158,6 +185,12 @@ export class EntryChange {
     if (!(await this.#isFree(asked, name))) return;
     if (asked.renames) await this.#rename(asked.folder, asked.renames.name, name);
     else await this.#makeFolder(asked.folder, name);
+  }
+
+  async confirmDelete(): Promise<void> {
+    const asked = this.#panel;
+    if (asked?.shows !== "question" || !this.isQuestionComplete || this.isLooking) return;
+    if (await this.#isNoneBeingSaved(asked)) await this.#delete(asked);
   }
 
   async #makeFolder(folder: FolderOfChange, name: string): Promise<void> {
@@ -199,6 +232,53 @@ export class EntryChange {
     });
   }
 
+  async #delete({ folder, entry, path }: QuestionPanel): Promise<void> {
+    const { name } = entry;
+    await this.#run({
+      folder,
+      doing: "Deleting",
+      name,
+      path,
+      line: deleteLine(path, entry),
+      outcomeOf: async (end) => {
+        if (!(await this.#isThere(folder.targetId, path))) {
+          return { worked: true, says: `Deleted ${name}.`, whereNow: isGoneFromDisk };
+        }
+        const isStill = isRealFolder(entry) ? folderIsStillHere(name) : isStillHere(name);
+        const failure = typeof end === "string" ? whyNotSeen(end) : isStill;
+        return { ...failed(failure), whereNow: this.#stillOnDisk(folder.targetId) };
+      },
+    });
+  }
+
+  #stillOnDisk(targetId: string): WhereNow {
+    return async (path) => {
+      const isThere = await this.#isThere(targetId, path).catch(() => true);
+      return isThere ? { path } : "gone";
+    };
+  }
+
+  async #countWhatGoes(
+    folder: FolderOfChange,
+    path: string,
+    holds: QuestionPanel["holds"],
+  ): Promise<void> {
+    if (holds !== "counting") return;
+    const measuring = await this.shell
+      .measureFolder(folder.targetId, path)
+      .catch((): FolderMeasuring => ({ measured: false, reason: "notConnected" }));
+    this.#addToQuestion(folder, { holds: measuring });
+  }
+
+  async #findOpenFiles(folder: FolderOfChange, path: string): Promise<void> {
+    this.#addToQuestion(folder, { open: await this.files.openAt(folder.targetId, path) });
+  }
+
+  #addToQuestion(folder: FolderOfChange, news: Partial<Pick<QuestionPanel, "holds" | "open">>) {
+    if (this.#panel?.shows !== "question" || this.#panel.folder !== folder) return;
+    this.#panel = { ...this.#panel, ...news };
+  }
+
   #open(panel: ChangePanel, typed = ""): void {
     this.#isPutAway = false;
     if (this.#panel?.shows === "running") return;
@@ -226,9 +306,26 @@ export class EntryChange {
     } catch {
       if (this.#panel === asked) this.#fail(couldNotBeRead);
     } finally {
-      this.#lookingFor = undefined;
+      this.#stopLookingFor(asked);
     }
     return false;
+  }
+
+  async #isNoneBeingSaved(asked: QuestionPanel): Promise<boolean> {
+    this.#lookingFor = asked;
+    try {
+      const open = await this.files.openAt(asked.folder.targetId, asked.path);
+      if (this.#panel !== asked) return false;
+      const saved = open.find((file) => file.isBeingSaved);
+      if (saved) this.#fail(isBeingSaved(saved.name));
+      return saved === undefined;
+    } finally {
+      this.#stopLookingFor(asked);
+    }
+  }
+
+  #stopLookingFor(asked: ChangePanel): void {
+    if (this.#lookingFor === asked) this.#lookingFor = undefined;
   }
 
   async #isThere(targetId: string, path: string): Promise<boolean> {
@@ -285,6 +382,8 @@ export class EntryChange {
 }
 
 const staysWhereItIs: WhereNow = async (path) => ({ path });
+
+const isGoneFromDisk: WhereNow = async () => "gone";
 
 function movedBetween(from: string, to: string): WhereNow {
   return async (path) => ({ path: to + path.slice(from.length) });

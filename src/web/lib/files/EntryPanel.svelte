@@ -3,7 +3,8 @@
   import type { BlockId } from "../../../shared/protocol";
   import { abbreviateHome } from "../machine/paths";
   import type { ChangePanel, EntryChange } from "./entry-change.svelte";
-  import { kindWords, metaOf } from "./entry-format";
+  import { thingToDelete, whatGoes, whatHappensInTheEditor } from "./delete-question";
+  import { holdsWords, kindWords, metaOf } from "./entry-format";
   import FileName from "./FileName.svelte";
   import { nameInAField } from "./new-name";
 
@@ -77,6 +78,14 @@
       >
         Rename
       </button>
+      <button
+        type="button"
+        class="asks-delete"
+        disabled={whyNot !== undefined}
+        onclick={() => change.askWhetherToDelete()}
+      >
+        Delete…
+      </button>
     </div>
   {:else if panel.shows === "name"}
     {const oldName = $derived(panel.renames?.name)}
@@ -115,6 +124,37 @@
         </button>
       </div>
     </form>
+  {:else if panel.shows === "question"}
+    {const { entry, holds, open } = $derived(panel)}
+    {const inTheEditor = $derived(whatHappensInTheEditor(entry, open ?? []))}
+    <div>
+      <h3 id="{id}-title">
+        Delete the {thingToDelete(entry)} <code><FileName name={entry.name} /></code>?
+      </h3>
+      <div class="where"><FileName name={shownPath(panel.path)} /></div>
+    </div>
+    <p class={["holds", { calm: holds === "counting" }]} aria-live="polite">
+      {#if holds === "counting"}
+        Counting what is in it…
+      {:else}
+        {holds === undefined ? whatGoes(entry, Date.now()) : holdsWords(holds)}
+      {/if}
+    </p>
+    {#if inTheEditor}
+      <p>{inTheEditor}</p>
+    {/if}
+    <p class="calm">There is no undo.</p>
+    <div class="choices">
+      <button
+        type="button"
+        class="deletes"
+        disabled={!change.isQuestionComplete || change.isLooking}
+        onclick={() => void change.confirmDelete()}
+      >
+        Delete {thingToDelete(entry)}
+      </button>
+      <button type="button" onclick={() => change.putAway()} {@attach takeFocus}>Keep it</button>
+    </div>
   {:else if panel.shows === "running"}
     <h3 id="{id}-title" tabindex="-1" {@attach takeFocus}>
       {#if panel.isSlow}
@@ -220,6 +260,10 @@
     overflow-wrap: anywhere;
   }
 
+  .holds {
+    font-variant-numeric: tabular-nums;
+  }
+
   .calm {
     color: var(--color-muted);
   }
@@ -253,6 +297,17 @@
   .choices .does {
     border-color: var(--color-accent);
     background: var(--color-accent);
+    color: var(--color-on-accent);
+    font-weight: 600;
+  }
+
+  .choices .asks-delete {
+    color: var(--color-fail);
+  }
+
+  .choices .deletes {
+    border-color: var(--color-fail);
+    background: var(--color-fail);
     color: var(--color-on-accent);
     font-weight: 600;
   }

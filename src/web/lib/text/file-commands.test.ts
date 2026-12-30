@@ -17,6 +17,7 @@ import { languageOfMode, languageOfPath, type Language } from "./languages";
 import { currentTextTarget } from "./target";
 import { TextBuffer } from "./text-buffer.svelte";
 import { createTextBuffer, textContentOf } from "./text-buffers";
+import { restoreText, savedText } from "./text-kind";
 
 function setup() {
   const fake = createFakeEditor();
@@ -924,6 +925,66 @@ describe("open files whose path changes on disk", () => {
   });
 });
 
+describe("open files whose file is deleted", () => {
+  const deleted = async (): Promise<WhereNow> => async () => "gone";
+
+  it("close when nothing in them is unsaved", async () => {
+    const { fake } = await withOpenFiles("/p/app/a.ts", "/p/b.txt", "/p/app/c.ts");
+    await whileChangingOnDisk(fake.editor, "/p/app", deleted);
+    expect(fake.editor.buffers.map(({ path }) => path)).toEqual(["/p/b.txt"]);
+    expect(fake.editor.current?.path).toBe("/p/b.txt");
+  });
+
+  it("stay with their unsaved text, and Save writes the file as a new one", async () => {
+    const { fake, server, context } = await withOpenFiles("/p/a.txt");
+    server.answer("/api/files/write", () => ({ path: "/p/a.txt", modifiedMs: 2 }));
+    const target = currentTextTarget(fake.editor);
+    target.text.replaceAll("edited");
+    await whileChangingOnDisk(fake.editor, "/p/a.txt", deleted);
+    expect(target.buffer).toMatchObject({ path: "/p/a.txt", modified: true });
+    await saveBuffer(context, target);
+    expect(server.calls.at(-1)).toMatchObject({
+      path: "/api/files/write",
+      request: { path: "/p/a.txt", text: "edited", expectedModifiedMs: "absent" },
+    });
+  });
+
+  it("keep their text over a reload after the edits are undone", async () => {
+    const { fake } = await withOpenFiles("/p/a.txt");
+    const { buffer, text } = currentTextTarget(fake.editor);
+    const asOnDisk = text.text();
+    text.replaceAll("edited");
+    await whileChangingOnDisk(fake.editor, "/p/a.txt", deleted);
+    text.replaceAll(asOnDisk);
+    expect(buffer.modified).toBe(true);
+
+    const kept = savedText(buffer);
+    fake.editor.kill(buffer);
+    const afterwards = createFakeMachine();
+    afterwards.answer("/api/files/read", refuse("not-found", "It is gone."));
+    const restored = await restoreText(fake.editor, afterwards.machine, kept);
+    expect(textContentOf(restored!)!.text()).toBe(asOnDisk);
+    expect(restored!.modified).toBe(true);
+  });
+
+  it("wait with a save under another name that was asked for meanwhile", async () => {
+    const { fake, server, context } = await withOpenFiles("/p/a.txt");
+    server.answer("/api/files/write", (request) => ({ ...(request as object), modifiedMs: 2 }));
+    const target = currentTextTarget(fake.editor);
+    target.text.replaceAll("edited");
+    const gone = Promise.withResolvers<WhereNow>();
+    const deleting = whileChangingOnDisk(fake.editor, "/p/a.txt", () => gone.promise);
+    const saving = writeFile(context, target, "/p/b.txt");
+    await new Promise((resolve) => setTimeout(resolve));
+    const writes = () => server.calls.filter(({ path }) => path === "/api/files/write");
+    expect(writes()).toEqual([]);
+    gone.resolve(await deleted());
+    await Promise.all([deleting, saving]);
+    expect(writes()).toMatchObject([{ request: { path: "/p/b.txt", text: "edited" } }]);
+    expect(target.buffer).toMatchObject({ path: "/p/b.txt", modified: false });
+  });
+});
+
 describe("the open files at a path", () => {
   it("are the file itself and those under a folder, not those that only start alike", async () => {
     const { fake } = await withOpenFiles(
@@ -960,6 +1021,19 @@ describe("the open files at a path", () => {
     answered.resolve(null);
     await saving;
     expect(openFilesAt(fake.editor, "/p/a.txt")[0]?.isBeingSaved).toBe(false);
+  });
+});
+
+describe("a file being saved under another name", () => {
+  it("says so until it is written", async () => {
+    const { fake, server, context } = await withOpenFiles("/p/a.txt");
+    const written = Promise.withResolvers<object>();
+    server.answer("/api/files/write", () => written.promise);
+    const saving = writeFile(context, currentTextTarget(fake.editor), "/p/b.txt");
+    expect(openFilesAt(fake.editor, "/p/a.txt")[0]?.isBeingSaved).toBe(true);
+    written.resolve({ path: "/p/b.txt", modifiedMs: 2 });
+    await saving;
+    expect(openFilesAt(fake.editor, "/p/b.txt")[0]?.isBeingSaved).toBe(false);
   });
 });
 

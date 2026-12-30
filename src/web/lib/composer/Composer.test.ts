@@ -109,6 +109,25 @@ describe("tap mode", () => {
     expect(onRun).toHaveBeenCalledTimes(1);
   });
 
+  test("a recent line that deletes files has no run button, and a saved one has", async () => {
+    const deletes = "rm -rf -- /tmp/build";
+    const makes = "mkdir -- /tmp/build";
+    const recentLines = [deletes, makes].map((line) => ({
+      line,
+      cwd: "/",
+      targetId: "local",
+      ranAt: 1,
+      exitCode: 0,
+    }));
+    renderComposer("", [deletes], { searchHistory: async () => recentLines });
+    const saved = await screen.findByRole("region", { name: /^Saved/ });
+    const recent = await screen.findByRole("region", { name: /^Recent/ });
+    expect(within(recent).getByRole("button", { name: deletes })).toBeTruthy();
+    expect(within(recent).queryByRole("button", { name: `Run ${deletes}` })).toBeNull();
+    expect(within(recent).getByRole("button", { name: `Run ${makes}` })).toBeTruthy();
+    expect(within(saved).getByRole("button", { name: `Run ${deletes}` })).toBeTruthy();
+  });
+
   test("the empty line lists saved lines above the recent ones", async () => {
     const { onRun } = renderComposer("", ["make test", "docker compose up -d"]);
     const saved = await screen.findByRole("region", { name: /^Saved/ });

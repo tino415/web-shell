@@ -41,10 +41,11 @@ The folder button in the header opens Files, as `C-x d` does: a sheet that walks
 a machine's folders from the one of the shell or the file on screen, and from
 home with neither. It needs no shell. A tap on a folder enters it. While the
 last shell used runs on that machine "cd here" runs a `cd` to it. There the
-dots on a row rename it, and New folder makes one. Each runs as a line in that
-shell, with full paths: `mv -nT` or `mkdir`. A rename never overwrites. A file
-open in the editor follows a rename. A
-tap on a file opens it in the editor. A file the editor refuses shows in a viewer
+dots on a row rename or delete it, and New folder makes one. Each runs as
+a line in that shell, with full paths: `mv -nT`, `rm` or `mkdir`. A rename never
+overwrites. A delete asks first and says how much a folder holds. A file open in the
+editor follows a rename. After a delete it closes, or stays open when it has unsaved
+text. A tap on a file opens it in the editor. A file the editor refuses shows in a viewer
 instead: the first 128 kB of its text, with Previous and Next for the files
 beside it. The plus on a row adds the path to the command line and leaves the
 sheet open for the next one. The list narrows to one file ending or to a part of
@@ -194,7 +195,9 @@ opened on it, and needs bash 4.2 or later and coreutils there. The agent script
 travels over the connection and leaves nothing installed. Two more programs are
 used where they exist:
 
-- `find` removes the sessions abandoned for 30 days. Without it they stay.
+- `find` removes the sessions abandoned for 30 days, and GNU `find` counts what a folder
+  holds before Files deletes it. Without it the sessions stay, and the question says that
+  it could not count.
 - `ps` matters only without `/proc`: it finds the program in the foreground, so
   that a signal reaches one that has a process group of its own.
 

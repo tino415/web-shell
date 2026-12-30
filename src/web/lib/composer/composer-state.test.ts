@@ -695,6 +695,16 @@ describe("run", () => {
     expect(composer.recent.slice(0, 2)).toEqual(["hostname", "uptime"]);
   });
 
+  test("a line that ran past the composer is recent once the lines are reloaded", async () => {
+    const { composer, searchHistory } = composerWith();
+    await settle();
+    const made = { cwd: "/srv", targetId: "local", ranAt: 1, exitCode: 0 };
+    searchHistory.mockResolvedValue([{ line: "mkdir -- /srv/docs", ...made }]);
+    composer.reloadRecent();
+    await settle();
+    expect(composer.recent).toEqual(["mkdir -- /srv/docs"]);
+  });
+
   test("a recent line runs at once without touching the composer", () => {
     const { composer, onRun } = composerWith({ line: "" });
     expect(composer.runAtOnce("git status")).toBe("ran");

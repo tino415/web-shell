@@ -1,8 +1,14 @@
 <script lang="ts">
   import type { ComposerState } from "./composer-state.svelte";
 
-  let { composer, title, lines }: { composer: ComposerState; title: string; lines: string[] } =
-    $props();
+  interface Props {
+    composer: ComposerState;
+    title: string;
+    lines: string[];
+    runsAtOnce?: (line: string) => boolean;
+  }
+
+  let { composer, title, lines, runsAtOnce = () => true }: Props = $props();
   const titleId = $props.id();
 </script>
 
@@ -14,15 +20,17 @@
     {#each lines as line (line)}
       <li class="row">
         <button type="button" class="put" onclick={() => composer.putLine(line)}>{line}</button>
-        <button
-          type="button"
-          class="run-now"
-          aria-label="Run {line}"
-          disabled={composer.disabled}
-          onclick={() => composer.runAtOnce(line)}
-        >
-          <span aria-hidden="true">▶</span>
-        </button>
+        {#if runsAtOnce(line)}
+          <button
+            type="button"
+            class="run-now"
+            aria-label="Run {line}"
+            disabled={composer.disabled}
+            onclick={() => composer.runAtOnce(line)}
+          >
+            <span aria-hidden="true">▶</span>
+          </button>
+        {/if}
       </li>
     {/each}
   </ul>

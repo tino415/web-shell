@@ -68,6 +68,10 @@
     return added;
   }
 
+  export function reloadRecent() {
+    composer.reloadRecent();
+  }
+
   export function takeFocus() {
     const mayOpenKeyboard = !matchMedia("(pointer: coarse)").matches;
     if (focus.focused === undefined) composer.takeFocus({ mayOpenKeyboard });

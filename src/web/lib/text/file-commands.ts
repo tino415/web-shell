@@ -219,7 +219,7 @@ export function openFilesAt(editor: Editor, path: string): OpenFile[] {
   }));
 }
 
-export type WhereNow = (path: string) => Promise<{ path: string }>;
+export type WhereNow = (path: string) => Promise<{ path: string } | "gone">;
 
 export async function whileChangingOnDisk(
   editor: Editor,
@@ -247,10 +247,18 @@ function turnUntil(isDone: Promise<void>, buffer: Buffer): Promise<void> {
 }
 
 async function followItsFile(editor: Editor, buffer: Buffer, whereNow: WhereNow): Promise<void> {
-  const { path } = await whereNow(buffer.path!);
-  if (path === buffer.path || !isOpen(editor, buffer)) return;
+  const now = await whereNow(buffer.path!);
+  if (!isOpen(editor, buffer)) return;
+  if (now === "gone") return letGoOfItsFile(editor, buffer);
+  const { path } = now;
+  if (path === buffer.path) return;
   closeOthersWithNothingUnsaved(editor, path, buffer);
   await visitPath({ editor, buffer, text: textContentOf(buffer)! }, path);
+}
+
+function letGoOfItsFile(editor: Editor, buffer: Buffer): void {
+  if (hasUnsavedText(buffer)) textContentOf(buffer)!.markSaved("", undefined);
+  else editor.kill(buffer);
 }
 
 function buffersAt(editor: Editor, path: string): Buffer[] {

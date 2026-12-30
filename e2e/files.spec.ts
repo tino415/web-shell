@@ -306,10 +306,221 @@ test("the new name, its reason and both buttons are in view over a phone's keybo
   await tap(files.getByRole("button", { name: "Close files" }));
 });
 
+for (const [where, size] of [
+  ["this screen", undefined],
+  ["a tablet", { width: 820, height: 1180 }],
+] as const) {
+  test(`a folder is made, a file renamed and a folder deleted by taps on ${where}`, async ({
+    shell,
+  }) => {
+    if (size) await shell.setViewportSize(size);
+    const shown = (name: string) => screenshot(shell, size ? `tablet-${name}` : name);
+    await inAFolderWith(shell, "notes.md", "build/a.js", "build/maps/b.js");
+    const folder = await folderOfTheShell(shell);
+    const files = await openFiles(shell);
+    const button = (name: string) => files.getByRole("button", { name, exact: true });
+
+    await tap(button("New folder"));
+    await files.getByRole("textbox", { name: "Name of the folder" }).fill("docs");
+    await tap(button("Make folder"));
+    await expect(button("docs, folder")).toBeFocused();
+    await expect(rows(files)).toHaveCount(3);
+
+    await tap(button("More for notes.md"));
+    await shown("files-panel");
+    await tap(button("Rename"));
+    await files.getByRole("textbox", { name: "New name" }).fill("ideas.md");
+    await shown("files-rename");
+    await tap(button("Rename"));
+    await expect(button("ideas.md, file")).toBeFocused();
+    await expect(button("notes.md, file")).toHaveCount(0);
+    await shown("files-marked");
+
+    await tap(button("More for build"));
+    await tap(button("Delete…"));
+    await expect(files.getByRole("group")).toContainText("Delete the folder build?");
+    await expect(files.getByText("2 files in 1 folder, 8 B.")).toBeVisible();
+    await expect(files.getByText("There is no undo.")).toBeVisible();
+    await expect(button("Keep it")).toBeFocused();
+    await shown("files-delete");
+    await tap(button("Delete folder"));
+    await expect(files.getByRole("status")).toHaveText("Deleted build.");
+    await expect(rows(files)).toHaveCount(2);
+    await shown("files-deleted");
+    expect(readdirSync(folder).sort()).toEqual(["docs", "ideas.md"]);
+
+    await tap(button("Close files"));
+    for (const line of [
+      `mkdir -- ${folder}/docs`,
+      `mv -nT -- ${folder}/notes.md ${folder}/ideas.md`,
+      `rm -rf -- ${folder}/build`,
+    ]) {
+      await expect(lineOf(shell, line)).toBeVisible();
+    }
+  });
+}
+
+test("six taps on one spot, on the dots and on Delete…, delete nothing", async ({ shell }) => {
+  const names = Array.from({ length: 5 }, (_, index) => `file-${index}.txt`);
+  await inAFolderWith(shell, "build/a.js", ...names);
+  const folder = await folderOfTheShell(shell);
+  const files = await openFiles(shell);
+  await expect(rows(files)).toHaveCount(6);
+  const inTheList = files.getByRole("list", { name: "Entries" });
+  const backToTheList = async () => {
+    if (await files.getByRole("group").isVisible()) await shell.keyboard.press("Escape");
+    await expect(rows(files)).toHaveCount(6);
+  };
+
+  for (const name of ["build", ...names]) {
+    const dots = inTheList.getByRole("button", { name: `More for ${name}`, exact: true });
+    await dots.scrollIntoViewIfNeeded();
+    await sixTapsOnTheMiddleOf(dots);
+    await backToTheList();
+
+    await tap(dots);
+    await sixTapsOnTheMiddleOf(files.getByRole("button", { name: "Delete…" }));
+    await backToTheList();
+  }
+  expect(readdirSync(folder)).toHaveLength(6);
+  await tap(files.getByRole("button", { name: "Close files" }));
+  await expect(shell.getByRole("article").filter({ hasText: "rm " })).toHaveCount(0);
+});
+
+test("a file with unsaved text is deleted, and Save writes it back", async ({ shell }) => {
+  await inAFolderWith(shell, "notes.md", "todo.txt");
+  const folder = await folderOfTheShell(shell);
+  await writeUnsaved(shell, "notes.md", "unsaved ");
+  const files = await openFiles(shell);
+  await tap(files.getByRole("button", { name: "More for notes.md" }));
+  await tap(files.getByRole("button", { name: "Delete…" }));
+  await expect(
+    files.getByText(
+      "It is open with unsaved text. The text stays open in the editor, and Save writes the file back.",
+    ),
+  ).toBeVisible();
+  await screenshot(shell, "files-delete-unsaved");
+  await tap(files.getByRole("button", { name: "Delete file" }));
+  await expect(rows(files)).toHaveCount(1);
+  expect(readdirSync(folder)).toEqual(["todo.txt"]);
+  await tap(files.getByRole("button", { name: "Close files" }));
+
+  await expect(textOf(shell)).toHaveText("unsaved one");
+  await save(shell);
+  await expect(echo(shell)).toHaveText(`Wrote ${folder}/notes.md`);
+  expect(readFileSync(join(folder, "notes.md"), "utf8")).toBe("unsaved one\n");
+});
+
+test("a file with unsaved text is back after its folder was deleted, once Save may make it", async ({
+  shell,
+}) => {
+  await inAFolderWith(shell, "src/main.ts", "todo.txt");
+  const folder = await folderOfTheShell(shell);
+  const files = await openFiles(shell);
+  await tap(files.getByRole("button", { name: "src, folder", exact: true }));
+  await tap(files.getByRole("button", { name: "main.ts, file", exact: true }));
+  await writeInFront(shell, "// ");
+
+  await openFiles(shell);
+  await tap(files.getByRole("button", { name: "Up one folder" }));
+  await tap(files.getByRole("button", { name: "More for src" }));
+  await tap(files.getByRole("button", { name: "Delete…" }));
+  await expect(
+    files.getByText("“main.ts” has unsaved text and stays open in the editor."),
+  ).toBeVisible();
+  await tap(files.getByRole("button", { name: "Delete folder" }));
+  await expect(rows(files)).toHaveCount(1);
+  expect(readdirSync(folder)).toEqual(["todo.txt"]);
+  await tap(files.getByRole("button", { name: "Close files" }));
+
+  await save(shell);
+  await expect(shell.getByTestId("minibuffer")).toContainText(
+    `Make missing folder ${folder}/src? (y or n) `,
+  );
+  await shell.getByTestId("minibuffer-input").fill("y");
+  await shell.getByTestId("minibuffer-accept").click();
+  await expect(echo(shell)).toHaveText(`Wrote ${folder}/src/main.ts`);
+  expect(readFileSync(join(folder, "src/main.ts"), "utf8")).toBe("// one\n");
+});
+
+test("a deleted file that is open with nothing unsaved closes", async ({ shell }) => {
+  await inAFolderWith(shell, "notes.md", "todo.txt");
+  const files = await openFiles(shell);
+  await tap(files.getByRole("button", { name: "notes.md, file", exact: true }));
+  await expect(textOf(shell)).toHaveText("one");
+  await openFiles(shell);
+  await tap(files.getByRole("button", { name: "More for notes.md" }));
+  await tap(files.getByRole("button", { name: "Delete…" }));
+  await expect(files.getByText("It is open in the editor and closes there.")).toBeVisible();
+  await tap(files.getByRole("button", { name: "Delete file" }));
+  await expect(rows(files)).toHaveCount(1);
+  await tap(files.getByRole("button", { name: "Close files" }));
+  await expect(textOf(shell)).toHaveCount(0);
+});
+
+test("a deleted link to a folder leaves what it points to", async ({ shell }) => {
+  await inAFolderWith(shell, "releases/kept.txt");
+  const folder = await folderOfTheShell(shell);
+  const linked = await runLine(shell, "ln -s releases current");
+  await expect(status(linked).getByLabel("exit 0")).toBeVisible();
+  const files = await openFiles(shell);
+  const link = files.getByRole("button", { name: "current, link to a folder" });
+  await expect(link).toBeVisible();
+  await tap(files.getByRole("button", { name: "More for current" }));
+  await tap(files.getByRole("button", { name: "Delete…" }));
+  await expect(files.getByText("Only the link goes. What it points to stays.")).toBeVisible();
+  await screenshot(shell, "files-delete-link");
+  await tap(files.getByRole("button", { name: "Delete link" }));
+  await expect(files.getByRole("status")).toHaveText("Deleted current.");
+  await expect(link).toHaveCount(0);
+  expect(readdirSync(folder)).toEqual(["releases"]);
+  expect(readFileSync(join(folder, "releases/kept.txt"), "utf8")).toBe("one\n");
+  await tap(files.getByRole("button", { name: "Close files" }));
+  await expect(lineOf(shell, `rm -f -- ${folder}/current`)).toBeVisible();
+});
+
+test("Recent offers a delete without a run button", async ({ shell }) => {
+  await inAFolderWith(shell, "old.txt");
+  const folder = await folderOfTheShell(shell);
+  const files = await openFiles(shell);
+  await tap(files.getByRole("button", { name: "New folder" }));
+  await files.getByRole("textbox", { name: "Name of the folder" }).fill("docs");
+  await tap(files.getByRole("button", { name: "Make folder" }));
+  await expect(rows(files)).toHaveCount(2);
+  await tap(files.getByRole("button", { name: "More for old.txt" }));
+  await tap(files.getByRole("button", { name: "Delete…" }));
+  await tap(files.getByRole("button", { name: "Delete file" }));
+  await expect(rows(files)).toHaveCount(1);
+  await tap(files.getByRole("button", { name: "Close files" }));
+
+  const toTaps = composer(shell).getByRole("button", { name: "Keyboard", pressed: true });
+  if (await toTaps.isVisible()) await tap(toTaps);
+  const recent = composer(shell).getByRole("region", { name: /^Recent/ });
+  const [deletes, makes] = [`rm -f -- ${folder}/old.txt`, `mkdir -- ${folder}/docs`];
+  await expect(recent.getByRole("button", { name: deletes, exact: true })).toBeVisible();
+  await expect(recent.getByRole("button", { name: `Run ${makes}`, exact: true })).toBeVisible();
+  await expect(recent.getByRole("button", { name: `Run ${deletes}`, exact: true })).toHaveCount(0);
+  await screenshot(shell, "files-recent");
+});
+
+async function sixTapsOnTheMiddleOf(at: Locator): Promise<void> {
+  const { x, y, width, height } = (await at.boundingBox())!;
+  const page = at.page();
+  const [middle, center] = [x + width / 2, y + height / 2];
+  for (let taps = 0; taps < 6; taps++) {
+    if (test.info().project.use.hasTouch) await page.touchscreen.tap(middle, center);
+    else await page.mouse.click(middle, center);
+    await page.waitForTimeout(taps % 2 === 0 ? 50 : 200);
+  }
+}
+
 async function writeUnsaved(page: Page, name: string, text: string): Promise<void> {
   const files = await openFiles(page);
   await tap(files.getByRole("button", { name: `${name}, file`, exact: true }));
-  await expect(files).toBeHidden();
+  await writeInFront(page, text);
+}
+
+async function writeInFront(page: Page, text: string): Promise<void> {
   await textOf(page).click();
   await page.keyboard.press("Control+p");
   await page.keyboard.press("Control+a");
