@@ -57,6 +57,11 @@ export interface SavedCommand {
   savedAt: number;
 }
 
+export interface DeviceSubscription {
+  endpoint: string;
+  keys: { p256dh: string; auth: string };
+}
+
 export type ClientMessage =
   | { type: "createSession"; requestId: RequestId; targetId: string }
   | { type: "closeSession"; requestId: RequestId; sessionId: SessionId }
@@ -84,7 +89,15 @@ export type ClientMessage =
   | { type: "makeDirectory"; requestId: RequestId; targetId: string; path: string }
   | { type: "connectTarget"; requestId: RequestId; targetId: string }
   | { type: "saveCommand"; requestId: RequestId; line: string }
-  | { type: "forgetCommand"; requestId: RequestId; line: string };
+  | { type: "forgetCommand"; requestId: RequestId; line: string }
+  | { type: "notificationKey"; requestId: RequestId }
+  | {
+      type: "turnOnNotifications";
+      requestId: RequestId;
+      subscription: DeviceSubscription;
+      sayHello: boolean;
+    }
+  | { type: "turnOffNotifications"; requestId: RequestId };
 
 export type ServerMessage =
   | { type: "ready"; user: string; targets: TargetSummary[]; sessions: SessionSummary[] }
@@ -113,6 +126,7 @@ export type ServerMessage =
   | { type: "textFileWritten"; requestId: RequestId; writing: TextWriting }
   | { type: "directoryMade"; requestId: RequestId; making: DirectoryMaking }
   | { type: "savedCommands"; commands: SavedCommand[] }
+  | { type: "notificationKey"; requestId: RequestId; key: string }
   | { type: "ok"; requestId: RequestId }
   | { type: "failed"; requestId: RequestId; message: string };
 

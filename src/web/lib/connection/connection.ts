@@ -54,6 +54,9 @@ export interface AnswerTo {
   connectTarget: MessageOf<"ok">;
   saveCommand: MessageOf<"ok">;
   forgetCommand: MessageOf<"ok">;
+  notificationKey: MessageOf<"notificationKey">;
+  turnOnNotifications: MessageOf<"ok">;
+  turnOffNotifications: MessageOf<"ok">;
 }
 
 export class RequestFailed extends Error {

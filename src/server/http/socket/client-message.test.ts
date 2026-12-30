@@ -6,6 +6,14 @@ import { parseClientMessage } from "./client-message";
 
 const size = { cols: 80, rows: 24 };
 
+const subscription = {
+  endpoint: "https://push.test/phone",
+  keys: {
+    p256dh: Buffer.alloc(65, 4).toString("base64url"),
+    auth: Buffer.alloc(16, 1).toString("base64url"),
+  },
+};
+
 const validMessages: ClientMessage[] = [
   { type: "createSession", requestId: "r", targetId: "local" },
   { type: "closeSession", requestId: "r", sessionId: "s" },
@@ -36,6 +44,10 @@ const validMessages: ClientMessage[] = [
   { type: "connectTarget", requestId: "r", targetId: "local" },
   { type: "saveCommand", requestId: "r", line: "git status" },
   { type: "forgetCommand", requestId: "r", line: "git status" },
+  { type: "notificationKey", requestId: "r" },
+  { type: "turnOnNotifications", requestId: "r", subscription, sayHello: true },
+  { type: "turnOnNotifications", requestId: "r", subscription, sayHello: false },
+  { type: "turnOffNotifications", requestId: "r" },
 ];
 
 describe("valid messages", () => {
@@ -139,6 +151,21 @@ describe("refused requests", () => {
     ["a relative path to read", pathMessage("readFile", "a.xml")],
     ["a path to read with a NUL", pathMessage("readFile", "/a\0b")],
     ["a path to read over 4096 characters", pathMessage("readFile", tooLongPath)],
+    ["a device without an address", deviceMessage({ endpoint: undefined })],
+    ["an address of a device that is none", deviceMessage({ endpoint: "push.test" })],
+    ["an address of a device without https", deviceMessage({ endpoint: "http://push.test/a" })],
+    [
+      "an address of a device over 2048 characters",
+      deviceMessage({ endpoint: "https://push.test/" + "x".repeat(2048) }),
+    ],
+    ["a device without keys", deviceMessage({ keys: undefined })],
+    ["a public key of 64 bytes", deviceKeysMessage({ p256dh: "A".repeat(86) })],
+    ["a secret of 17 bytes", deviceKeysMessage({ auth: "A".repeat(23) })],
+    ["a secret in another alphabet", deviceKeysMessage({ auth: "+".repeat(22) })],
+    [
+      "a device that does not say whether to say hello",
+      JSON.stringify({ type: "turnOnNotifications", requestId: "r", subscription }),
+    ],
   ])("%s answers that the request is malformed", (_name, text) => {
     expect(parseClientMessage(text)).toEqual({
       type: "refused",
@@ -147,6 +174,19 @@ describe("refused requests", () => {
     });
   });
 });
+
+function deviceMessage(fields: Record<string, unknown>): string {
+  return JSON.stringify({
+    type: "turnOnNotifications",
+    requestId: "r",
+    subscription: { ...subscription, ...fields },
+    sayHello: true,
+  });
+}
+
+function deviceKeysMessage(keys: Record<string, unknown>): string {
+  return deviceMessage({ keys: { ...subscription.keys, ...keys } });
+}
 
 function writeMessage(fields: Record<string, unknown>): string {
   const message = {
