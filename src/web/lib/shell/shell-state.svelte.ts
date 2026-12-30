@@ -22,6 +22,7 @@ export interface ShellStateOptions {
   connection: Connection;
   renderer: OutputRenderer;
   memory: SessionMemory;
+  tappedSessionId?: SessionId;
 }
 
 const createSessionTimeoutMs = 60_000;
@@ -33,6 +34,7 @@ export class ShellState {
   serverUnreachable = $state(false);
   targets = $state.raw<TargetSummary[]>([]);
   sessions = $state.raw<SessionSummary[]>([]);
+  sessionsAreCurrent = $state(false);
   sessionId = $state<SessionId | undefined>(undefined);
   awaitedSessionId = $state<SessionId | undefined>(undefined);
   notice = $state<string | undefined>(undefined);
@@ -49,7 +51,7 @@ export class ShellState {
   constructor(options: ShellStateOptions) {
     this.connection = options.connection;
     this.memory = options.memory;
-    this.awaitedSessionId = this.memory.recall();
+    this.awaitedSessionId = options.tappedSessionId ?? this.memory.recall();
     this.blocks = new BlockStore(options.renderer);
     this.connection.onStatus((status) => this.statusChanged(status));
     this.connection.onMessage((message) => this.receive(message));
@@ -217,6 +219,7 @@ export class ShellState {
 
   private statusChanged(status: ConnectionStatus): void {
     this.status = status;
+    this.sessionsAreCurrent = false;
     if (status.kind === "waiting") this.serverUnreachable = true;
     else if (status.kind !== "connecting") this.serverUnreachable = false;
   }
@@ -226,6 +229,7 @@ export class ShellState {
       case "ready":
         this.targets = message.targets;
         this.sessions = message.sessions;
+        this.sessionsAreCurrent = true;
         if (this.connection.attachedSessionId === undefined) this.bringTheSessionBack();
         return;
       case "targetChanged":
@@ -287,12 +291,21 @@ export class ShellState {
   }
 
   private bringTheSessionBack(): void {
-    const wanted = this.sessionId ?? this.awaitedSessionId;
-    const session = this.sessions.find(({ id }) => id === wanted);
+    const session = this.sessionToBringBack();
     if (session) return void this.openSession(session.id);
     this.awaitedSessionId = undefined;
     this.blocks.clear();
     this.sessionId = undefined;
+  }
+
+  private sessionToBringBack(): SessionSummary | undefined {
+    if (this.sessionId !== undefined) return this.listed(this.sessionId);
+    if (this.awaitedSessionId === undefined) return undefined;
+    return this.listed(this.awaitedSessionId) ?? this.listed(this.memory.recall());
+  }
+
+  private listed(sessionId: SessionId | undefined): SessionSummary | undefined {
+    return this.sessions.find(({ id }) => id === sessionId);
   }
 
   private sessionClosed(sessionId: SessionId): void {

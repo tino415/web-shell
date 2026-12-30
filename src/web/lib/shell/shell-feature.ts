@@ -7,6 +7,7 @@ import { yOrNo } from "../kernel/parameter-readers";
 import { LispError, type NativeFunction, type Parameter } from "../lisp/contract";
 import type { LispValue } from "../lisp/values";
 import { placeOf, socketMachine } from "../machine/socket-machine";
+import { notificationChoices, type NotificationChoice } from "../notifications/notification-choice";
 import { slideLists, type SlideList } from "../picker/slide-list";
 import { textSizes, type TextSize } from "../terminal/text-size";
 import type { TargetSummary } from "../../../shared/machine";
@@ -23,6 +24,7 @@ export interface ShellFeatureOptions {
   onInstalled(buffers: SessionBuffers): void;
   onTextSize(size: TextSize): void;
   onSlideList(list: SlideList): void;
+  onNotifications(choice: NotificationChoice): Promise<string | undefined>;
   onOpenFolder(folder: FolderToOpen): void;
   onOpenSettings(): void;
   onRunLine(line: string): void;
@@ -147,6 +149,27 @@ function shellCommands(
       doc: "Slide through LIST: all the names, or only what fits the screen.",
       parameters: [{ name: "list", kind: "choice", prompt: "Slide list: ", choices: slideLists }],
       run: (list) => onSlideList(oneOf(slideLists, list, "slide list")),
+    },
+    {
+      name: "set-notifications",
+      label: "Notifications",
+      doc: "Send a notification to this device when a long command ends: CHOICE is on or off.",
+      parameters: [
+        {
+          name: "choice",
+          kind: "choice",
+          prompt: "Notifications: ",
+          choices: notificationChoices,
+        },
+      ],
+      run: async (choice) => {
+        if (editor.loading)
+          throw refused("Notifications wait until the init file has loaded. Quit stops it.");
+        const failure = await options.onNotifications(
+          oneOf(notificationChoices, choice, "choice for notifications"),
+        );
+        if (failure !== undefined) throw refused(failure);
+      },
     },
     {
       name: "log-out",

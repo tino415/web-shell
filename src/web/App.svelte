@@ -5,7 +5,9 @@
   import EnrollPage from "./lib/auth/EnrollPage.svelte";
   import LoginPage from "./lib/auth/LoginPage.svelte";
   import { forgetFolders } from "./lib/files/recent-folders";
+  import { followTappedShells, takeTappedShell } from "./lib/notifications/tapped-shell";
   import Shell from "./lib/shell/Shell.svelte";
+  import type { SessionId } from "../shared/protocol";
 
   let { buildId, update }: { buildId: string; update: AppUpdate } = $props();
 
@@ -16,6 +18,7 @@
     | { kind: "shell" };
 
   let screen = $state<Screen>({ kind: "checking" });
+  let tappedShell = $state<SessionId | undefined>(takeTappedShell());
 
   onMount(() => {
     if (location.pathname === "/enroll") {
@@ -24,6 +27,7 @@
     } else {
       void checkLogin();
     }
+    return followTappedShells((sessionId) => (tappedShell = sessionId));
   });
 
   async function checkLogin() {
@@ -40,6 +44,7 @@
 
   function enterShell() {
     history.replaceState(null, "", "/");
+    tappedShell = undefined;
     screen = { kind: "shell" };
   }
 </script>
@@ -49,5 +54,5 @@
 {:else if screen.kind === "login"}
   <LoginPage hasPasskeys={screen.hasPasskeys} onLoggedIn={enterShell} />
 {:else if screen.kind === "shell"}
-  <Shell {buildId} {update} onLoggedOut={() => void checkLogin()} />
+  <Shell {buildId} {update} bind:tappedShell onLoggedOut={() => void checkLogin()} />
 {/if}

@@ -165,6 +165,14 @@ describe("the session remembered for the next page", () => {
     expect(fake.memory.recall()).toBeUndefined();
   });
 
+  it("is the tapped one once it is shown", async () => {
+    fake.stop();
+    fake = await FakeShell.with([sessionOn(box, "s1"), sessionOn(far, "s2")], { tapped: "s2" });
+    await fake.settle();
+    expect(fake.shown).toBe("*shell* far");
+    expect(fake.memory.recall()).toBe("s2");
+  });
+
   it("is not written when the remembered session comes back", async () => {
     await startWith(sessionOn(box, "s1"), sessionOn(far, "s2"));
     await fake.settle();
