@@ -1,4 +1,5 @@
 import type { Editor } from "../kernel";
+import { LispError } from "../lisp/contract";
 
 export interface AppActions {
   buildId: string;
@@ -28,7 +29,14 @@ export function defineAppCommands(editor: Editor, app: AppActions): void {
     interactive: true,
     label: "Reload",
     category: "App",
-    run: () => app.reload(),
+    run: () => {
+      if (editor.loading)
+        throw new LispError(
+          "user-error",
+          "Reload waits until the init file has loaded. Quit stops it.",
+        );
+      return app.reload();
+    },
   });
   editor.lisp.defineFunction({
     name: "reconnect",

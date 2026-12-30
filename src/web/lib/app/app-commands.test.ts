@@ -27,6 +27,14 @@ describe("the commands of the app", () => {
     expect(reconnect).toHaveBeenCalledOnce();
   });
 
+  it("do not reload the page while a source loads", async () => {
+    await editor.load("(reload-app)", "init.lisp");
+    expect(reload).not.toHaveBeenCalled();
+    expect(editor.echo).toBe(
+      "init.lisp:1: Reload waits until the init file has loaded. Quit stops it.",
+    );
+  });
+
   it("are listed under App", () => {
     const listed = editor.lisp.describeFunctions().filter(({ category }) => category === "App");
     expect(listed.map(({ label }) => label).toSorted()).toEqual(["Reconnect", "Reload", "Version"]);

@@ -59,6 +59,8 @@
     onSlideList: chooseSlideList,
     onOpenFolder: (folder) => screen?.openFolder(folder),
     onOpenSettings: () => screen?.openSettings(),
+    onRunLine: (line) => screen?.runInShell(line),
+    onInsertLine: (line) => screen?.insertInShell(line),
     fileEditorLoaded: async () => (await fileEditorLoaded) !== undefined,
     onLogOut: logOutHere,
     unsavedInBrowser: () => saved.unsaved(),

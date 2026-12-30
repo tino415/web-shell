@@ -7,6 +7,8 @@ const onTextSize = vi.fn();
 const onSlideList = vi.fn();
 const onOpenFolder = vi.fn();
 const onOpenSettings = vi.fn();
+const onRunLine = vi.fn();
+const onInsertLine = vi.fn();
 const onLogOut = vi.fn(async () => undefined);
 const unsavedInBrowser = vi.fn((): UnsavedText[] => []);
 
@@ -20,6 +22,8 @@ beforeEach(async () => {
     onSlideList,
     onOpenFolder,
     onOpenSettings,
+    onRunLine,
+    onInsertLine,
     onLogOut,
     unsavedInBrowser,
   });
@@ -293,7 +297,94 @@ describe("the settings as commands", () => {
   });
 });
 
+describe("a line that Lisp gives the shell", () => {
+  async function runOwnCommand(body: string): Promise<void> {
+    await fake.editor.load(`(defcommand own () ${body})`, "init.lisp");
+    await fake.editor.runCommand("own");
+  }
+
+  it("runs in the shell with its words quoted", async () => {
+    await runOwnCommand(`(shell-run "tail -n" 5 "my notes")`);
+    expect(onRunLine).toHaveBeenCalledExactlyOnceWith("tail -n 5 'my notes'");
+    expect(onInsertLine).not.toHaveBeenCalled();
+  });
+
+  it("goes on the command line without running", async () => {
+    await runOwnCommand(`(shell-insert "rm --" "a;b")`);
+    expect(onInsertLine).toHaveBeenCalledExactlyOnceWith("rm -- 'a;b'");
+    expect(onRunLine).not.toHaveBeenCalled();
+  });
+
+  it("carries the answer a command asked for as one word", async () => {
+    const own = `(defcommand find-text ((text string "Find: ")) (shell-run "grep -rnI --" text))`;
+    await fake.editor.load(own, "init.lisp");
+    const running = fake.editor.runCommand("find-text");
+    await fake.settle();
+    expect(fake.editor.minibuffer.active?.prompt).toBe("Find: ");
+    fake.editor.minibuffer.pick({ value: "$(reboot); it's" });
+    await running;
+    expect(onRunLine).toHaveBeenCalledExactlyOnceWith(
+      String.raw`grep -rnI -- '$(reboot); it'\''s'`,
+    );
+  });
+
+  it("is no command that M-x offers", () => {
+    const functions = fake.editor.lisp.describeFunctions();
+    const names = functions.filter(({ kind }) => kind === "command").map(({ name }) => name);
+    expect(names).toContain("shell");
+    expect(names).not.toContain("shell-run");
+    expect(names).not.toContain("shell-insert");
+  });
+
+  it.each(["shell-run", "shell-insert"])("%s is refused while a source loads", async (name) => {
+    await fake.editor.load(`(${name} "ls")`, "init.lisp");
+    expect(fake.editor.echo).toBe(
+      "init.lisp:1: Nothing runs in a shell while the init file loads.",
+    );
+    expect(onRunLine).not.toHaveBeenCalled();
+    expect(onInsertLine).not.toHaveBeenCalled();
+  });
+
+  it("is refused while the server is away", async () => {
+    fake.loseTheServer();
+    await runOwnCommand(`(shell-run "ls")`);
+    expect(fake.editor.echo).toBe("The server cannot be reached. Try again once it is.");
+    expect(onRunLine).not.toHaveBeenCalled();
+  });
+
+  it("is refused with no shell in use", async () => {
+    fake.stop();
+    fake = await FakeShell.with([], { onRunLine });
+    await runOwnCommand(`(shell-run "ls")`);
+    expect(fake.editor.echo).toBe("No shell is in use. Open one with New shell or under Buffers.");
+    expect(onRunLine).not.toHaveBeenCalled();
+  });
+
+  it("is refused when it cannot take the words behind it", async () => {
+    await runOwnCommand(`(shell-run "ls;" "a")`);
+    expect(fake.editor.echo).toBe(
+      "The line takes no words: it ends in an open quote, an operator or a comment.",
+    );
+    await runOwnCommand(`(shell-run "ls;")`);
+    expect(onRunLine).toHaveBeenCalledExactlyOnceWith("ls;");
+  });
+
+  it("takes text and numbers, nothing else", async () => {
+    await runOwnCommand(`(shell-run "ls" 'home)`);
+    expect(fake.editor.echo).toBe("Wrong type argument: stringp, home");
+    expect(onRunLine).not.toHaveBeenCalled();
+  });
+});
+
 describe("logging out", () => {
+  it("waits until a source has loaded", async () => {
+    await fake.editor.load("(log-out)", "init.lisp");
+    expect(fake.editor.echo).toBe(
+      "init.lisp:1: Log out waits until the init file has loaded. Quit stops it.",
+    );
+    expect(onLogOut).not.toHaveBeenCalled();
+  });
+
   function unsavedBuffer(name: string) {
     const buffer = fake.editor.createBuffer({ kind: "text", name, mode: "text-mode", content: "" });
     buffer.modified = true;

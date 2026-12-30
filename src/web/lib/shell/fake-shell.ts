@@ -85,6 +85,8 @@ export class FakeShell {
         onSlideList: () => undefined,
         onOpenFolder: () => undefined,
         onOpenSettings: () => undefined,
+        onRunLine: () => undefined,
+        onInsertLine: () => undefined,
         fileEditorLoaded: async () => true,
         onLogOut: async () => undefined,
         unsavedInBrowser: () => [],
