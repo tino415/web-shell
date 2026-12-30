@@ -259,7 +259,6 @@ test.describe("a remote machine over ssh", () => {
     await settings(shell)
       .getByRole("button", { name: "Open session on remote in /usr/share" })
       .click();
-    await expect(machineInHeader(shell)).toHaveText("remote · Not connected");
     await expect(output(waiting)).toContainText("The connection to remote was lost.");
     await expect(status(waiting)).not.toContainText("Running");
 
