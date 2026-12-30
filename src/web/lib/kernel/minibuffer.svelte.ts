@@ -110,6 +110,7 @@ export class MinibufferSheet implements Minibuffer {
       return;
     }
     if (answer instanceof Promise) {
+      this.keepCandidatesThatFitTheInput();
       answer.then(showCandidates, (error: unknown) => {
         if (isCurrent()) this.say(error instanceof Error ? error.message : String(error));
       });
@@ -117,4 +118,16 @@ export class MinibufferSheet implements Minibuffer {
       showCandidates(answer);
     }
   }
+
+  private keepCandidatesThatFitTheInput(): void {
+    if (!this.active) return;
+    const { input, candidates } = this.active;
+    const fitting = candidates.filter(({ value }) => isOneStepFrom(input, value));
+    this.active = { ...this.active, candidates: fitting };
+  }
+}
+
+function isOneStepFrom(input: string, value: string): boolean {
+  const goesInsideAnotherFolder = value.slice(input.length, -1).includes("/");
+  return value.startsWith(input) && !goesInsideAnotherFolder;
 }

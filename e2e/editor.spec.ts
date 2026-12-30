@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
-import { mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import {
   addVirtualAuthenticator,
@@ -38,6 +38,46 @@ test("C-x C-f opens a file from the buttons", async ({ shell }) => {
   await shell.getByTestId("minibuffer-accept").click();
 
   await expect(textOf(shell)).toHaveText("opened by taps");
+});
+
+test("C-x C-f lists the names, and two taps open a file in a folder", async ({ shell }) => {
+  const folder = folderInHome();
+  await goTo(shell, folder);
+
+  await askForAFile(shell);
+  await expect(minibufferInput(shell)).toHaveValue(`~/${basename(folder)}/`);
+  await expect(names(shell)).toHaveText(["plans/", "sketches/", "notes.txt", "paper.txt"]);
+  await screenshot(shell, "editor-file-names");
+  await name(shell, "plans/").click();
+  await expect(minibufferInput(shell)).toHaveValue(`~/${basename(folder)}/plans/`);
+  await expect(names(shell)).toHaveText(["autumn.txt", "spring.txt"]);
+  await name(shell, "spring.txt").click();
+
+  await expect(textOf(shell)).toHaveText("sow peas");
+  await expect(nameInHeader(shell)).toHaveText("spring.txt");
+  await shell.keyboard.press("Control+x");
+  await shell.keyboard.press("Control+f");
+  await expect(minibufferInput(shell)).toHaveValue(`~/${basename(folder)}/plans/`);
+  await expect(names(shell)).toHaveText(["autumn.txt", "spring.txt"]);
+  await screenshot(shell, "editor-file-names-in-a-file");
+  await shell.keyboard.press("Control+g");
+});
+
+test("The names narrow as you type", async ({ shell }) => {
+  const folder = folderInHome();
+  await goTo(shell, folder);
+
+  await askForAFile(shell);
+  await expect(names(shell)).toHaveCount(4);
+  await minibufferInput(shell).pressSequentially("p");
+  await expect(names(shell)).toHaveText(["plans/", "paper.txt"]);
+  await shell.keyboard.type("a");
+  await expect(names(shell)).toHaveText(["paper.txt"]);
+  await shell.keyboard.press("Tab");
+  await expect(minibufferInput(shell)).toHaveValue(`~/${basename(folder)}/paper.txt`);
+  await minibufferInput(shell).fill(`~/${basename(folder)}/.`);
+  await expect(names(shell)).toHaveText([".hidden"]);
+  await shell.keyboard.press("Control+g");
 });
 
 test("a file opens from Files, is edited, saved and reads back changed", async ({ shell }) => {
@@ -219,13 +259,37 @@ function fileWith(name: string, contents: string | Buffer): string {
   return file;
 }
 
+function folderInHome(): string {
+  const folder = mkdtempSync(join(homedir(), "editor-walk-"));
+  for (const inside of ["plans", "sketches"]) mkdirSync(join(folder, inside));
+  const texts = {
+    "notes.txt": "buy milk\n",
+    "paper.txt": "white\n",
+    ".hidden": "",
+    "plans/autumn.txt": "pick apples\n",
+    "plans/spring.txt": "sow peas\n",
+  };
+  for (const [name, text] of Object.entries(texts)) writeFileSync(join(folder, name), text);
+  return folder;
+}
+
 function numberedLines(count: number): string {
   return Array.from({ length: count }, (_, index) => `line ${index + 1}\n`).join("");
 }
 
-async function openFromFiles(page: Page, file: string): Promise<Locator> {
-  const cd = await runLine(page, `cd ${dirname(file)}`);
+async function goTo(page: Page, folder: string): Promise<void> {
+  const cd = await runLine(page, `cd ${folder}`);
   await expect(status(cd).getByLabel("exit 0")).toBeVisible();
+}
+
+async function askForAFile(page: Page): Promise<void> {
+  await keyRow(page).locator('[data-key="C-x"]').click();
+  await page.getByTestId("prefix-sheet").locator('[data-key="C-f"]').click();
+  await expect(minibufferInput(page)).toBeFocused();
+}
+
+async function openFromFiles(page: Page, file: string): Promise<Locator> {
+  await goTo(page, dirname(file));
   await page.getByRole("banner").getByRole("button", { name: "Files" }).click();
   const files = page.getByRole("dialog", { name: "Files" });
   await files.getByRole("button", { name: `${basename(file)}, file`, exact: true }).click();
@@ -305,6 +369,14 @@ function widthOf(sheet: Locator): Promise<number> {
 
 function echo(page: Page): Locator {
   return page.getByTestId("echo-area");
+}
+
+function names(page: Page): Locator {
+  return page.getByRole("listbox", { name: "Candidates" }).getByRole("option");
+}
+
+function name(page: Page, label: string): Locator {
+  return names(page).getByText(label, { exact: true });
 }
 
 function minibufferInput(page: Page): Locator {

@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { asDirectory, baseName, expandHome, extensionOf, joinPath, parentOf } from "./paths";
+import {
+  abbreviateHome,
+  asDirectory,
+  baseName,
+  expandHome,
+  extensionOf,
+  isInside,
+  joinPath,
+  parentOf,
+} from "./paths";
 
 describe("paths", () => {
   it.each([
@@ -39,6 +48,18 @@ describe("paths", () => {
   });
 
   it.each([
+    ["/home/x/notes", "/home/x", "~/notes"],
+    ["/home/x", "/home/x", "~"],
+    ["/home/x/notes", "/home/x/", "~/notes"],
+    ["/home/xy/notes", "/home/x", "/home/xy/notes"],
+    ["/etc", "/home/x", "/etc"],
+    ["/nas:/home/x/notes", "/home/x", "/nas:/home/x/notes"],
+    ["/nas:/etc", "/", "/nas:/etc"],
+  ])("abbreviateHome(%s, %s) is %s", (path, home, expected) => {
+    expect(abbreviateHome(path, home)).toBe(expected);
+  });
+
+  it.each([
     ["~/notes", "/home/x", "/home/x/notes"],
     ["~", "/home/x", "/home/x"],
     ["~/notes", "/home/x/", "/home/x/notes"],
@@ -54,5 +75,16 @@ describe("paths", () => {
     ["/", "/"],
   ])("asDirectory(%s) is %s", (path, expected) => {
     expect(asDirectory(path)).toBe(expected);
+  });
+
+  it.each([
+    ["/home/x/notes", "/home/x", true],
+    ["/home/x", "/home/x", true],
+    ["/home/x/", "/home/x", true],
+    ["/home/xy", "/home/x", false],
+    ["/home", "/home/x", false],
+    ["/etc", "/", true],
+  ])("isInside(%s, %s) is %s", (path, directory, expected) => {
+    expect(isInside(path, directory)).toBe(expected);
   });
 });

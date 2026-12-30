@@ -109,6 +109,32 @@ test.describe("a remote machine over ssh", () => {
     await closeSessionsOn(shell, "remote");
   });
 
+  test("a path on the remote machine lists its names", async ({ shell }) => {
+    await newSessionOn(shell, "remote");
+    const made = await runLine(
+      shell,
+      'cd "$(mktemp -d)" && mkdir far && echo from afar > far/letter.txt && pwd',
+    );
+    await expect(status(made).getByLabel("exit 0")).toBeVisible();
+    const folder = (await output(made).textContent())!.trim();
+    const input = shell.getByTestId("minibuffer-input");
+    const names = shell.getByRole("listbox", { name: "Candidates" }).getByRole("option");
+
+    await shell.keyboard.press("Control+x");
+    await shell.keyboard.press("Control+f");
+    await expect(input).toHaveValue(`/remote:${folder}/`);
+    await expect(names).toHaveText(["far/"]);
+    await input.fill("/remote:/etc/shado");
+    await expect(names.first()).toHaveText("shadow");
+    await input.fill(`/remote:${folder}/`);
+    await names.getByText("far/", { exact: true }).click();
+    await expect(names).toHaveText(["letter.txt"]);
+    await screenshot(shell, "remote-file-names");
+    await names.first().click();
+    await expect(shell.getByTestId("text-view").locator(".cm-content")).toHaveText("from afar");
+    await closeSessionsOn(shell, "remote");
+  });
+
   test("a local and a remote session run side by side and tell their machines apart", async ({
     shell,
   }) => {

@@ -63,6 +63,40 @@ describe("the minibuffer", () => {
     expect(minibuffer.active?.candidates).toEqual([{ value: "abc" }]);
   });
 
+  it("keeps only the candidates that fit the input while the next ones are awaited", async () => {
+    const { minibuffer } = sheet();
+    const answers: ((candidates: Candidate[]) => void)[] = [];
+    const slow = () => new Promise<Candidate[]>((resolve) => answers.push(resolve));
+    void minibuffer.read({ prompt: "File: ", initial: "/", completion: slow });
+    answers[0]!([{ value: "/etc/", continues: true }, { value: "/etc.old" }, { value: "/srv/" }]);
+    await settle();
+    minibuffer.setInput("/etc");
+    expect(minibuffer.active?.candidates.map((candidate) => candidate.value)).toEqual([
+      "/etc/",
+      "/etc.old",
+    ]);
+    minibuffer.setInput("/nas:/");
+    expect(minibuffer.active?.candidates).toEqual([]);
+    minibuffer.complete();
+    expect(minibuffer.active?.input).toBe("/nas:/");
+    answers[2]!([{ value: "/nas:/volume1/", continues: true }]);
+    await settle();
+    expect(minibuffer.active?.candidates).toEqual([{ value: "/nas:/volume1/", continues: true }]);
+  });
+
+  it("drops the candidates of a folder the input went back out of", async () => {
+    const { minibuffer } = sheet();
+    const answers: ((candidates: Candidate[]) => void)[] = [];
+    const slow = () => new Promise<Candidate[]>((resolve) => answers.push(resolve));
+    void minibuffer.read({ prompt: "File: ", initial: "/nas:/etc/", completion: slow });
+    answers[0]!([{ value: "/nas:/etc/hosts" }, { value: "/nas:/etc/ssh/", continues: true }]);
+    await settle();
+    minibuffer.setInput("/nas:/");
+    expect(minibuffer.active?.candidates).toEqual([]);
+    minibuffer.complete();
+    expect(minibuffer.active?.input).toBe("/nas:/");
+  });
+
   it("moves the selection from -1 and wraps both ways", () => {
     const { minibuffer } = sheet();
     void minibuffer.read({ prompt: "Fruit: ", completion: fruit });

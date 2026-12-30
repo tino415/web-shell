@@ -12,6 +12,6 @@ export async function resolvePathFrom(
   return expandFileName(path, directory, home);
 }
 
-function startsAtHome(path: string): boolean {
+export function startsAtHome(path: string): boolean {
   return path === "~" || path.startsWith("~/");
 }

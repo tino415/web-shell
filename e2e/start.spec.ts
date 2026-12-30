@@ -48,6 +48,21 @@ test("The start screen opens a file, a folder, a shell and scratch", async ({ sh
   await expect(output(await runLine(shell, "echo started"))).toHaveText("started");
 });
 
+test("Open a file lists the names in the home folder", async ({ shell }) => {
+  const folder = mkdtempSync(join(homedir(), "web-shell-start-"));
+  writeFileSync(join(folder, "near.txt"), "close by\n");
+  await closeEverySession(shell);
+
+  await startWith(shell, "Open a file");
+  await expect(minibufferInput(shell)).toHaveValue("~/");
+  const names = shell.getByRole("listbox", { name: "Candidates" }).getByRole("option");
+  await expect(names.first()).toBeVisible();
+  await screenshot(shell, "start-file-names");
+  await names.getByText(`${basename(folder)}/`, { exact: true }).click();
+  await names.getByText("near.txt", { exact: true }).click();
+  await expect(textOf(shell)).toHaveText("close by");
+});
+
 test("A reload brings the shell on screen back with its blocks", async ({ shell }) => {
   await runLine(shell, "echo still here");
   await shell.reload();

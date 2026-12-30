@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { expandFileName } from "./file-paths";
+import { expandFileName, folderForMinibuffer, splitAtLastSegment } from "./file-paths";
 
 const home = "/home/user";
 
@@ -39,5 +39,37 @@ describe("expandFileName", () => {
     ["/nas:", "/x", "/nas:/"],
   ])("expands %s from %s on a machine to %s", (name, directory, expected) => {
     expect(expandFileName(name, directory, home)).toBe(expected);
+  });
+});
+
+describe("a folder written for the minibuffer", () => {
+  it.each([
+    ["/home/user/src", "~/src/"],
+    ["/home/user", "~/"],
+    ["~", "~/"],
+    ["/etc", "/etc/"],
+    ["/", "/"],
+    ["/nas:/etc", "/nas:/etc/"],
+    ["/nas:/", "/nas:/"],
+    ["/nas:/home/user/src", "/nas:/home/user/src/"],
+  ])("%s is %s", (folder, expected) => {
+    expect(folderForMinibuffer(folder, home)).toBe(expected);
+  });
+
+  it("keeps its whole path while the home folder is not known", () => {
+    expect(folderForMinibuffer("/home/user/src", undefined)).toBe("/home/user/src/");
+  });
+});
+
+describe("the input split at its last segment", () => {
+  it.each([
+    ["~/sr", "~/", "sr"],
+    ["notes", "", "notes"],
+    ["/etc/", "/etc/", ""],
+    ["/nas:/e", "/nas:/", "e"],
+    ["/nas:/etc/", "/nas:/etc/", ""],
+    ["/nas:", "/", "nas:"],
+  ])("%s", (input, folderPart, segment) => {
+    expect(splitAtLastSegment(input)).toEqual({ folderPart, segment });
   });
 });

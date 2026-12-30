@@ -1,7 +1,13 @@
+import { fileNameReader } from "../files/file-name-reader";
 import type { Buffer, BufferKind, BufferView, Editor } from "../kernel";
 import { LispError } from "../lisp/contract";
 import { MachineError, type MachineClient } from "../machine/client";
-import { socketMachine, type MachinesOverSocket } from "../machine/socket-machine";
+import {
+  onceItsMachinesAreNamed,
+  socketMachine,
+  type AnnouncedMachines,
+  type MachinesOverSocket,
+} from "../machine/socket-machine";
 import { textFeature } from "../text";
 import {
   openInBuffer,
@@ -20,7 +26,7 @@ export interface FileEditor {
 }
 
 interface Surroundings {
-  machines: MachinesOverSocket;
+  machines: AnnouncedMachines;
   filesAreBack: Promise<void>;
 }
 
@@ -31,6 +37,10 @@ export async function installFileEditor(
   const machine = socketMachine(machines);
   const feature = textFeature({ machine });
   await feature.install(editor);
+  editor.registerParameterReader(
+    "file",
+    fileNameReader(onceItsMachinesAreNamed(machine, machines), () => knownHomeOf(machines)),
+  );
   const waitForTheFiles = waitingFor(filesAreBack, machines.connection);
   for (const name of ["find-file", "scratch-buffer"]) runOnceBack(editor, name, waitForTheFiles);
   editor.registerBufferKind(keepingUnsavedText(editor, machine));
@@ -41,6 +51,10 @@ export async function installFileEditor(
       return isStillWanted() && openExisting({ editor, machine }, path, isStillWanted);
     },
   };
+}
+
+function knownHomeOf({ targets }: MachinesOverSocket): string | undefined {
+  return targets().find(({ kind }) => kind === "local")?.facts?.home;
 }
 
 function waitingFor(

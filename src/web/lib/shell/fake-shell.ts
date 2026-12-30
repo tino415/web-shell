@@ -47,7 +47,7 @@ export class FakeShell {
     readonly buffers: SessionBuffers,
     readonly connection: Connection,
     readonly memory: FakeMemory,
-    private readonly socket: FakeSocket,
+    private readonly sockets: FakeSockets,
   ) {}
 
   static async with(
@@ -93,7 +93,11 @@ export class FakeShell {
       }),
     ]);
     buffers!.keepInStep();
-    return new FakeShell(shell, editor, buffers!, connection, memory, socket);
+    return new FakeShell(shell, editor, buffers!, connection, memory, sockets);
+  }
+
+  private get socket(): FakeSocket {
+    return this.sockets.latest();
   }
 
   get bufferNames(): string[] {
@@ -130,6 +134,13 @@ export class FakeShell {
 
   loseTheServer(): void {
     this.socket.closeFromServer();
+  }
+
+  async reachTheServerAgain(): Promise<void> {
+    this.connection.reconnectNow();
+    this.socket.open();
+    const { targets, sessions } = this.shell;
+    await this.receive({ type: "ready", user: "me", targets, sessions });
   }
 
   stop(): void {

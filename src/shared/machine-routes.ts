@@ -1,3 +1,4 @@
+import type { BrowsedEntry } from "./files";
 import type { ExpectedOnDisk, FileKind } from "./text-files";
 
 export interface Machine {
@@ -24,8 +25,14 @@ export interface FileOnDisk {
   modifiedMs: number;
 }
 
+export interface FolderListing {
+  path: string;
+  entries: BrowsedEntry[];
+}
+
 export interface ApiRoutes {
   "/api/machine": { request: Record<string, never>; response: Machine };
+  "/api/files/list": { request: { path: string }; response: FolderListing };
   "/api/files/stat": { request: { path: string }; response: FileOnDisk };
   "/api/files/read": { request: { path: string }; response: FileContent };
   "/api/files/write": {
