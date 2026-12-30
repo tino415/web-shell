@@ -1,0 +1,240 @@
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import type { BrowsedEntry, DirectoryReading, UnopenedReason } from "../../../shared/files";
+import type { BlockEnd } from "../blocks/block-store.svelte";
+import type { OpenFile } from "../text/file-commands";
+import {
+  EntryChange,
+  type EndedChange,
+  type FilesInEditor,
+  type FolderOfChange,
+  type ShellOfChanges,
+} from "./entry-change.svelte";
+
+const app = "/home/dev/app";
+
+function entry(name: string, more: Partial<BrowsedEntry> = {}): BrowsedEntry {
+  return { name, kind: "file", isLink: false, size: 5, modifiedAt: null, ...more };
+}
+
+class FakeShellOfChanges implements ShellOfChanges {
+  sessionId: string | undefined = "s1";
+  readonly lines: string[] = [];
+  readonly folders = new Set<string>();
+  readonly files = new Set<string>();
+  unread: UnopenedReason | "failed" | undefined;
+  takesLines = true;
+  end = Promise.withResolvers<BlockEnd | "lost">();
+  readonly blocks = { endOf: () => this.end.promise };
+
+  async run(line: string): Promise<string | undefined> {
+    this.lines.push(line);
+    return this.takesLines ? "b1" : undefined;
+  }
+
+  async browse(_targetId: string, path: string): Promise<DirectoryReading> {
+    if (this.unread === "failed") throw new Error("the connection was closed");
+    if (this.unread) return { opened: false, reason: this.unread };
+    if (this.folders.has(path)) return { opened: true, entries: [], truncated: false };
+    return { opened: false, reason: this.files.has(path) ? "notADirectory" : "missing" };
+  }
+
+  exits(exitCode: number): void {
+    this.end.resolve({ status: "exited", exitCode, signal: null, endedAt: 2 });
+  }
+}
+
+let shell: FakeShellOfChanges;
+let openFiles: Record<string, OpenFile[]>;
+let filesInEditor: FilesInEditor;
+let onEnded: Mock<(ended: EndedChange) => Promise<void>>;
+let change: EntryChange;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  shell = new FakeShellOfChanges();
+  openFiles = {};
+  filesInEditor = { openAt: async (_, path) => openFiles[path] ?? [] };
+  onEnded = vi.fn(async () => undefined);
+  change = new EntryChange(shell, filesInEditor, onEnded);
+});
+
+afterEach(() => vi.useRealTimers());
+
+function folder(entries: BrowsedEntry[] = [], showsHidden = false): FolderOfChange {
+  return { targetId: "local", sessionId: "s1", path: app, entries, showsHidden };
+}
+
+async function settle(): Promise<void> {
+  await vi.advanceTimersByTimeAsync(0);
+}
+
+function shownFailure(): string[] {
+  const { panel } = change;
+  return panel?.shows === "failed" ? [panel.heading, panel.why] : [];
+}
+
+async function submit(name: string): Promise<void> {
+  change.typed = name;
+  void change.submitName();
+  await settle();
+}
+
+describe("a new folder", () => {
+  beforeEach(() => change.askForAFolderName(folder([entry("todo.txt")])));
+
+  it("is made by one line with its whole path, and told about once it is there", async () => {
+    await submit(" old notes ");
+    expect(shell.lines).toEqual([`mkdir -- '${app}/old notes'`]);
+    expect(change.panel).toMatchObject({ shows: "running", doing: "Making", name: "old notes" });
+    expect(onEnded).not.toHaveBeenCalled();
+    shell.folders.add(`${app}/old notes`);
+    shell.exits(0);
+    await settle();
+    expect(onEnded).toHaveBeenCalledWith(
+      expect.objectContaining({ says: "Made old notes.", changedName: "old notes" }),
+    );
+    expect(change.panel).toBeUndefined();
+  });
+
+  it("offers its block after two seconds, until it ends", async () => {
+    await submit("notes");
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(change.panel).toMatchObject({ isSlow: false });
+    await vi.advanceTimersByTimeAsync(1);
+    expect(change.panel).toMatchObject({ isSlow: true, blockId: "b1" });
+  });
+
+  it("was not made when the line failed, though something of that name is there", async () => {
+    await submit("notes");
+    shell.folders.add(`${app}/notes`);
+    shell.exits(1);
+    await settle();
+    expect(shownFailure()).toEqual(["“notes” was not made.", "The shell says why."]);
+    expect(change.panel).toMatchObject({ blockId: "b1" });
+    expect(onEnded.mock.calls[0]![0].changedName).toBeUndefined();
+  });
+
+  it("was not made when the line ended well and nothing is there", async () => {
+    await submit("notes");
+    shell.exits(0);
+    await settle();
+    expect(shownFailure()).toEqual(["“notes” was not made.", "The shell says why."]);
+  });
+
+  it("takes no name that the listing shows, and runs nothing", async () => {
+    await submit("todo.txt");
+    expect(change.nameCheck.why).toBe("“todo.txt” is already here. Nothing is overwritten.");
+    expect(shell.lines).toEqual([]);
+  });
+
+  it("takes no name that only the machine knows is there, and runs nothing", async () => {
+    shell.files.add(`${app}/past the listing`);
+    await submit("past the listing");
+    expect(change.nameCheck).toMatchObject({
+      usable: false,
+      why: "“past the listing” is already here. Nothing is overwritten.",
+    });
+    expect(shell.lines).toEqual([]);
+    change.typed = "another";
+    expect(change.nameCheck.usable).toBe(true);
+  });
+
+  it("does not take the name of a file that holds unsaved text", async () => {
+    openFiles[`${app}/draft`] = [{ name: "draft", hasUnsavedText: true, isBeingSaved: false }];
+    await submit("draft");
+    expect(change.nameCheck.why).toBe("“draft” is open with unsaved text. Save or close it first.");
+    expect(shell.lines).toEqual([]);
+  });
+
+  it("does not start while a file there is being saved", async () => {
+    openFiles[`${app}/main.ts`] = [{ name: "main.ts", hasUnsavedText: true, isBeingSaved: true }];
+    await submit("main.ts");
+    expect(shownFailure()).toEqual([
+      "“main.ts” is being saved.",
+      "Answer it in the editor, or try again.",
+    ]);
+    expect(shell.lines).toEqual([]);
+  });
+
+  it("runs nothing once another session is the current one", async () => {
+    shell.sessionId = "s2";
+    await submit("notes");
+    expect(shell.lines).toEqual([]);
+    expect(shownFailure()).toEqual([
+      "The shell did not take the line.",
+      "Files shows what is there now.",
+    ]);
+  });
+
+  it("runs nothing when it is cancelled during the look at the machine", async () => {
+    change.typed = "notes";
+    void change.submitName();
+    expect(change.isLooking).toBe(true);
+    change.putAway();
+    await settle();
+    expect(shell.lines).toEqual([]);
+    expect(change.panel).toBeUndefined();
+  });
+
+  it("runs once when it is asked for twice", async () => {
+    change.typed = "notes";
+    void change.submitName();
+    void change.submitName();
+    await settle();
+    expect(shell.lines).toHaveLength(1);
+  });
+
+  it.each([
+    [
+      "the shell takes no line",
+      () => (shell.takesLines = false),
+      "The shell did not take the line.",
+    ],
+    ["the shell is left", () => shell.end.resolve("lost"), "The shell was left before this ended."],
+  ])("says so when %s", async (_, happens, heading) => {
+    happens();
+    await submit("notes");
+    expect(shownFailure()).toEqual([heading, "Files shows what is there now."]);
+    expect(change.panel).toMatchObject({ blockId: undefined });
+    expect(onEnded).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["notConnected", "failed"] as const)(
+    "says so when what is there afterwards cannot be read: %s",
+    async (unread) => {
+      await submit("notes");
+      shell.unread = unread;
+      shell.exits(0);
+      await settle();
+      expect(shownFailure()).toEqual([
+        "What is there now could not be read.",
+        "Open the folder again.",
+      ]);
+    },
+  );
+});
+
+describe("a change whose panel is put away", () => {
+  beforeEach(async () => {
+    change.askForAFolderName(folder());
+    await submit("notes");
+    change.putAway();
+  });
+
+  it("goes on, and lets no second one start", async () => {
+    expect(change.panel).toBeUndefined();
+    change.askForAFolderName(folder());
+    expect(change.panel).toMatchObject({ shows: "running", name: "notes" });
+    shell.folders.add(`${app}/notes`);
+    shell.exits(0);
+    await settle();
+    expect(change.panel).toBeUndefined();
+    expect(onEnded).toHaveBeenCalledTimes(1);
+  });
+
+  it("comes back to say that it failed", async () => {
+    shell.exits(1);
+    await settle();
+    expect(shownFailure()[0]).toBe("“notes” was not made.");
+  });
+});

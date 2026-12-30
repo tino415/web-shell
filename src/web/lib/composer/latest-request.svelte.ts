@@ -39,6 +39,14 @@ export class LatestRequest<Query, Result> {
     });
   }
 
+  askAgainUnseen(query: Query): Promise<Answered<Query, Result> | null> {
+    const ticket = this.#supersede();
+    return new Promise((settle) => {
+      this.#settleSuperseded = settle;
+      void this.#fetchFor(query, ticket).then(settle);
+    });
+  }
+
   cancel(): void {
     this.#supersede();
     this.status = "idle";
@@ -53,6 +61,12 @@ export class LatestRequest<Query, Result> {
     this.#slowTimer = setTimeout(() => {
       if (ticket === this.#ticket) this.status = "slow";
     }, this.timing.slowMs);
+    const answer = await this.#fetchFor(query, ticket);
+    if (ticket === this.#ticket) clearTimeout(this.#slowTimer);
+    return answer;
+  }
+
+  async #fetchFor(query: Query, ticket: number): Promise<Answered<Query, Result> | null> {
     try {
       const result = await this.fetch(query);
       if (ticket !== this.#ticket) return null;
@@ -62,8 +76,6 @@ export class LatestRequest<Query, Result> {
     } catch {
       if (ticket === this.#ticket) this.status = "failed";
       return null;
-    } finally {
-      if (ticket === this.#ticket) clearTimeout(this.#slowTimer);
     }
   }
 

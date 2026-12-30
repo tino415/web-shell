@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { block, composer, expect, output, runLine, screenshot, status, test } from "./support";
+import { block, composer, expect, output, runLine, screenshot, status, tap, test } from "./support";
 
 test("Files walks folders, runs cd and adds a path to the line", async ({ shell }) => {
   const prepared = await runLine(
@@ -202,6 +202,39 @@ test("spaces that differ show in the names of files and folders", async ({ shell
   await screenshot(shell, "files-spaces-crumb");
   await files.getByRole("button", { name: "Close files" }).click();
 });
+
+test("a new folder is made by a line in the shell and marked in the list", async ({ shell }) => {
+  await inAFolderWith(shell, "todo.txt");
+  const folder = await folderOfTheShell(shell);
+  const files = await openFiles(shell);
+  await tap(files.getByRole("button", { name: "New folder" }));
+  const name = files.getByRole("textbox", { name: "Name of the folder" });
+  await expect(name).toBeFocused();
+  await name.fill("todo.txt");
+  await expect(files.getByRole("button", { name: "Make folder" })).toBeDisabled();
+  await expect(
+    files.getByText("“todo.txt” is already here. Nothing is overwritten."),
+  ).toBeVisible();
+  await name.fill("old notes ");
+  await screenshot(shell, "files-new-folder");
+  await tap(files.getByRole("button", { name: "Make folder" }));
+
+  const made = files.getByRole("button", { name: "old notes, folder", exact: true });
+  await expect(made).toBeFocused();
+  await expect(rows(files)).toHaveCount(2);
+  await screenshot(shell, "files-made");
+  await tap(files.getByRole("button", { name: "Close files" }));
+  await expect(lineOf(shell, `mkdir -- '${folder}/old notes'`)).toBeVisible();
+});
+
+async function folderOfTheShell(page: Page): Promise<string> {
+  const label = page.getByRole("banner").getByLabel(/^Directory /);
+  return ((await label.getAttribute("aria-label")) ?? "").replace("Directory ", "");
+}
+
+function lineOf(page: Page, line: string): Locator {
+  return status(block(page, line)).getByLabel("exit 0");
+}
 
 async function inAFolderWith(page: Page, ...names: string[]): Promise<void> {
   const quoted = names.map((name) => `$'${name.replaceAll("\n", "\\n")}'`);

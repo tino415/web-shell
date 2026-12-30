@@ -76,12 +76,16 @@ export class ShellState {
     return this.targets.find((target) => target.id === session.targetId);
   }
 
-  async run(line: string): Promise<void> {
+  async run(line: string): Promise<BlockId | undefined> {
     const sessionId = this.sessionId;
-    if (sessionId === undefined) return this.tell("No session is open yet.");
-    await this.attempt("Could not run the command", () =>
+    if (sessionId === undefined) {
+      this.tell("No session is open yet.");
+      return undefined;
+    }
+    const started = await this.attempt("Could not run the command", () =>
       this.connection.request({ type: "run", sessionId, line, size: this.terminalSize }),
     );
+    return started?.block.id;
   }
 
   input(blockId: BlockId, data: string): void {
@@ -320,11 +324,15 @@ export class ShellState {
     return this.sessionId;
   }
 
-  private async attempt(what: string, work: () => Promise<unknown>): Promise<void> {
+  private async attempt<Answer>(
+    what: string,
+    work: () => Promise<Answer>,
+  ): Promise<Answer | undefined> {
     try {
-      await work();
+      return await work();
     } catch (error) {
       this.tell(sentence(what, errorText(error)));
+      return undefined;
     }
   }
 

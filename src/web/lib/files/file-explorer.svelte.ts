@@ -54,6 +54,11 @@ export class FileExplorerState {
     return this.#listing;
   }
 
+  get entries(): readonly BrowsedEntry[] {
+    const { status, answer } = this.#request;
+    return status === "ready" && answer?.result.opened ? answer.result.entries : [];
+  }
+
   get endings(): Ending[] {
     return this.#endings;
   }
@@ -112,6 +117,20 @@ export class FileExplorerState {
     this.show(this.path);
   }
 
+  async readAgain(): Promise<void> {
+    await this.#request.askAgainUnseen(this.path);
+  }
+
+  reveal(name: string): void {
+    const entry = this.entries.find((each) => each.name === name);
+    if (!entry) return;
+    if (isHidden(entry)) this.showsHidden = true;
+    if (this.showsPlaces || !this.#hasTheName(entry)) this.showPlainList();
+    if (!this.#hasTheEnding(entry)) this.ending = undefined;
+    const { listing } = this;
+    if (listing.shows === "entries" && !listing.rows.includes(entry)) this.drawAll();
+  }
+
   drawAll(): void {
     this.#drawsAll = true;
   }
@@ -144,9 +163,7 @@ export class FileExplorerState {
   }
 
   #unhiddenEntries(): BrowsedEntry[] {
-    const { status, answer } = this.#request;
-    if (status !== "ready" || !answer?.result.opened) return [];
-    return answer.result.entries.filter((entry) => this.showsHidden || !isHidden(entry));
+    return this.entries.filter((entry) => this.showsHidden || !isHidden(entry));
   }
 
   #hasTheName(entry: BrowsedEntry): boolean {

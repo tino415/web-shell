@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { newFolderLine } from "../../web/lib/files/change-lines";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { AgentTarget } from "./agentTarget";
 import { createLocalTarget } from "./local";
@@ -104,6 +105,40 @@ describe("nothing typed or named is run as code", () => {
     ]) {
       await target.bashComplete(session, line, line.length);
     }
+  });
+
+  describe("the lines Files runs", () => {
+    const names = [
+      "two words",
+      'it\'s "quoted"',
+      "-rf",
+      "--help",
+      "line\nbreak",
+      "*",
+      "$(touch 1)",
+      evil.replaceAll("/", ""),
+    ];
+
+    async function inAFolder(run: (folder: string) => Promise<void>): Promise<void> {
+      const folder = directories.make();
+      await run(folder);
+      await runBlock(target, session, "export HOME=");
+      const withNoHome = directories.make();
+      await run(withNoHome);
+    }
+
+    async function exitCodeOf(line: string): Promise<number | null> {
+      return (await runBlock(target, session, line)).exit.exitCode;
+    }
+
+    it("make one folder of any name", async () => {
+      await inAFolder(async (folder) => {
+        for (const name of names) {
+          expect(await exitCodeOf(newFolderLine(join(folder, name)))).toBe(0);
+        }
+        expect(readdirSync(folder).sort()).toEqual([...names].sort());
+      });
+    });
   });
 
   it("passes capture arguments and directories untouched", async () => {

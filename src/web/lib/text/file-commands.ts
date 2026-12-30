@@ -3,7 +3,7 @@ import type { Buffer, Editor } from "../kernel/contract";
 import { isTruthy } from "../lisp/values";
 import { MachineError, type MachineClient } from "../machine/client";
 import { resolvePathFrom } from "../files/resolve-path";
-import { baseName, parentOf } from "../machine/paths";
+import { baseName, isInside, parentOf } from "../machine/paths";
 import { languageOfPath } from "./languages";
 import type { TextBuffer } from "./text-buffer.svelte";
 import { createTextBuffer, loadLanguage, textContentOf, type TextBufferSpec } from "./text-buffers";
@@ -203,6 +203,26 @@ async function revertToItsFile(context: FileContext, target: TextTarget): Promis
   text.markSaved(file.text, file.modifiedMs);
   editor.message(`Reverted ${baseName(path)}`);
   return "reverted";
+}
+
+export interface OpenFile {
+  name: string;
+  hasUnsavedText: boolean;
+  isBeingSaved: boolean;
+}
+
+export function openFilesAt(editor: Editor, path: string): OpenFile[] {
+  return buffersAt(editor, path).map((buffer) => ({
+    name: buffer.name,
+    hasUnsavedText: hasUnsavedText(buffer),
+    isBeingSaved: commandsUnderWay.has(textContentOf(buffer)!),
+  }));
+}
+
+function buffersAt(editor: Editor, path: string): Buffer[] {
+  return editor.buffers.filter(
+    (buffer) => buffer.path && textContentOf(buffer) && isInside(buffer.path, path),
+  );
 }
 
 export async function scratchBuffer(editor: Editor): Promise<void> {

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { BlockSummary, TerminalSize } from "../../../shared/protocol";
 import type { OutputRenderer } from "../output/output-renderer";
 import { plainOutput, type RenderedOutput } from "../output/rendered-output";
-import { BlockStore } from "./block-store.svelte";
+import { BlockStore, type BlockEnd } from "./block-store.svelte";
 
 class RecordingRenderer implements OutputRenderer {
   readonly rendered: string[] = [];
@@ -59,6 +59,43 @@ describe("BlockStore", () => {
     expect(store.hasEnded("b")).toBe(true);
     store.clear();
     expect(store.hasEnded("b")).toBe(false);
+  });
+
+  describe("the end of a block", () => {
+    const lostOrExit = (end: BlockEnd | "lost") => (end === "lost" ? end : end.exitCode);
+
+    it("is told once the block exits, and at once when it already has", async () => {
+      const { store } = storeWithRenderer();
+      store.started(running("b"));
+      const told = store.endOf("b").then(lostOrExit);
+      store.started(running("other", 2));
+      store.exited(exited("other", 2, 1));
+      await settled();
+      store.exited(exited("b", 1, 7));
+      expect(await told).toBe(7);
+      expect(await store.endOf("b").then(lostOrExit)).toBe(7);
+    });
+
+    it("is told when the block ended while the connection was away", async () => {
+      const { store } = storeWithRenderer();
+      store.started(running("b"));
+      const told = store.endOf("b").then(lostOrExit);
+      store.attached([exited("b", 1, 3)]);
+      expect(await told).toBe(3);
+    });
+
+    it("is lost when the block is removed, the session changes or the block is not there", async () => {
+      const { store } = storeWithRenderer();
+      store.started(running("removed"));
+      const removed = store.endOf("removed");
+      store.removed("removed");
+      expect(await removed).toBe("lost");
+      store.started(running("left"));
+      const left = store.endOf("left");
+      store.clear();
+      expect(await left).toBe("lost");
+      expect(await store.endOf("never seen")).toBe("lost");
+    });
   });
 
   it("feeds a running block's output to its listeners as it arrives", () => {

@@ -367,6 +367,24 @@ describe("ShellState", () => {
     expect(shell.blocks.find("b1")).toBe(block);
   });
 
+  it("answers with the block a line started", async () => {
+    const socket = await connect([newer]);
+    attachAnswer(socket, newer);
+    const running = shell.run("top");
+    socket.receive({
+      type: "blockStarted",
+      requestId: requestIdOf(socket.lastSent()),
+      block: runningBlock("b7", "s-new", { cols: 80, rows: 24 }),
+    });
+    expect(await running).toBe("b7");
+  });
+
+  it("answers with no block when no session is open", async () => {
+    await connect([]);
+    expect(await shell.run("ls")).toBeUndefined();
+    expect(shell.notice).toBe("No session is open yet.");
+  });
+
   it("says why a command could not run", async () => {
     const socket = await connect([newer]);
     attachAnswer(socket, newer);
@@ -376,7 +394,7 @@ describe("ShellState", () => {
       requestId: requestIdOf(socket.lastSent()),
       message: "no such session",
     });
-    await running;
+    expect(await running).toBeUndefined();
     expect(shell.notice).toBe("Could not run the command: no such session.");
   });
 

@@ -1,7 +1,9 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
+  import type { BlockId } from "../../../shared/protocol";
   import type { AppUpdate } from "../app/app-update.svelte";
   import type { Connection } from "../connection/connection";
+  import type { FilesInEditor } from "../files/entry-change.svelte";
   import FileExplorer from "../files/FileExplorer.svelte";
   import type { FolderToOpen } from "../files/folder-to-open";
   import { keyStrokeOfEvent, type BufferView } from "../kernel";
@@ -16,6 +18,7 @@
   import PrefixSheet from "../screen/PrefixSheet.svelte";
   import type { TerminalLook } from "../terminal/terminal-look";
   import type { TextSize } from "../terminal/text-size";
+  import type { OpenFile } from "../text/file-commands";
   import ConnectionRows from "./ConnectionRows.svelte";
   import Header from "./Header.svelte";
   import MenuDrawer from "./MenuDrawer.svelte";
@@ -33,6 +36,7 @@
     awaited: "shell" | "file" | undefined;
     views: Record<string, BufferView>;
     openInEditor(path: string, isStillWanted: () => boolean): Promise<boolean>;
+    openFilesAt(path: string): Promise<OpenFile[]>;
     connection: Connection;
     update: AppUpdate;
     buildId: string;
@@ -47,6 +51,7 @@
     awaited,
     views,
     openInEditor,
+    openFilesAt,
     connection,
     update,
     buildId,
@@ -58,6 +63,13 @@
   const { editor } = untrack(() => buffers);
   const focus = new BlockFocus();
   const echoStaysMs = 6000;
+
+  const filesInEditor: FilesInEditor = {
+    openAt: async (targetId, path) => {
+      const named = namedOnTarget(targetId, path);
+      return named === undefined ? [] : openFilesAt(named);
+    },
+  };
 
   let shellView: ShellView;
   let host = $state<BufferHost | undefined>(undefined);
@@ -212,13 +224,23 @@
   }
 
   async function openFromFiles(path: string, isStillWanted: () => boolean): Promise<boolean> {
-    const target = shell.targets.find(({ id }) => id === folder?.targetId);
-    const named = target && pathOnTarget(target, path);
+    const named = folder && namedOnTarget(folder.targetId, path);
     if (named === undefined || !(await openInEditor(named, isStillWanted))) return false;
     folder = undefined;
     await tick();
     host?.focus();
     return true;
+  }
+
+  function namedOnTarget(targetId: string, path: string): string | undefined {
+    const target = shell.targets.find(({ id }) => id === targetId);
+    return target && pathOnTarget(target, path);
+  }
+
+  function showBlockOfFiles(blockId: BlockId) {
+    folder = undefined;
+    buffers.showSession();
+    shellView.showBlock(blockId);
   }
 
   function nameApartFromTheKeyBar(row: HTMLElement) {
@@ -338,6 +360,8 @@
   onEdit={openFromFiles}
   onClose={() => (folder = undefined)}
   onAddWord={addPathFromFiles}
+  {filesInEditor}
+  onShowBlock={showBlockOfFiles}
 />
 
 <style>

@@ -11,6 +11,7 @@
   import { offscreenRenderer } from "../output/output-renderer";
   import { recallSlideList, rememberSlideList, type SlideList } from "../picker/slide-list";
   import { readTerminalLook, type TerminalLook } from "../terminal/terminal-look";
+  import type { OpenFile } from "../text/file-commands";
   import { asRem, recallTextSize, rememberTextSize, type TextSize } from "../terminal/text-size";
   import AppScreen from "./AppScreen.svelte";
   import type { FileEditor } from "./file-editor";
@@ -166,6 +167,11 @@
     return files !== undefined && isStillWanted() && files.open(path, isStillWanted);
   }
 
+  async function openFilesAt(path: string): Promise<OpenFile[]> {
+    const files = await fileEditorLoaded;
+    return files === undefined ? [] : files.openFilesAt(path);
+  }
+
   function writeClipboard(text: string) {
     void navigator.clipboard?.writeText(text).catch(() => undefined);
   }
@@ -200,6 +206,7 @@
       {awaited}
       views={{ ...lists.views, ...fileEditor?.views }}
       {openInEditor}
+      {openFilesAt}
       {shell}
       {connection}
       {update}
