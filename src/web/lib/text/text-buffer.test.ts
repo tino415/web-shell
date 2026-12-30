@@ -58,6 +58,59 @@ describe.each(states)("TextBuffer %s", (state) => {
     expect(text.fileText()).toBe("a\r\nb\r\nc\r\n");
   });
 
+  it("keeps the point and the mark on their lines when other lines are replaced", () => {
+    const text = new TextBuffer({ text: "one\ntwo\nthree\nfour" });
+    text.setMark("one\n".length);
+    text.moveTo("one\ntwo\nth".length);
+    text.replaceAll("one is longer\ntwo\nthree\n4");
+    expect(text.point).toBe("one is longer\ntwo\nth".length);
+    expect(text.mark).toBe("one is longer\n".length);
+  });
+
+  it("keeps the point and the mark at the start of a line when lines are put in above it", () => {
+    const text = new TextBuffer({ text: "one\ntwo\nthree" });
+    text.setMark("one\n".length);
+    text.moveTo("one\n".length);
+    text.replaceAll("one\nnew\ntwo\nthree");
+    expect(text.point).toBe("one\nnew\n".length);
+    expect(text.mark).toBe("one\nnew\n".length);
+  });
+
+  it.each([
+    ["one more two", "one two", 8, 4],
+    ["one two", "one more two", 5, 10],
+    ["😀x", "😁y", 2, 0],
+  ])("keeps the point in the part of its line that stays: %s to %s", (before, after, from, to) => {
+    const text = new TextBuffer({ text: `${before}\nnext` });
+    text.moveTo(from);
+    text.replaceAll(`${after}\nnext`);
+    expect(text.point).toBe(to);
+  });
+
+  it("keeps the point at the end of its line when a region starts there", () => {
+    const text = new TextBuffer({ text: "one\ntwo" });
+    text.setMark("one\ntwo".length);
+    text.moveTo("one".length);
+    text.replaceAll("one\nnew\ntwo");
+    expect(text.point).toBe("one".length);
+    expect(text.mark).toBe("one\nnew\ntwo".length);
+  });
+
+  it("ends the region when an equal text replaces it", () => {
+    const text = new TextBuffer({ text: "one\ntwo" });
+    text.setMark(0);
+    text.moveTo("one".length);
+    text.replaceAll("one\ntwo");
+    expect(text.markActive).toBe(false);
+    expect(text.state.selection.main.empty).toBe(true);
+  });
+
+  it("takes a text of mixed line endings as it is", () => {
+    const text = buffer("a\nb\nc");
+    text.replaceAll("a\r\nb\nc");
+    expect(text.fileText()).toBe("a\r\nb\nc");
+  });
+
   it("takes the line endings of the text that replaces it", () => {
     const unix = buffer("a\nb\n");
     unix.replaceAll("a\r\nb\r\n");

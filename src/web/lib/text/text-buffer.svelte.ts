@@ -12,6 +12,7 @@ import {
 } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import type { TextContent } from "./contract";
+import { lineChanges } from "./line-changes";
 import {
   isSameFileText,
   lineSeparatorFor,
@@ -197,12 +198,15 @@ export class TextBuffer implements TextContent {
     const { doc, lineBreaks } = parseFileText(text);
     const forgetsUndo = lineBreaks !== this.lineBreaks;
     this.lineBreaks = lineBreaks;
+    this.markActive = false;
+    const changes = this.state.changes(lineChanges(this.state.doc, doc));
     this.dispatch({
-      changes: { from: 0, to: this.state.doc.length, insert: doc },
-      selection: EditorSelection.cursor(Math.min(this.point, doc.length)),
+      changes,
+      selection: EditorSelection.cursor(changes.mapPos(this.point)),
       effects: this.lineSeparator.reconfigure(lineSeparatorFor(lineBreaks)),
     });
     if (forgetsUndo) this.forgetUndo();
+    this.updateModified();
   }
 
   private forgetUndo(): void {

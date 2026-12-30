@@ -118,6 +118,21 @@ test("going back to a file never scrolled keeps its first line on screen", async
   expect(await scrollTopOf(shell)).toBe(0);
 });
 
+test("a revert keeps the lines on screen", async ({ shell }) => {
+  const file = fileWith("long.txt", numberedLines(300));
+  await openFromFiles(shell, file);
+  await textOf(shell).click();
+  for (let page = 0; page < 6; page++) await shell.keyboard.press("Control+v");
+  await afterTheNextPaint(shell);
+  await scroller(shell).evaluate((box) => (box.scrollTop = 1000));
+  await expect(textOf(shell)).toContainText("line 60");
+
+  writeFileSync(file, numberedLines(300).replace("line 2\n", "two\n").replace("line 299", "last"));
+  await runCommand(shell, "revert-buffer");
+  await expect(echo(shell)).toHaveText("Reverted long.txt");
+  await expect.poll(() => scrollTopOf(shell)).toBe(1000);
+});
+
 test("a file the editor refuses opens in the viewer of today", async ({ shell }) => {
   const file = fileWith("photo.txt", Buffer.from("﻿one", "utf16le"));
   const files = await openFromFiles(shell, file);
@@ -242,6 +257,12 @@ function selectedText(page: Page): Promise<string> {
 
 async function save(page: Page): Promise<void> {
   await keyRow(page).locator('[data-command="save-buffer"]').click();
+}
+
+async function runCommand(page: Page, name: string): Promise<void> {
+  await keyRow(page).locator('[data-command="execute-extended-command"]').click();
+  await minibufferInput(page).fill(name);
+  await page.getByTestId("minibuffer-accept").click();
 }
 
 async function showBuffer(page: Page, name: string): Promise<void> {
