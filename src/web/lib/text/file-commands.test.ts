@@ -3,7 +3,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { createFakeEditor } from "./fake-editor";
 import { createFakeMachine, refuse } from "./fake-machine";
 import { findFile, revertBuffer, saveBuffer, scratchBuffer, writeFile } from "./file-commands";
-import { languageOfPath, type Language } from "./languages";
+import { languageOfMode, languageOfPath, type Language } from "./languages";
 import { currentTextTarget } from "./target";
 import { TextBuffer } from "./text-buffer.svelte";
 import { createTextBuffer, textContentOf } from "./text-buffers";
@@ -12,6 +12,13 @@ function setup() {
   const fake = createFakeEditor();
   const server = createFakeMachine();
   return { fake, server, context: { editor: fake.editor, machine: server.machine } };
+}
+
+function slowly(language: Language) {
+  const loaded = Promise.withResolvers<Extension>();
+  const load = vi.spyOn(language, "load").mockReturnValue(loaded.promise);
+  onTestFinished(() => load.mockRestore());
+  return { loads: () => loaded.resolve([]) };
 }
 
 describe("find-file", () => {
@@ -49,6 +56,21 @@ describe("find-file", () => {
     await Promise.all(finds);
     expect(fake.buffers.map(({ name }) => name)).toEqual(["a.txt"]);
     expect(fake.hooks).toEqual(["find-file-hook"]);
+  });
+
+  it("does not bring back a file closed while its language loads", async () => {
+    const { fake, server, context } = setup();
+    server.answer("/api/files/read", refuse("not-found", "The path does not exist."));
+    const language = slowly(languageOfPath("/p/a.ts"));
+    const opening = findFile(context, "/p/a.ts");
+    await vi.waitFor(() => expect(fake.buffers).toHaveLength(1));
+    fake.editor.kill(fake.buffers[0]!);
+    language.loads();
+    await opening;
+    expect(fake.buffers).toEqual([]);
+    expect(fake.editor.current).toBeUndefined();
+    expect(fake.messages).toEqual([]);
+    expect(fake.hooks).toEqual([]);
   });
 
   it("resolves a relative path in the current buffer's folder", async () => {
@@ -797,5 +819,16 @@ describe("scratch-buffer", () => {
     expect(fake.buffers).toHaveLength(1);
     expect(fake.editor.current).toMatchObject({ name: "*scratch*", mode: "lisp-mode" });
     expect(fake.editor.current!.path).toBeUndefined();
+  });
+
+  it("does not bring back *scratch* closed while its language loads", async () => {
+    const { fake } = setup();
+    const language = slowly(languageOfMode("lisp-mode"));
+    const opening = scratchBuffer(fake.editor);
+    await vi.waitFor(() => expect(fake.buffers).toHaveLength(1));
+    fake.editor.kill(fake.buffers[0]!);
+    language.loads();
+    await opening;
+    expect(fake.buffers).toEqual([]);
   });
 });

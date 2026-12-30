@@ -17,8 +17,13 @@ export function bufferRows(editor: Editor): ListRow[] {
   return editor.buffers.map((buffer) => ({
     title: buffer.name,
     detail: [modeLabel(editor, buffer.mode), buffer.path].filter(Boolean).join(" · "),
-    run: () => editor.show(buffer),
+    run: () => showIfOpen(editor, buffer),
   }));
+}
+
+function showIfOpen(editor: Editor, buffer: Buffer): void {
+  if (editor.buffers.includes(buffer)) editor.show(buffer);
+  else editor.message(`${buffer.name} is closed`);
 }
 
 export function bindingRows(editor: Editor, from: CalledFrom): ListRow[] {
