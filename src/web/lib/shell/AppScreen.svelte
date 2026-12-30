@@ -19,10 +19,13 @@
   import ConnectionRows from "./ConnectionRows.svelte";
   import Header from "./Header.svelte";
   import MenuDrawer from "./MenuDrawer.svelte";
+  import MenuSheet from "./MenuSheet.svelte";
   import NewVersionToast from "./NewVersionToast.svelte";
   import { isSessionBuffer, type SessionBuffers } from "./session-buffers";
   import type { ShellState } from "./shell-state.svelte";
   import ShellView from "./ShellView.svelte";
+
+  type Panel = "menu" | "settings";
 
   interface Props {
     shell: ShellState;
@@ -58,7 +61,7 @@
 
   let shellView: ShellView;
   let host = $state<BufferHost | undefined>(undefined);
-  let menuOpen = $state(false);
+  let openPanel = $state<Panel | undefined>();
   let folder = $state.raw<FolderToOpen | undefined>();
   let touched = $state(false);
   let rowHeight = $state(0);
@@ -75,7 +78,8 @@
     editor.minibuffer.active !== undefined || editor.keys.pending.length > 0,
   );
   const blockHasTheKeys = $derived(showsShell && focus.focused !== undefined);
-  const showsKeyRow = $derived(!blockHasTheKeys && screenHeight >= lowScreenHeight);
+  const isLowScreen = $derived(screenHeight < lowScreenHeight);
+  const showsKeyRow = $derived(!blockHasTheKeys && !(showsShell && isLowScreen));
   const showsToast = $derived(update.ready && !update.putAway && showsKeyRow);
   const newVersionInMenu = $derived(update.ready && !showsToast);
   const echoOverTheSheet = $derived(editor.minibuffer.active !== undefined && editor.echo !== "");
@@ -123,6 +127,14 @@
 
   export function openFolder(wanted: FolderToOpen) {
     folder = wanted;
+  }
+
+  export function openSettings() {
+    openPanel = "settings";
+  }
+
+  function closePanel(panel: Panel) {
+    if (openPanel === panel) openPanel = undefined;
   }
 
   function focusWhatIsShown() {
@@ -219,12 +231,14 @@
     otherBuffer={otherBuffer && {
       name: otherBuffer.name,
       mode: editor.modeNamed(otherBuffer.mode)?.label ?? otherBuffer.mode,
+      modified: otherBuffer.modified,
     }}
     atStart={nothingIsOpen && !showsShell}
+    busy={editor.busy}
     {newVersionInMenu}
-    {menuOpen}
+    menuOpen={openPanel === "menu"}
     filesOpen={folder !== undefined}
-    onMenu={() => letGoOfThePrefixAnd(() => (menuOpen = true))}
+    onMenu={() => letGoOfThePrefixAnd(() => (openPanel = "menu"))}
     onFiles={() => letGoOfThePrefixAnd(() => void editor.runCommand("open-directory"))}
     onBuffers={() => letGoOfThePrefixAnd(() => void editor.runCommand("switch-to-buffer"))}
   />
@@ -289,16 +303,21 @@
     </div>
   {/if}
 </div>
+<MenuSheet
+  {editor}
+  open={openPanel === "menu"}
+  offersNewVersion={newVersionInMenu}
+  onClose={() => closePanel("menu")}
+/>
 <MenuDrawer
   {shell}
-  open={menuOpen}
+  open={openPanel === "settings"}
   {buildId}
   {textSize}
   {slideList}
-  offersNewVersion={newVersionInMenu}
   bufferOf={(sessionId) => buffers.bufferOf(sessionId)}
   onCommand={(name, ...args) => editor.runCommand(name, args.length > 0 ? args : undefined)}
-  onClose={() => (menuOpen = false)}
+  onClose={() => closePanel("settings")}
 />
 <FileExplorer
   {shell}

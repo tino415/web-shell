@@ -1,8 +1,10 @@
 import type { Locator, Page } from "@playwright/test";
 import {
+  closeSettings,
   composer,
   expect,
   fingerOn,
+  openSettings,
   output,
   runLine,
   screenshot,
@@ -250,9 +252,9 @@ test.describe("a slide in from the right edge picks the next word", () => {
     await finger.lift();
 
     await shell.reload();
-    await shell.getByRole("button", { name: "Menu" }).click();
+    await openSettings(shell);
     await expect(whatFits).toHaveAttribute("aria-pressed", "true");
-    await shell.getByRole("button", { name: "Close the menu" }).click();
+    await closeSettings(shell);
   });
 
   test("a tap on the end of Run under the edge runs the line", async ({ shell }) => {
@@ -310,13 +312,13 @@ async function writeByTap(page: Page): Promise<void> {
 }
 
 async function chooseWhatFits(page: Page): Promise<Locator> {
-  await page.getByRole("button", { name: "Menu" }).click();
+  await openSettings(page);
   const whatFits = page.getByRole("button", { name: "What fits" });
   await whatFits.scrollIntoViewIfNeeded();
   await screenshot(page, "slide-pick-setting");
   await whatFits.click();
   await expect(whatFits).toHaveAttribute("aria-pressed", "true");
-  await page.getByRole("button", { name: "Close the menu" }).click();
+  await closeSettings(page);
   return whatFits;
 }
 

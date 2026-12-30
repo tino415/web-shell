@@ -1,11 +1,17 @@
 import type { Locator, Page } from "@playwright/test";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   block,
+  closeSettings,
   composer,
   expect,
+  openMenu,
   output,
   runLine,
   screenshot,
+  settings,
   startFreshSession,
   status,
   test,
@@ -123,10 +129,10 @@ test("every plain key goes into the command line, and the menu opens the frame's
   await expect(commandLine(shell)).toHaveValue("xqgb");
   await commandLine(shell).fill("");
 
-  await shell.getByRole("button", { name: "Menu" }).click();
-  await shell.getByRole("dialog", { name: "Menu" }).getByText("Messages").scrollIntoViewIfNeeded();
+  const menu = await openMenu(shell);
   await screenshot(shell, "frame-menu");
-  await shell.getByRole("button", { name: "Close the menu" }).click();
+  await shell.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
   for (const [row, buffer] of [
     ["Keys", "*Bindings*"],
     ["Messages", "*Messages*"],
@@ -172,9 +178,116 @@ test("a long buffer name ends in an ellipsis, and the row hides on a low screen"
   await expect(commandRow(shell)).toBeHidden();
 });
 
+test("With the keyboard up a file keeps its key row, and a shell hides it", async ({ shell }) => {
+  const full = shell.viewportSize()!;
+  const keyboardUp = { width: full.width, height: 420 };
+  await expect(commandRow(shell)).toBeVisible();
+  await shell.setViewportSize(keyboardUp);
+  await expect(commandRow(shell)).toBeHidden();
+  await shell.setViewportSize(full);
+
+  await openFile(shell, fileWith("kept.txt", "buy milk\n"));
+  await expect(commandRow(shell)).toBeVisible();
+  await shell.setViewportSize(keyboardUp);
+  await expect(commandRow(shell)).toBeInViewport({ ratio: 1 });
+  await expect(textOf(shell)).toBeInViewport();
+  await commandRow(shell).getByRole("button", { name: "Quit" }).scrollIntoViewIfNeeded();
+  await commandRow(shell).getByRole("button", { name: "Save" }).click();
+  await expect(shell.getByTestId("echo-area")).toContainText("No changes need to be saved");
+  await screenshot(shell, "frame-file-with-the-keyboard-up");
+});
+
+test("A changed file wears the dot until it is saved", async ({ shell }) => {
+  const dot = shell.getByRole("banner").getByRole("img", { name: "modified" });
+  await openFile(shell, fileWith("dotted.txt", "buy milk\n"));
+  await expect(dot).toHaveCount(0);
+  await textOf(shell).click();
+  await shell.keyboard.type("bread ");
+  await expect(dot).toBeVisible();
+  await screenshot(shell, "frame-changed-file");
+  await commandRow(shell).getByRole("button", { name: "Save" }).click();
+  await expect(shell.getByTestId("echo-area")).toContainText("Wrote");
+  await expect(dot).toHaveCount(0);
+});
+
+test("Each row of the menu shows its key and runs its command", async ({ shell }) => {
+  await chooseFromTheMenu(shell, "Buffers");
+  const menu = await openMenu(shell);
+  await expect(menu.getByRole("button")).toHaveText([
+    /^Run a command\s*M-x$/,
+    /^Open a file\s*C-x C-f$/,
+    /^Open a folder\s*C-x d$/,
+    /^New shell\s*C-x t$/,
+    /^Buffers\s*C-x C-b$/,
+    /^Keys\s*C-h b$/,
+    /^Messages\s*C-h e$/,
+    /^Machines and settings\s*$/,
+    /^Log out\s*$/,
+  ]);
+  await shell.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+
+  for (const [row, asks] of [
+    ["Run a command", "M-x"],
+    ["Open a file", "Find file:"],
+  ] as const) {
+    await chooseFromTheMenu(shell, row);
+    await expect(minibufferSheet(shell)).toContainText(asks);
+    await shell.keyboard.press("Control+g");
+    await expect(minibufferSheet(shell)).toBeHidden();
+  }
+  for (const [row, buffer] of [
+    ["Keys", "*Bindings*"],
+    ["Messages", "*Messages*"],
+    ["Buffers", "*Buffers*"],
+  ] as const) {
+    await chooseFromTheMenu(shell, row);
+    await expect(machineInHeader(shell)).toHaveText(buffer);
+  }
+  await chooseFromTheMenu(shell, "Machines and settings");
+  await expect(settings(shell)).toBeVisible();
+  await closeSettings(shell);
+  await chooseFromTheMenu(shell, "Open a folder");
+  const files = shell.getByRole("dialog", { name: "Files" });
+  await expect(files).toBeVisible();
+  await shell.keyboard.press("Escape");
+  await expect(files).toBeHidden();
+  await chooseFromTheMenu(shell, "New shell");
+  await expect(minibufferSheet(shell)).toContainText("New session on:");
+  await shell.keyboard.press("Control+g");
+  await expect(minibufferSheet(shell)).toBeHidden();
+});
+
+test("A letter typed while the menu is open does not reach the command line", async ({ shell }) => {
+  await runLine(shell, "echo before");
+  await commandLine(shell).fill("echo half");
+  const menu = await openMenu(shell);
+  await shell.keyboard.type("xqg");
+  await expect(menu).toBeVisible();
+  await shell.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(commandLine(shell)).toHaveValue("echo half");
+});
+
+function fileWith(name: string, contents: string): string {
+  const file = join(mkdtempSync(join(tmpdir(), "frame-")), name);
+  writeFileSync(file, contents);
+  return file;
+}
+
+async function openFile(page: Page, file: string): Promise<void> {
+  await chooseFromTheMenu(page, "Open a file");
+  await minibuffer(page).fill(file);
+  await page.keyboard.press("Enter");
+  await expect(textOf(page)).toBeVisible();
+}
+
+function textOf(page: Page): Locator {
+  return page.getByTestId("text-view").locator(".cm-content");
+}
+
 async function chooseFromTheMenu(page: Page, row: string): Promise<void> {
-  await page.getByRole("button", { name: "Menu" }).click();
-  const menu = page.getByRole("dialog", { name: "Menu" });
+  const menu = await openMenu(page);
   await menu.getByRole("button", { name: row, exact: true }).click();
   await expect(menu).toBeHidden();
 }

@@ -12,6 +12,3 @@
 (define-key ctl-x-map "d" 'open-directory)
 (define-key ctl-x-map "C-f" 'find-file)
 (define-key shell-mode-map "M-x" 'execute-extended-command)
-
-;; The row under the command line, after Ctrl and Alt.
-(setq touch-row '("ESC" "C-x" execute-extended-command switch-to-buffer))

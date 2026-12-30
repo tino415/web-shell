@@ -2,12 +2,15 @@ import type { Locator, Page } from "@playwright/test";
 import {
   block,
   closeCurrentSession,
+  closeSettings,
   composer,
   connectionStatus,
   expect,
+  openSettings,
   output,
   runLine,
   screenshot,
+  settings,
   startFreshSession,
   status,
   test,
@@ -79,7 +82,7 @@ test("another session gives the composer back, and the keys stay with nobody", a
   await startFreshSession(shell);
   await expect(keys).toBeHidden();
   await closeCurrentSession(shell);
-  await shell.getByRole("button", { name: "Close the menu" }).click();
+  await closeSettings(shell);
 
   await expect(status(cat)).toContainText("Running");
   await expect(keys).toBeHidden();
@@ -626,16 +629,15 @@ test("the text size is a setting the browser keeps, and old output follows it", 
   const fontSizeOf = (words: Locator) =>
     words.evaluate((element) => getComputedStyle(element).fontSize);
   const rowsOf = (words: Locator) => words.evaluate((element) => element.getClientRects().length);
-  const menu = shell.getByRole("dialog", { name: "Menu" });
-  const textSize = menu.getByRole("group", { name: "Text size" });
+  const textSize = settings(shell).getByRole("group", { name: "Text size" });
   const smaller = textSize.getByRole("button", { name: "Smaller text" });
   const columns = async () =>
     Number(/^Size \d+, (\d+) columns$/.exec(await textSize.getByRole("status").innerText())![1]);
 
-  await shell.getByRole("button", { name: "Menu" }).click();
+  await openSettings(shell);
   await expect(textSize.getByRole("status")).toHaveText(/^Size 13, \d+ columns$/);
   const columnsAt13 = await columns();
-  await menu.getByRole("button", { name: "Close the menu" }).click();
+  await closeSettings(shell);
 
   const threeTooLong = `seq -f %0${columnsAt13 + 3}g 7 7`;
   const wide = await runLine(shell, threeTooLong);
@@ -644,7 +646,7 @@ test("the text size is a setting the browser keeps, and old output follows it", 
   expect(await fontSizeOf(digits)).toBe("13px");
   expect(await rowsOf(digits)).toBe(2);
 
-  await shell.getByRole("button", { name: "Menu" }).click();
+  await openSettings(shell);
   await smaller.click();
   await smaller.click();
   await smaller.click();
@@ -654,7 +656,7 @@ test("the text size is a setting the browser keeps, and old output follows it", 
   await expect.poll(columns).toBeGreaterThan(columnsAt13 + 3);
   const columnsAt10 = await columns();
   await screenshot(shell, "text-size");
-  await menu.getByRole("button", { name: "Close the menu" }).click();
+  await closeSettings(shell);
 
   expect(await fontSizeOf(digits)).toBe("10px");
   await expect.poll(() => rowsOf(digits)).toBe(1);
@@ -671,9 +673,7 @@ test("the text size is a setting the browser keeps, and old output follows it", 
 test("a running program gets the columns of a new text size, from another session too", async ({
   shell,
 }) => {
-  const menu = shell.getByRole("dialog", { name: "Menu" });
-  const textSize = menu.getByRole("group", { name: "Text size" });
-  const openMenu = () => shell.getByRole("button", { name: "Menu", exact: true }).click();
+  const textSize = settings(shell).getByRole("group", { name: "Text size" });
   const chooseAndReadColumns = async (button: string, size: number) => {
     await textSize.getByRole("button", { name: button }).click();
     const now = textSize.getByRole("status");
@@ -689,19 +689,19 @@ test("a running program gets the columns of a new text size, from another sessio
   };
   await runLine(shell, reading);
 
-  await openMenu();
+  await openSettings(shell);
   const columnsAt14 = await chooseAndReadColumns("Larger text", 14);
-  await menu.getByRole("button", { name: "Close the menu" }).click();
+  await closeSettings(shell);
   await pressEnterInTheProgram();
   await expect(sizeLine(columnsAt14)).toBeVisible();
 
   await startFreshSession(shell);
-  await openMenu();
+  await openSettings(shell);
   const columnsAt16 = await chooseAndReadColumns("Larger text", 16);
   expect(columnsAt16).toBeLessThan(columnsAt14);
-  await menu.getByRole("button", { name: "Close the menu" }).click();
+  await closeSettings(shell);
   await closeCurrentSession(shell);
-  await menu.getByRole("button", { name: "Close the menu" }).click();
+  await closeSettings(shell);
   await pressEnterInTheProgram();
   await expect(sizeLine(columnsAt16)).toBeVisible();
 });

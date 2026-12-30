@@ -9,9 +9,11 @@ import { rmSync } from "node:fs";
 import { join } from "node:path";
 import {
   addVirtualAuthenticator,
+  closeSettings,
   composer,
   connectionStatus,
   enroll,
+  openSettings,
   runLine,
   startFreshSession,
   startShellFromTheStartScreen,
@@ -112,9 +114,8 @@ function forgetHistory(): void {
 
 async function startAlone(page: Page): Promise<void> {
   await startFreshSession(page);
-  await page.getByRole("button", { name: "Menu" }).click();
-  const menu = page.getByRole("dialog", { name: "Menu" });
-  const others = menu
+  const drawer = await openSettings(page);
+  const others = drawer
     .getByRole("listitem")
     .filter({ hasNot: page.locator("[aria-current=true]") })
     .getByRole("button", { name: /^Close session on / });
@@ -123,8 +124,7 @@ async function startAlone(page: Page): Promise<void> {
     await others.first().click();
     await expect(others).toHaveCount(before - 1);
   }
-  await menu.getByRole("button", { name: "Close the menu" }).click();
-  await expect(menu).toBeHidden();
+  await closeSettings(page);
 }
 
 async function forgetSavedCommands(page: Page): Promise<void> {
