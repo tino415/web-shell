@@ -96,6 +96,7 @@ const parsers: { [K in ClientMessage["type"]]: ParserOf<K> } = {
     limit: integer(m.limit, 1, maxHistoryLimit),
   }),
   browse: (m) => ({ type: "browse", ...fileOnMachine(m) }),
+  measureFolder: (m) => ({ type: "measureFolder", ...fileOnMachine(m) }),
   readFile: (m) => ({ type: "readFile", ...fileOnMachine(m) }),
   statFile: (m) => ({ type: "statFile", ...fileOnMachine(m) }),
   readTextFile: (m) => ({ type: "readTextFile", ...fileOnMachine(m) }),

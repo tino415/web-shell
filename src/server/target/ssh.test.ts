@@ -166,6 +166,18 @@ describeOnTestMachine("over ssh to the test machine of the compose stack", () =>
     });
   });
 
+  it("measures a folder that holds a closed one as not whole", async () => {
+    const directory = await remoteDirectory(target);
+    await target.makeDirectory(`${directory}/closed/inner`);
+    await target.writeTextFile(`${directory}/five`, "12345", "absent");
+    onTestMachine(shellCommand(["chmod", "000", `${directory}/closed`]));
+    const measuring = await target.measureFolder(directory);
+    const measuringOfClosed = await target.measureFolder(`${directory}/closed`);
+    onTestMachine(shellCommand(["chmod", "700", `${directory}/closed`]));
+    expect(measuring).toEqual({ measured: true, files: 1, folders: 1, bytes: 5, whole: false });
+    expect(measuringOfClosed).toEqual({ measured: false, reason: "denied" });
+  });
+
   describe("a text file", () => {
     const read = async (path: string) => {
       const reading = await target.readTextFile(path);

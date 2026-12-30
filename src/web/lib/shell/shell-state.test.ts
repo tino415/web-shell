@@ -226,6 +226,29 @@ describe("ShellState", () => {
     expect(shell.session).toBeUndefined();
   });
 
+  it("hands over what a machine counted in a folder", async () => {
+    const socket = await connect([newer]);
+    const measured = shell.measureFolder("far", "/srv");
+    const asked = socket.lastSent();
+    expect(asked).toMatchObject({ type: "measureFolder", targetId: "far", path: "/srv" });
+
+    const measuring = { measured: true, files: 3, folders: 1, bytes: 9, whole: true } as const;
+    socket.receive({ type: "folderMeasured", requestId: requestIdOf(asked), measuring });
+
+    expect(await measured).toEqual(measuring);
+  });
+
+  it("stops waiting for the count of a folder after five seconds", async () => {
+    await connect([newer]);
+    const refused = vi.fn();
+    void shell.measureFolder("far", "/srv").catch(refused);
+
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(refused).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(refused).toHaveBeenCalledOnce();
+  });
+
   it("runs a line in the open session with the size of the block list", async () => {
     const socket = await connect([newer]);
     attachAnswer(socket, newer);

@@ -1,4 +1,4 @@
-import type { DirectoryReading, FileReading } from "../../shared/files";
+import type { DirectoryReading, FileReading, FolderMeasuring } from "../../shared/files";
 import type { MachineFacts, TargetSummary } from "../../shared/machine";
 import type { DirectoryMaking, FileStat, TextReading, TextWriting } from "../../shared/text-files";
 import type {
@@ -84,6 +84,10 @@ export class FakeCompletionTarget implements Target {
   }
 
   async browseDirectory(): Promise<DirectoryReading> {
+    throw new Error("not faked");
+  }
+
+  async measureFolder(): Promise<FolderMeasuring> {
     throw new Error("not faked");
   }
 

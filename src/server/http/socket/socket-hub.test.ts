@@ -2,7 +2,7 @@ import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { emptyCompletion } from "../../../shared/completion";
-import type { DirectoryReading, FileReading } from "../../../shared/files";
+import type { DirectoryReading, FileReading, FolderMeasuring } from "../../../shared/files";
 import { maxLineLength } from "../../../shared/line-limit";
 import { websocketPath, type ClientMessage, type SessionSummary } from "../../../shared/protocol";
 import { textWriteLimit } from "../../../shared/text-files";
@@ -238,6 +238,18 @@ describe("files of a machine", () => {
     expect(nas.connectCalls).toBe(0);
   });
 
+  test("a folder on a machine that is not connected is not measured", async () => {
+    const { client, nas } = await connectBesideNas();
+
+    client.send({ type: "measureFolder", requestId: "measure", targetId: nas.id, path: "/a" });
+
+    expect((await client.waitFor("folderMeasured")).measuring).toEqual({
+      measured: false,
+      reason: "notConnected",
+    });
+    expect(nas.connectCalls).toBe(0);
+  });
+
   test("a machine with a session is asked itself after its connection dropped", async () => {
     const { client, nas } = await connectBesideNas();
     client.send({ type: "createSession", requestId: "create", targetId: nas.id });
@@ -323,6 +335,26 @@ describe("sessions and blocks over the socket", () => {
       type: "browsed",
       requestId: "browse",
       reading,
+    });
+  });
+
+  test("a measuring answers with what the machine counted", async () => {
+    const client = await connect();
+    const measuring: FolderMeasuring = {
+      measured: true,
+      files: 3,
+      folders: 1,
+      bytes: 4096,
+      whole: false,
+    };
+    server.target.measurings.set("/srv", measuring);
+
+    client.send({ type: "measureFolder", requestId: "measure", targetId: "local", path: "/srv" });
+
+    expect(await client.waitFor("folderMeasured")).toEqual({
+      type: "folderMeasured",
+      requestId: "measure",
+      measuring,
     });
   });
 
@@ -754,6 +786,16 @@ describe("liveness", () => {
 
     expect(await client.waitForClose()).toBe(loggedOutCloseCode);
     expect(client.ofType("browsed")).toEqual([]);
+  });
+
+  test("a measuring after the login expired closes the socket and answers nothing", async () => {
+    const client = await connect();
+    server.clock.advance(31 * 24 * 60 * 60_000);
+
+    client.send({ type: "measureFolder", requestId: "measure", targetId: "local", path: "/" });
+
+    expect(await client.waitForClose()).toBe(loggedOutCloseCode);
+    expect(client.ofType("folderMeasured")).toEqual([]);
   });
 
   test("a read after the login expired closes the socket and answers nothing", async () => {

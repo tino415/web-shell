@@ -6,7 +6,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { BrowsedEntry } from "../../shared/files";
 import type { AgentTarget } from "./agentTarget";
 import { agentScriptPath } from "../agent/agentScript";
-import { createLocalTarget } from "./local";
+import { AgentClient } from "../agent/agentClient";
+import { splitFields } from "../agent/wire";
+import { createLocalTarget, startLocalAgent } from "./local";
 import {
   TemporaryDirectories,
   agentProcessesMentioning,
@@ -203,6 +205,89 @@ describe("browseDirectory", () => {
     expect(reading).toMatchObject({ opened: true, truncated: true });
     expect(reading.opened && reading.entries).toHaveLength(5000);
     expect(reading.opened && reading.entries.every((entry) => entry.size === 0)).toBe(true);
+  });
+});
+
+describe("measureFolder", () => {
+  const empty = { measured: true, files: 0, folders: 0, bytes: 0, whole: true };
+
+  function folderWithSevenBytes(): string {
+    const folder = directories.make();
+    mkdirSync(join(folder, "sub", "deep"), { recursive: true });
+    writeFileSync(join(folder, "five"), "12345");
+    writeFileSync(join(folder, "sub", ".hidden"), "1");
+    writeFileSync(join(folder, "sub", "deep", "new\nline"), "1");
+    return folder;
+  }
+
+  it("counts files and folders at any depth and adds up the size of the files", async () => {
+    expect(await target.measureFolder(folderWithSevenBytes())).toEqual({
+      measured: true,
+      files: 3,
+      folders: 2,
+      bytes: 7,
+      whole: true,
+    });
+  });
+
+  it("counts what a link to a folder points to, and no further links", async () => {
+    const link = join(directories.make(), "link");
+    const folder = directories.make();
+    symlinkSync(folder, link);
+    symlinkSync(folderWithSevenBytes(), join(folder, "elsewhere"));
+    expect(await target.measureFolder(link)).toMatchObject({ files: 1, folders: 0, whole: true });
+  });
+
+  it("finds nothing in an empty folder", async () => {
+    expect(await target.measureFolder(directories.make())).toEqual(empty);
+  });
+
+  it("says why a path was not measured", async () => {
+    const directory = directories.make();
+    writeFileSync(join(directory, "file"), "");
+    const refused = (reason: string) => ({ measured: false, reason });
+    expect(await target.measureFolder(join(directory, "gone"))).toEqual(refused("missing"));
+    expect(await target.measureFolder(join(directory, "file"))).toEqual(refused("notADirectory"));
+  });
+
+  it.skipIf(process.getuid?.() === 0)("counts the rest beside a closed folder", async () => {
+    const folder = folderWithSevenBytes();
+    const closed = join(folder, "sub", "deep");
+    chmodSync(closed, 0o000);
+    const measuring = await target.measureFolder(folder);
+    const measuringOfClosed = await target.measureFolder(closed);
+    chmodSync(closed, 0o700);
+    expect(measuring).toEqual({ measured: true, files: 2, folders: 2, bytes: 6, whole: false });
+    expect(measuringOfClosed).toEqual({ measured: false, reason: "denied" });
+  });
+
+  it("stops at a hundred thousand entries and says so", async () => {
+    const crowded = directories.make();
+    execFileSync("bash", ["-c", 'cd "$1" && seq 100001 | xargs touch', "_", crowded]);
+    const measuring = await target.measureFolder(crowded);
+    expect(measuring).toMatchObject({ measured: true, folders: 0, whole: false });
+    expect(measuring.measured && measuring.files).toBeLessThanOrEqual(100_000);
+  });
+
+  it("is whole when it holds exactly as many entries as the limit", async () => {
+    const folder = folderWithSevenBytes();
+    const client = new AgentClient(() => startLocalAgent(process.env));
+    const measure = async (limit: string) =>
+      splitFields(await client.request("measure-folder", [folder, limit]));
+    const [, ...atTheLimit] = await measure("5");
+    const [, files, folders, , whole] = await measure("4");
+    await client.stop();
+    expect(atTheLimit).toEqual(["3", "2", "7", "1"]);
+    expect([Number(files) + Number(folders), whole]).toEqual([4, "0"]);
+  });
+
+  it("counts nothing on a machine without find, and says it is not whole", async () => {
+    const tools = directories.make();
+    execFileSync("bash", ["-c", 'ln -s /usr/bin/* "$1" && rm -- "$1/find"', "_", tools]);
+    const machine = createLocalTarget({ env: { ...process.env, PATH: tools } });
+    const measuring = await machine.measureFolder(folderWithSevenBytes());
+    await machine.disconnect();
+    expect(measuring).toEqual({ ...empty, whole: false });
   });
 });
 

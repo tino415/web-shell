@@ -45,6 +45,7 @@ export interface AnswerTo {
   complete: MessageOf<"completion">;
   history: MessageOf<"historyResult">;
   browse: MessageOf<"browsed">;
+  measureFolder: MessageOf<"folderMeasured">;
   readFile: MessageOf<"fileRead">;
   statFile: MessageOf<"fileStat">;
   readTextFile: MessageOf<"textFileRead">;

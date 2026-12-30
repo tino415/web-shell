@@ -18,6 +18,7 @@ const validMessages: ClientMessage[] = [
   { type: "complete", requestId: "r", sessionId: "s", line: "git ch", cursor: 6 },
   { type: "history", requestId: "r", sessionId: "s", query: "", limit: 20 },
   { type: "browse", requestId: "r", targetId: "local", path: "/home/me/a b" },
+  { type: "measureFolder", requestId: "r", targetId: "ssh:nas", path: "/home/me/a b" },
   { type: "readFile", requestId: "r", targetId: "local", path: "/home/me/a b.xml" },
   { type: "statFile", requestId: "r", targetId: "ssh:nas", path: "/a b" },
   { type: "readTextFile", requestId: "r", targetId: "ssh:nas", path: "/a b" },
@@ -125,6 +126,9 @@ describe("refused requests", () => {
     ["a relative path to browse", pathMessage("browse", "src")],
     ["a path to browse with a NUL", pathMessage("browse", "/a\0b")],
     ["a path to browse over 4096 characters", pathMessage("browse", tooLongPath)],
+    ["a relative path to measure", pathMessage("measureFolder", "src")],
+    ["a path to measure with a NUL", pathMessage("measureFolder", "/a\0b")],
+    ["a path to measure over 4096 characters", pathMessage("measureFolder", tooLongPath)],
     ["a relative path to write", writeMessage({ path: "a" })],
     ["a path to write with a NUL", writeMessage({ path: "/a\0b" })],
     ["a write that names no machine", writeMessage({ targetId: "" })],
@@ -155,6 +159,6 @@ function writeMessage(fields: Record<string, unknown>): string {
   return JSON.stringify({ ...message, ...fields });
 }
 
-function pathMessage(type: "browse" | "readFile", path: string): string {
+function pathMessage(type: "browse" | "measureFolder" | "readFile", path: string): string {
   return JSON.stringify({ type, requestId: "r", targetId: "local", path });
 }
