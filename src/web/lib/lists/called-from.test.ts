@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Editor } from "../kernel/contract";
 import { startEditor } from "../kernel/start";
 import { FakeKind } from "../kernel/test-support";
+import { intern } from "../lisp/values";
 import { listsFeature } from "./index";
 import type { ListContent } from "./list-content.svelte";
 import { runRow } from "./open-list";
@@ -37,6 +38,17 @@ describe("a list opened from a list", () => {
     expect(killed).toEqual(["notes"]);
   });
 
+  it.each([
+    ["*Commands* of the start screen", "list-commands", [], "list-run-row"],
+    ["*Help* of the start screen", "describe-function", [intern("list-run-row")], "Run"],
+  ])("the row Run of %s ends", async (_, command, args, row) => {
+    const editor = await editorOn();
+    await editor.runCommand(command, args);
+    const runs = stopAfterTen(editor);
+    await tap(editor, row);
+    expect(runs()).toBeLessThan(3);
+  });
+
   it("*Bindings* asked for twice lists no row Run", async () => {
     const editor = await editorOn("notes");
     await editor.runCommand("describe-bindings");
@@ -67,4 +79,14 @@ async function tap(editor: Editor, title: string): Promise<void> {
   expect(index, `a row ${title}`).toBeGreaterThanOrEqual(0);
   list.setCursor(index);
   await runRow(editor, list.rowAtCursor);
+}
+
+function stopAfterTen(editor: Editor): () => number {
+  let runs = 0;
+  const runCommand = editor.runCommand.bind(editor);
+  vi.spyOn(editor, "runCommand").mockImplementation(async (name, args) => {
+    runs += 1;
+    if (runs < 10) await runCommand(name, args);
+  });
+  return () => runs;
 }
