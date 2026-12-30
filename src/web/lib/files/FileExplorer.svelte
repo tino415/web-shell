@@ -3,7 +3,7 @@
   import { SvelteSet } from "svelte/reactivity";
   import type { BrowsedEntry, UnopenedReason } from "../../../shared/files";
   import type { BlockId } from "../../../shared/protocol";
-  import { shortPath } from "../paths/short-path";
+  import { shortPath } from "../../../shared/short-path";
   import type { ShellState } from "../shell/shell-state.svelte";
   import { childOf, crumbsOf } from "./crumbs";
   import {

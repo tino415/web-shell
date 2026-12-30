@@ -26,14 +26,15 @@
 
 <script lang="ts">
   import { tick, untrack } from "svelte";
+  import { formatDuration } from "../../../shared/duration";
+  import { shortPath } from "../../../shared/short-path";
   import PagerKeys from "../keys/PagerKeys.svelte";
   import type { FoundText } from "../output/find-in-output";
   import { longestLineOf } from "../output/longest-line";
   import LiveTerminal from "../terminal/LiveTerminal.svelte";
   import type { TerminalLook } from "../terminal/terminal-look";
   import BlockActions, { type BlockAction } from "./BlockActions.svelte";
-  import { shortPath } from "../paths/short-path";
-  import { exitMark, formatDuration } from "./block-format";
+  import { exitMark } from "./block-format";
   import type { ClientBlock } from "./block-store.svelte";
   import FindInOutput from "./FindInOutput.svelte";
   import StaticOutput from "./StaticOutput.svelte";
