@@ -12,6 +12,8 @@
 
   let input: HTMLInputElement | undefined = $state();
   let list: HTMLElement | undefined = $state();
+  let typed: string | undefined;
+  const value = $derived(active.input);
 
   onMount(() => input?.focus());
 
@@ -19,6 +21,15 @@
     const row = list?.querySelectorAll<HTMLElement>(".candidate")[active.selected];
     row?.scrollIntoView?.({ block: "nearest" });
   });
+
+  $effect(() => {
+    if (input && value !== typed) input.scrollLeft = input.scrollWidth;
+  });
+
+  function type(text: string) {
+    typed = text;
+    editor.minibuffer.setInput(text);
+  }
 </script>
 
 <section class="sheet" data-testid="minibuffer" aria-label={active.prompt}>
@@ -29,13 +40,13 @@
       class="input"
       data-testid="minibuffer-input"
       type="text"
-      value={active.input}
+      {value}
       autocapitalize="off"
       autocomplete="off"
       spellcheck="false"
       {...{ autocorrect: "off" }}
       enterkeyhint="go"
-      oninput={(event) => editor.minibuffer.setInput(event.currentTarget.value)}
+      oninput={(event) => type(event.currentTarget.value)}
     />
   </label>
   {#if active.candidates.length > 0}

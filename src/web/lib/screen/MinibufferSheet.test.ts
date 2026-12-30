@@ -50,6 +50,23 @@ describe("MinibufferSheet", () => {
     expect(editor.minibuffer.inputs).toEqual(["/home/x"]);
   });
 
+  it("shows the end of a path the editor filled in, and stays put while you type", async () => {
+    const editor = new FakeEditor();
+    editor.minibuffer.open("Find file: ", [], 0, "/home/");
+    const active = () => editor.minibuffer.active as ActiveMinibuffer;
+    const { rerender } = render(MinibufferSheet, { editor, active: active() });
+    const input = screen.getByTestId<HTMLInputElement>("minibuffer-input");
+    Object.defineProperty(input, "scrollWidth", { value: 400 });
+    editor.minibuffer.setInput("/home/projects-of-the-year/");
+    await rerender({ active: active() });
+    expect(input.scrollLeft).toBe(400);
+
+    input.scrollLeft = 20;
+    await fireEvent.input(input, { target: { value: "/home/project-of-the-year/" } });
+    await rerender({ active: active() });
+    expect(input.scrollLeft).toBe(20);
+  });
+
   it("picks a tapped candidate", async () => {
     const editor = renderSheet();
     await fireEvent.click(screen.getAllByRole("option")[0]!);

@@ -80,6 +80,23 @@ test("The names narrow as you type", async ({ shell }) => {
   await shell.keyboard.press("Control+g");
 });
 
+test("The end of a long path stays in view after a tap and after Tab", async ({ shell }) => {
+  const folder = mkdtempSync(join(homedir(), "walk-"));
+  mkdirSync(join(folder, "projects-of-the-year/autumn-and-winter/notes"), { recursive: true });
+  await goTo(shell, folder);
+
+  await askForAFile(shell);
+  await name(shell, "projects-of-the-year/").click();
+  await name(shell, "autumn-and-winter/").click();
+  await expect(names(shell)).toHaveText(["notes/"]);
+  await screenshot(shell, "editor-long-path");
+  expect(await hiddenOnTheRight(minibufferInput(shell))).toBeLessThanOrEqual(1);
+  await shell.keyboard.press("Tab");
+  await expect(names(shell)).toHaveCount(0);
+  expect(await hiddenOnTheRight(minibufferInput(shell))).toBeLessThanOrEqual(1);
+  await shell.keyboard.press("Control+g");
+});
+
 test("a file opens from Files, is edited, saved and reads back changed", async ({ shell }) => {
   const file = fileWith("todo.txt", "buy milk\n");
   await openFromFiles(shell, file);
@@ -361,6 +378,10 @@ function scroller(page: Page): Locator {
 
 function scrollTopOf(page: Page): Promise<number> {
   return scroller(page).evaluate((box) => Math.round(box.scrollTop));
+}
+
+function hiddenOnTheRight(input: Locator): Promise<number> {
+  return input.evaluate((box) => box.scrollWidth - box.clientWidth - box.scrollLeft);
 }
 
 function widthOf(sheet: Locator): Promise<number> {
