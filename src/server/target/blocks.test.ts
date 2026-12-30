@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { AgentTarget } from "./agentTarget";
 import { createLocalTarget } from "./local";
 import {
@@ -166,6 +166,27 @@ describe("a block", () => {
     expect(output()).not.toContain("rest");
     expect(exit).toEqual({ exitCode: 0, signal: null });
   });
+
+  it("stops the rest of the line when the server stalls right after the interrupt", async () => {
+    const session = await freshSession(target);
+    stallTheServerAfterEachInterrupt();
+    const { output, exit } = await interruptOnceReady(
+      session,
+      `bash -c 'trap "exit 0" INT; echo ready; while :; do sleep 0.05; done'; echo rest`,
+    );
+    expect(output).toBe("ready\r\n");
+    expect(exit).toEqual({ exitCode: 0, signal: null });
+  });
+
+  function stallTheServerAfterEachInterrupt() {
+    const kill = process.kill.bind(process);
+    const spy = vi.spyOn(process, "kill").mockImplementation((pid, signal) => {
+      kill(pid, signal);
+      if (signal === "SIGINT") Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
+      return true;
+    });
+    onTestFinished(() => spy.mockRestore());
+  }
 
   it("runs the rest of the line when the line itself traps the interrupt", async () => {
     const session = await freshSession(target);
