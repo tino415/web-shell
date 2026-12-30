@@ -1,3 +1,5 @@
+import type { CalledFrom } from "./called-from";
+
 export interface ListRow {
   title: string;
   detail?: string;
@@ -11,6 +13,7 @@ export interface ListSpec {
   title: string;
   rows: RowSource;
   cursorAtEnd?: boolean;
+  from?: CalledFrom;
 }
 
 export class ListContent {
@@ -18,6 +21,7 @@ export class ListContent {
   rows = $state.raw<readonly ListRow[]>([]);
   cursor = $state(0);
   filter = $state("");
+  from: CalledFrom | undefined;
   private source: RowSource = () => [];
   private cursorAtEnd = false;
 
@@ -30,6 +34,7 @@ export class ListContent {
   async replace(spec: ListSpec): Promise<void> {
     this.title = spec.title;
     this.source = spec.rows;
+    this.from = spec.from;
     this.cursorAtEnd = spec.cursorAtEnd ?? false;
     this.filter = "";
     this.cursor = 0;

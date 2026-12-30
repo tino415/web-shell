@@ -4,12 +4,12 @@ import { isLispFunction, isSymbol, type LispValue } from "../lisp/values";
 import {
   bindingRows,
   bufferRows,
-  calledFrom,
   commandListRows,
   functionRows,
   messageRows,
   modeRows,
 } from "./help-rows";
+import { calledFrom } from "./called-from";
 import { rowsOfLisp } from "./lisp-rows";
 import { listContentOf, openList, runRow } from "./open-list";
 
@@ -53,6 +53,7 @@ function helpCommands(editor: Editor): Command[] {
         return openList(editor, "*Bindings*", {
           title: `Keys of ${from.buffer?.name ?? "the editor"}`,
           rows: () => bindingRows(editor, from),
+          from,
         });
       },
     },
@@ -65,6 +66,7 @@ function helpCommands(editor: Editor): Command[] {
         return openList(editor, "*Commands*", {
           title: "Commands",
           rows: () => commandListRows(editor, from),
+          from,
         });
       },
     },
@@ -79,6 +81,7 @@ function helpCommands(editor: Editor): Command[] {
         return openList(editor, "*Help*", {
           title: name,
           rows: () => functionRows(editor, name, from),
+          from,
         });
       },
     },
@@ -91,6 +94,7 @@ function helpCommands(editor: Editor): Command[] {
         return openList(editor, "*Mode*", {
           title: `Mode of ${from.buffer?.name ?? "no buffer"}`,
           rows: () => modeRows(editor, from),
+          from,
         });
       },
     },
