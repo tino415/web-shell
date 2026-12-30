@@ -121,6 +121,9 @@ export function createFakeEditor(): FakeEditor {
     show(buffer: Buffer) {
       fake.buffers = [buffer, ...fake.buffers.filter((other) => other !== buffer)];
     },
+    kill(buffer: Buffer) {
+      fake.buffers = fake.buffers.filter((other) => other !== buffer);
+    },
     bufferNamed: (name: string) => fake.buffers.find((buffer) => buffer.name === name),
     bufferVisiting: (path: string) => fake.buffers.find((buffer) => buffer.path === path),
     modeNamed: (name: string) => fake.modes.find((mode) => mode.name === name),

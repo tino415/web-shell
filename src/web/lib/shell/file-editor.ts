@@ -3,8 +3,8 @@ import { LispError } from "../lisp/contract";
 import { MachineError, type MachineClient } from "../machine/client";
 import { socketMachine, type MachinesOverSocket } from "../machine/socket-machine";
 import { textFeature } from "../text";
-import { readFile, resolvePath, type FileContext } from "../text/file-commands";
-import { createTextBuffer, textContentOf } from "../text/text-buffers";
+import { openInBuffer, readFile, resolvePath, type FileContext } from "../text/file-commands";
+import { textContentOf } from "../text/text-buffers";
 import { textBufferKind, type SavedText } from "../text/text-kind";
 import { serverIsUnreachable } from "./shell-feature";
 
@@ -95,7 +95,7 @@ async function bufferOfExisting(
   const file = await readFile(context, path);
   if (file === undefined || file === "directory" || !isStillWanted()) return undefined;
   const { text, modifiedMs } = file;
-  return editor.bufferVisiting(path) ?? createTextBuffer(editor, { path, text, modifiedMs });
+  return editor.bufferVisiting(path) ?? openInBuffer(editor, { path, text, modifiedMs });
 }
 
 function isRefusal(error: unknown): boolean {
