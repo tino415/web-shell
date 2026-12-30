@@ -15,11 +15,15 @@ export function completionFrom(candidates: readonly (string | Candidate)[]): Com
 export function longestCommonPrefix(texts: readonly string[]): string {
   const [first, ...rest] = texts;
   if (first === undefined) return "";
-  let length = first.length;
+  const characters = [...first];
+  let common = first;
   for (const text of rest) {
-    while (length > 0 && !text.startsWith(first.slice(0, length))) length -= 1;
+    while (!text.startsWith(common)) {
+      characters.pop();
+      common = characters.join("");
+    }
   }
-  return first.slice(0, length);
+  return common;
 }
 
 function asCandidate(candidate: string | Candidate): Candidate {
