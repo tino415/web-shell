@@ -17,6 +17,12 @@ export function issueEnrollCode(): string {
   return code;
 }
 
+export function homeOfTheAccount(): string {
+  const home = process.env.WEB_SHELL_E2E_ACCOUNT_HOME;
+  if (!home) throw new Error("WEB_SHELL_E2E_ACCOUNT_HOME is not set");
+  return home;
+}
+
 const closesASession = /^Close session on /;
 
 export interface VirtualAuthenticator {

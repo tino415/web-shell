@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import {
   addVirtualAuthenticator,
@@ -9,6 +9,7 @@ import {
   connectionStatus,
   enroll,
   expect,
+  homeOfTheAccount,
   runLine,
   screenshot,
   startFreshSession,
@@ -81,7 +82,7 @@ test("The names narrow as you type", async ({ shell }) => {
 });
 
 test("The end of a long path stays in view after a tap and after Tab", async ({ shell }) => {
-  const folder = mkdtempSync(join(homedir(), "walk-"));
+  const folder = mkdtempSync(join(homeOfTheAccount(), "walk-"));
   mkdirSync(join(folder, "projects-of-the-year/autumn-and-winter/notes"), { recursive: true });
   await goTo(shell, folder);
 
@@ -277,7 +278,7 @@ function fileWith(name: string, contents: string | Buffer): string {
 }
 
 function folderInHome(): string {
-  const folder = mkdtempSync(join(homedir(), "editor-walk-"));
+  const folder = mkdtempSync(join(homeOfTheAccount(), "editor-walk-"));
   for (const inside of ["plans", "sketches"]) mkdirSync(join(folder, inside));
   const texts = {
     "notes.txt": "buy milk\n",
