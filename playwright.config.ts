@@ -21,7 +21,7 @@ export default defineConfig({
   use: {
     baseURL: origin,
     trace: "retain-on-failure",
-    permissions: ["clipboard-read", "clipboard-write"],
+    permissions: ["clipboard-read", "clipboard-write", "notifications"],
   },
   projects: [
     { name: "phone", use: { ...devices["Pixel 7"] } },

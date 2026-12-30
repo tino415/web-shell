@@ -102,11 +102,28 @@ text not saved yet, and then its mode, or the folder of a shell, cut at its left
 end when the screen is narrow. A ring turns while a command works. A tap on the
 name lists the buffers. Menu at the right end opens the commands with their
 keys, so `M-x` reaches every one of them. Its row Machines and settings opens
-the drawer with the machines, their sessions, the text size and the build.
+the drawer with the machines, their sessions, the notifications of this device,
+the text size and the build.
 
 A new version of the app never loads by itself. A toast over the row offers
 Reload, and its ✕ moves the offer to the top of the menu, whose button then
 wears a dot.
+
+### Notifications
+
+Notifications under Machines and settings is Off on every device until you tap
+On. From then on the server tells that device when a command that ran for 30
+seconds or more ends, unless its shell is on the screen of a device at that
+moment. The notification names the command, its exit status, how long it ran,
+the machine and the folder. A tap on it opens the shell. The text is encrypted
+for the device and goes through the push service of its browser's maker, which
+sees when a notification is sent and to which device, but not what it says.
+
+The server keeps two files in `WEB_SHELL_HOME`, which only its account can read:
+`push-key.json`, the key that signs the calls, and `push-subscriptions.json`, the
+devices that are on. Off, a log out on the device and a push service that no
+longer knows it take a device off the list. While every device is Off the server
+calls no push service.
 
 ## Your own commands
 
@@ -129,23 +146,25 @@ it.
 
 ## Layout
 
-| Path                     | What                                                                                      |
-| ------------------------ | ----------------------------------------------------------------------------------------- |
-| `src/shared/`            | Types and code both sides use: wire protocol, completion types, the shell language parser |
-| `src/server/agent/`      | The bash agent and its client                                                             |
-| `src/server/target/`     | `Target`: local and ssh                                                                   |
-| `src/server/completion/` | Turns a line and a cursor into candidates                                                 |
-| `src/server/session/`    | Sessions, blocks, history                                                                 |
-| `src/server/http/`       | HTTP, passkey login, the websocket                                                        |
-| `src/web/`               | The Svelte page                                                                           |
-| `src/web/lib/kernel/`    | The frame: buffers, modes, keymaps, commands, the minibuffer                              |
-| `src/web/lib/lisp/`      | The small Lisp the frame's commands and keys are written in                               |
-| `src/web/lib/lists/`     | The lists that are buffers: buffers, keys, commands, messages                             |
-| `src/web/lib/screen/`    | The frame's parts on screen: buffer host, echo area, sheets, key row                      |
-| `src/web/lib/text/`      | The editor: text buffers, their commands and keys                                         |
-| `src/web/lib/machine/`   | Reads and writes files of a machine over the websocket                                    |
-| `src/web/lib/shell/`     | The shell's screen, and what joins its sessions to the frame                              |
-| `e2e/`                   | Playwright walks, phone and desktop                                                       |
+| Path                         | What                                                                                      |
+| ---------------------------- | ----------------------------------------------------------------------------------------- |
+| `src/shared/`                | Types and code both sides use: wire protocol, completion types, the shell language parser |
+| `src/server/agent/`          | The bash agent and its client                                                             |
+| `src/server/target/`         | `Target`: local and ssh                                                                   |
+| `src/server/completion/`     | Turns a line and a cursor into candidates                                                 |
+| `src/server/session/`        | Sessions, blocks, history                                                                 |
+| `src/server/http/`           | HTTP, passkey login, the websocket                                                        |
+| `src/server/notifications/`  | Sends a notification to the devices that asked for one                                    |
+| `src/web/`                   | The Svelte page                                                                           |
+| `src/web/lib/kernel/`        | The frame: buffers, modes, keymaps, commands, the minibuffer                              |
+| `src/web/lib/lisp/`          | The small Lisp the frame's commands and keys are written in                               |
+| `src/web/lib/lists/`         | The lists that are buffers: buffers, keys, commands, messages                             |
+| `src/web/lib/screen/`        | The frame's parts on screen: buffer host, echo area, sheets, key row                      |
+| `src/web/lib/text/`          | The editor: text buffers, their commands and keys                                         |
+| `src/web/lib/machine/`       | Reads and writes files of a machine over the websocket                                    |
+| `src/web/lib/shell/`         | The shell's screen, and what joins its sessions to the frame                              |
+| `src/web/lib/notifications/` | Turns notifications on for this device, and opens the shell of a tapped one               |
+| `e2e/`                       | Playwright walks, phone and desktop                                                       |
 
 ## Run
 
