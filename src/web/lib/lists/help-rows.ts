@@ -21,9 +21,11 @@ export function bufferRows(editor: Editor): ListRow[] {
   }));
 }
 
-function showIfOpen(editor: Editor, buffer: Buffer): void {
-  if (editor.buffers.includes(buffer)) editor.show(buffer);
+function showIfOpen(editor: Editor, buffer: Buffer): boolean {
+  const open = editor.buffers.includes(buffer);
+  if (open) editor.show(buffer);
   else editor.message(`${buffer.name} is closed`);
+  return open;
 }
 
 export function bindingRows(editor: Editor, from: CalledFrom): ListRow[] {
@@ -110,7 +112,7 @@ function commandRow(editor: Editor, from: CalledFrom, keys: KeySequence, command
 }
 
 async function runFrom(editor: Editor, from: CalledFrom, command: string): Promise<void> {
-  if (from.buffer !== undefined && editor.buffers.includes(from.buffer)) editor.show(from.buffer);
+  if (from.buffer !== undefined && !showIfOpen(editor, from.buffer)) return;
   await editor.runCommand(command);
 }
 
