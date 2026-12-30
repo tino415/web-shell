@@ -66,7 +66,7 @@ export function scrollDownCommand(text: TextBuffer): void {
 }
 
 export function recenter(text: TextBuffer): void {
-  text.editorView?.dispatch({ effects: EditorView.scrollIntoView(text.point, { y: "center" }) });
+  text.dispatch({ effects: EditorView.scrollIntoView(text.point, { y: "center" }) });
 }
 
 export function gotoLine(text: TextBuffer, line: number): void {

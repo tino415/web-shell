@@ -134,6 +134,7 @@ export class TextBuffer implements TextContent {
   }
 
   detach(): void {
+    this.lastAction = undefined;
     const view = this.view;
     if (!view) return;
     view.dispatch({ effects: this.viewOnly.reconfigure([]) });
@@ -257,7 +258,7 @@ export class TextBuffer implements TextContent {
   }
 
   setLanguage(language: Extension): void {
-    this.dispatch({ effects: this.language.reconfigure(language) });
+    this.show(this.state.update({ effects: this.language.reconfigure(language) }));
   }
 
   setReadOnly(readOnly: boolean): void {
@@ -277,6 +278,11 @@ export class TextBuffer implements TextContent {
   }
 
   private apply(transaction: Transaction): void {
+    this.lastAction = undefined;
+    this.show(transaction);
+  }
+
+  private show(transaction: Transaction): void {
     if (this.view) {
       this.view.dispatch(transaction);
       return;
@@ -286,7 +292,7 @@ export class TextBuffer implements TextContent {
   }
 
   private observe(transaction: Transaction): void {
-    this.lastAction = undefined;
+    if (transaction.docChanged || transaction.selection) this.lastAction = undefined;
     if (transaction.docChanged) {
       this.scrollPosition = this.scrollPosition?.map(transaction.changes);
       if (this.markPosition !== undefined) {

@@ -1,9 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { StateEffect } from "@codemirror/state";
+import { afterEach, describe, expect, it } from "vitest";
 import { BoundedKillRing } from "../kernel/kill-ring";
 import { FakeKillRing } from "./fake-editor";
 import * as kills from "./kill-commands";
 import * as motion from "./motion-commands";
 import { showPoint, textWithPoint } from "./test-text";
+import { TextBuffer } from "./text-buffer.svelte";
 
 describe("kill commands", () => {
   it("kills the rest of the line, then the newline, appending the kills", () => {
@@ -152,6 +154,60 @@ describe("kill commands", () => {
     kills.yank(text, ring);
     motion.backwardChar(text);
     expect(() => kills.yankPop(text, ring)).toThrow("Previous command was not a yank");
+  });
+
+  describe("in a view", () => {
+    let text: TextBuffer;
+    let ring: FakeKillRing;
+
+    function attach(contents: string): void {
+      text = new TextBuffer({ text: contents });
+      ring = new FakeKillRing();
+      text.attach(document.createElement("div"), []);
+    }
+
+    afterEach(() => text.detach());
+
+    function changeNothingAsTheParserDoes(): void {
+      text.editorView!.dispatch({ effects: StateEffect.define<null>().of(null) });
+    }
+
+    it("joins two kills with a transaction of the parser between them", () => {
+      attach("one\ntwo");
+      kills.killLine(text, ring);
+      changeNothingAsTheParserDoes();
+      kills.killLine(text, ring);
+      expect(ring.entries).toEqual(["one\n"]);
+    });
+
+    it("joins two kills when the language of the file loads between them", () => {
+      attach("one\ntwo");
+      kills.killLine(text, ring);
+      text.setLanguage([]);
+      kills.killLine(text, ring);
+      expect(ring.entries).toEqual(["one\n"]);
+    });
+
+    it("takes yank-pop after a yank and a transaction of the parser", () => {
+      attach("");
+      ring.push("older");
+      ring.push("newer");
+      kills.yank(text, ring);
+      changeNothingAsTheParserDoes();
+      kills.yankPop(text, ring);
+      expect(text.text()).toBe("older");
+    });
+
+    it.each([
+      ["recenter", () => motion.recenter(text)],
+      ["leaving the buffer", () => text.detach()],
+    ])("starts a new kill after %s", (_, between) => {
+      attach("one\ntwo");
+      kills.killLine(text, ring);
+      between();
+      kills.killLine(text, ring);
+      expect(ring.entries).toEqual(["\n", "one"]);
+    });
   });
 
   it("keeps consecutive kills as one entry, so yank-pop reaches the kill before them", () => {
