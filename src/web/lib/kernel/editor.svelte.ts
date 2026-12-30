@@ -17,13 +17,14 @@ import type {
   Editor,
   EditorOptions,
   KillRing,
+  LoadFailure,
   Mode,
   ModeSpec,
   ParameterReader,
   TouchButton,
 } from "./contract";
 import { EchoArea } from "./echo-area.svelte";
-import { failureOf, lineOfError } from "./failures";
+import { failureOf, loadFailureOf } from "./failures";
 import { KeyInput } from "./key-reader.svelte";
 import { lookupKey, type Keymap, type KeyBinding } from "./keymap";
 import { formatKeySequence, type KeySequence } from "./keys";
@@ -45,6 +46,7 @@ export class KernelEditor implements Editor, ReaderEditor {
   private readonly modes = new ModeTable(this.lisp);
   private readonly parameterReaders = new Map<ParameterKind, ParameterReader>();
   private runningCommands = $state(0);
+  private runningLoads = $state(0);
   private definitionsVersion = $state(0);
   private touchRowValue = $state.raw<LispValue>(null);
   private restoring = false;
@@ -82,6 +84,10 @@ export class KernelEditor implements Editor, ReaderEditor {
 
   get busy(): boolean {
     return this.runningCommands > 0;
+  }
+
+  get loading(): boolean {
+    return this.runningLoads > 0;
   }
 
   get commandsRunning(): number {
@@ -263,14 +269,19 @@ export class KernelEditor implements Editor, ReaderEditor {
     }
   }
 
-  async load(source: string, origin: string): Promise<void> {
+  async load(source: string, origin: string): Promise<LoadFailure | undefined> {
+    this.runningLoads += 1;
+    this.runningCommands += 1;
     try {
       await this.lisp.evaluateSource(source, origin);
+      return undefined;
     } catch (error) {
-      const failure = failureOf(error);
-      const line = lineOfError(error, source, origin);
-      const where = line === undefined ? origin : `${origin}:${line}`;
-      this.echoArea.message(`${where}: ${failure.kind === "quit" ? "Quit" : failure.text}`);
+      const failure = loadFailureOf(error, source, origin);
+      this.echoArea.message(failure.text);
+      return failure;
+    } finally {
+      this.runningCommands -= 1;
+      this.runningLoads -= 1;
     }
   }
 

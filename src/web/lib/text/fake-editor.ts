@@ -150,8 +150,10 @@ export function createFakeEditor(): FakeEditor {
     runHook: async (name: string) => {
       fake.hooks.push(name);
     },
+    loading: false,
     load: async (_source: string, origin: string) => {
       fake.loaded.push(origin);
+      return undefined;
     },
   };
   fake.editor = editor as unknown as Editor;

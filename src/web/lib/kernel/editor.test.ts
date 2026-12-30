@@ -205,6 +205,42 @@ describe("load", () => {
     expect(await evaluate(editor, "loaded")).toBe(true);
     expect(editor.echo).toBe("init.lisp:3: Wrong type argument: listp, 5");
   });
+
+  it("returns the text and the line of a failure, and nothing on success", async () => {
+    const editor = createEditor();
+    expect(await editor.load('(message "fine")\n(car 5)', "init.lisp")).toEqual({
+      text: "init.lisp:2: Wrong type argument: listp, 5",
+      line: 2,
+    });
+    expect(await editor.load("(defvar loaded t)", "init.lisp")).toBeUndefined();
+  });
+
+  it("names the line of a bracket that is never closed, and runs nothing", async () => {
+    const editor = createEditor();
+    const failure = await editor.load("(defvar loaded t)\n\n(defvar half", "init.lisp");
+    expect(failure?.line).toBe(3);
+    expect(editor.lisp.isBound("loaded")).toBe(false);
+  });
+
+  it("is loading and busy until it ends", async () => {
+    const editor = createEditor();
+    const during = vi.fn(() => [editor.loading, editor.busy]);
+    editor.lisp.defineFunction({ name: "look", doc: "", parameters: [], run: () => void during() });
+    await editor.load("(look)", "init.lisp");
+    expect(during).toHaveReturnedWith([true, true]);
+    expect([editor.loading, editor.busy]).toEqual([false, false]);
+    await editor.load("(car 5)", "init.lisp");
+    expect([editor.loading, editor.busy]).toEqual([false, false]);
+  });
+
+  it("ends by keyboard-quit when its source never does", async () => {
+    const editor = createEditor();
+    const loading = editor.load("(while t)", "init.lisp");
+    await settle();
+    await editor.runCommand("keyboard-quit");
+    expect(await loading).toEqual({ text: "init.lisp:1: Quit", line: 1 });
+    expect(editor.loading).toBe(false);
+  });
 });
 
 describe("startEditor", () => {

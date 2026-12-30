@@ -17,6 +17,7 @@ import type {
   KeyOutcome,
   KeyReader,
   KillRing,
+  LoadFailure,
   Minibuffer,
   MinibufferRequest,
   Mode,
@@ -40,6 +41,7 @@ export class FakeEditor implements Editor {
   current = $state<Buffer | undefined>(undefined);
   touchRow = $state<TouchButton[]>([]);
   busy = $state(false);
+  loading = $state(false);
   echo = $state("");
   messages = $state<string[]>([]);
 
@@ -145,8 +147,9 @@ export class FakeEditor implements Editor {
 
   async runHook(): Promise<void> {}
 
-  async load(source: string, origin: string): Promise<void> {
+  async load(source: string, origin: string): Promise<LoadFailure | undefined> {
     this.loaded.push({ source, origin });
+    return undefined;
   }
 
   async restoreSession(): Promise<void> {}
