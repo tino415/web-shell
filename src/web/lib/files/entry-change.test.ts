@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
-import type { BrowsedEntry, DirectoryReading, UnopenedReason } from "../../../shared/files";
+import type {
+  BrowsedEntry,
+  DirectoryReading,
+  FolderMeasuring,
+  UnopenedReason,
+} from "../../../shared/files";
 import type { BlockEnd } from "../blocks/block-store.svelte";
 import type { OpenFile, WhereNow } from "../text/file-commands";
 import {
@@ -36,6 +41,14 @@ class FakeShellOfChanges implements ShellOfChanges {
     if (this.unread) return { opened: false, reason: this.unread };
     if (this.folders.has(path)) return { opened: true, entries: [], truncated: false };
     return { opened: false, reason: this.files.has(path) ? "notADirectory" : "missing" };
+  }
+
+  measuring = Promise.withResolvers<FolderMeasuring>();
+  measuredPath: string | undefined;
+
+  measureFolder(_targetId: string, path: string): Promise<FolderMeasuring> {
+    this.measuredPath = path;
+    return this.measuring.promise;
   }
 
   exits(exitCode: number): void {
@@ -182,6 +195,26 @@ describe("a new folder", () => {
     await settle();
     expect(shell.lines).toEqual([]);
     expect(change.panel).toBeUndefined();
+  });
+
+  it("goes on looking for the second name when the look for a cancelled one ends", async () => {
+    const looks = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    const browse = shell.browse.bind(shell);
+    let asked = 0;
+    vi.spyOn(shell, "browse").mockImplementation(async (targetId, path) => {
+      await looks[asked++]?.promise;
+      return browse(targetId, path);
+    });
+    await submit("notes");
+    change.putAway();
+    change.askForAFolderName(folder());
+    await submit("plans");
+    looks[0]!.resolve();
+    await settle();
+    expect(change.isLooking).toBe(true);
+    looks[1]!.resolve();
+    await settle();
+    expect(shell.lines).toEqual([`mkdir -- ${app}/plans`]);
   });
 
   it("runs once when it is asked for twice", async () => {
@@ -349,6 +382,168 @@ describe("a rename", () => {
     change.askAbout(folder([notes]), notes, why);
     change.askForANewName();
     expect(change.panel).toMatchObject({ shows: "actions", whyNot: why });
+  });
+});
+
+describe("a delete", () => {
+  const build = entry("build", { kind: "directory" });
+  const notes = entry("notes.md");
+  const counted: FolderMeasuring = {
+    measured: true,
+    files: 3,
+    folders: 1,
+    bytes: 9,
+    whole: true,
+  };
+
+  beforeEach(() => {
+    shell.folders.add(`${app}/build`);
+    shell.files.add(`${app}/notes.md`);
+  });
+
+  async function askToDelete(asked: BrowsedEntry): Promise<void> {
+    change.askAbout(folder([build, notes]), asked, undefined);
+    change.askWhetherToDelete();
+    await settle();
+  }
+
+  async function confirm(): Promise<void> {
+    void change.confirmDelete();
+    await settle();
+  }
+
+  it("waits for the count of a folder, and runs nothing until it is in", async () => {
+    await askToDelete(build);
+    expect(shell.measuredPath).toBe(`${app}/build`);
+    expect(change.panel).toMatchObject({ shows: "question", holds: "counting" });
+    expect(change.isQuestionComplete).toBe(false);
+    await confirm();
+    expect(shell.lines).toEqual([]);
+    shell.measuring.resolve(counted);
+    await settle();
+    expect(change.panel).toMatchObject({ holds: counted });
+    expect(change.isQuestionComplete).toBe(true);
+  });
+
+  it("can go on when the count did not come", async () => {
+    await askToDelete(build);
+    shell.measuring.reject(new Error("the server did not answer in time"));
+    await settle();
+    expect(change.panel).toMatchObject({ holds: { measured: false } });
+    expect(change.isQuestionComplete).toBe(true);
+  });
+
+  it("counts nothing in a file or behind a link", async () => {
+    await askToDelete(notes);
+    expect(change.isQuestionComplete).toBe(true);
+    change.putAway();
+    await askToDelete({ ...build, isLink: true });
+    expect(change.isQuestionComplete).toBe(true);
+    expect(shell.measuredPath).toBeUndefined();
+  });
+
+  it("puts a late count under no other question", async () => {
+    await askToDelete(build);
+    change.putAway();
+    await askToDelete(notes);
+    shell.measuring.resolve(counted);
+    await settle();
+    expect(change.panel).toMatchObject({ entry: notes, holds: undefined });
+  });
+
+  it("is one line with the whole path, and told about once nothing is there", async () => {
+    await askToDelete(build);
+    shell.measuring.resolve(counted);
+    await settle();
+    await confirm();
+    expect(shell.lines).toEqual([`rm -rf -- ${app}/build`]);
+    expect(change.panel).toMatchObject({ shows: "running", doing: "Deleting", name: "build" });
+    shell.folders.clear();
+    shell.exits(0);
+    await settle();
+    expect(onEnded).toHaveBeenCalledWith(expect.objectContaining({ says: "Deleted build." }));
+    expect(onEnded.mock.calls[0]![0].changedName).toBeUndefined();
+    expect(change.panel).toBeUndefined();
+    expect(await followed?.whereNow(`${app}/build/a.ts`)).toBe("gone");
+  });
+
+  it("runs once when it is asked for twice", async () => {
+    await askToDelete(notes);
+    void change.confirmDelete();
+    await confirm();
+    expect(shell.lines).toEqual([`rm -f -- ${app}/notes.md`]);
+  });
+
+  it("runs nothing when the entry is kept", async () => {
+    await askToDelete(notes);
+    void change.confirmDelete();
+    change.putAway();
+    await settle();
+    await confirm();
+    expect(shell.lines).toEqual([]);
+  });
+
+  it("that stopped half way closes only the open files that are gone", async () => {
+    shell.files.add(`${app}/build/kept.ts`);
+    await askToDelete(build);
+    shell.measuring.resolve(counted);
+    await settle();
+    await confirm();
+    shell.exits(130);
+    await settle();
+    expect(shownFailure()).toEqual([
+      "build is still here.",
+      "The delete did not finish. Some of what was in it may be gone.",
+    ]);
+    expect(change.panel).toMatchObject({ blockId: "b1" });
+    const { whereNow } = followed!;
+    expect(await whereNow(`${app}/build/gone.ts`)).toBe("gone");
+    expect(await whereNow(`${app}/build/kept.ts`)).toEqual({ path: `${app}/build/kept.ts` });
+    shell.unread = "notConnected";
+    expect(await whereNow(`${app}/build/gone.ts`)).toEqual({ path: `${app}/build/gone.ts` });
+  });
+
+  it.each([
+    ["a file", notes, "notes.md is still here."],
+    ["a link to a folder", { ...build, isLink: true }, "build is still here."],
+  ])("failed when %s is still there, whatever the exit code", async (_, asked, heading) => {
+    await askToDelete(asked);
+    await confirm();
+    shell.exits(0);
+    await settle();
+    expect(shownFailure()).toEqual([heading, "The shell says why."]);
+  });
+
+  it("does not start while a file in it is being saved", async () => {
+    await askToDelete(build);
+    shell.measuring.resolve(counted);
+    await settle();
+    openFiles[`${app}/build`] = [{ name: "main.ts", hasUnsavedText: true, isBeingSaved: true }];
+    await confirm();
+    expect(shownFailure()).toEqual([
+      "“main.ts” is being saved.",
+      "Answer it in the editor, or try again.",
+    ]);
+    expect(shell.lines).toEqual([]);
+  });
+
+  it("runs nothing once another session is the current one", async () => {
+    await askToDelete(notes);
+    shell.sessionId = "s2";
+    await confirm();
+    expect(shell.lines).toEqual([]);
+    expect(shownFailure()).toEqual([
+      "The shell did not take the line.",
+      "Files shows what is there now.",
+    ]);
+    expect(await followed?.whereNow(`${app}/notes.md`)).toEqual({ path: `${app}/notes.md` });
+  });
+
+  it("is not offered for an entry that is left to the shell", () => {
+    change.askAbout(folder([build]), build, "Your home folder is in here.");
+    change.askWhetherToDelete();
+    expect(change.panel).toMatchObject({ shows: "actions" });
+    expect(shell.measuredPath).toBeUndefined();
   });
 });
 

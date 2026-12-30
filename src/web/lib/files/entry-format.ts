@@ -1,4 +1,4 @@
-import type { BrowsedEntry, EntryKind } from "../../../shared/files";
+import type { BrowsedEntry, EntryKind, FolderMeasuring } from "../../../shared/files";
 
 const units = ["kB", "MB", "GB", "TB"];
 
@@ -59,4 +59,24 @@ const linkWords: Record<EntryKind, string> = {
 
 export function kindWords(entry: BrowsedEntry): string {
   return (entry.isLink ? linkWords : plainWords)[entry.kind];
+}
+
+export const notCounted = "What is in it could not be counted.";
+
+export function holdsWords(measuring: FolderMeasuring): string {
+  if (!measuring.measured) return notCounted;
+  const { files, folders, bytes, whole } = measuring;
+  if (files === 0 && folders === 0) return whole ? "It is empty." : notCounted;
+  const amount = `${countOf(files, "file")}${inFolders(folders)}, ${formatSize(bytes)}.`;
+  return whole ? amount : `At least ${amount} Not all of it could be counted.`;
+}
+
+function inFolders(folders: number): string {
+  return folders === 0 ? "" : ` in ${countOf(folders, "folder")}`;
+}
+
+const grouped = new Intl.NumberFormat("en");
+
+export function countOf(count: number, thing: string): string {
+  return `${grouped.format(count)} ${thing}${count === 1 ? "" : "s"}`;
 }

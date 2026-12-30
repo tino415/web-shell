@@ -35,10 +35,20 @@
     onClose(): void;
     onAddWord(word: string): boolean;
     onShowBlock(blockId: BlockId): void;
+    onChanged(): void;
   }
 
-  let { shell, folder, filesInEditor, onRun, onEdit, onClose, onAddWord, onShowBlock }: Props =
-    $props();
+  let {
+    shell,
+    folder,
+    filesInEditor,
+    onRun,
+    onEdit,
+    onClose,
+    onAddWord,
+    onShowBlock,
+    onChanged,
+  }: Props = $props();
 
   const explorer = new FileExplorerState((targetId, path) => shell.browse(targetId, path));
   const viewer = new FileViewerState((targetId, path) => shell.readFile(targetId, path));
@@ -293,6 +303,7 @@
 
   async function showWhatChanged({ folder, says, changedName }: EndedChange) {
     said = says;
+    onChanged();
     if (!isShown(folder)) return;
     await explorer.readAgain();
     if (changedName === undefined || !isShown(folder)) return;

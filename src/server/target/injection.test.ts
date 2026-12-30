@@ -1,6 +1,13 @@
-import { mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
-import { newFolderLine, renameLine } from "../../web/lib/files/change-lines";
+import { deleteLine, newFolderLine, renameLine } from "../../web/lib/files/change-lines";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { AgentTarget } from "./agentTarget";
 import { createLocalTarget } from "./local";
@@ -137,6 +144,34 @@ describe("nothing typed or named is run as code", () => {
           expect(await exitCodeOf(newFolderLine(join(folder, name)))).toBe(0);
         }
         expect(readdirSync(folder).sort()).toEqual([...names].sort());
+      });
+    });
+
+    it("delete a file, a folder or a link of any name, and nothing else", async () => {
+      const entry = { size: null, modifiedAt: null };
+      await inAFolder(async (folder) => {
+        const kept = join(folder, "kept");
+        mkdirSync(kept);
+        writeFileSync(join(kept, "file"), "kept");
+        for (const name of names) {
+          const path = join(folder, name);
+          writeFileSync(path, "");
+          const file = { ...entry, name, kind: "file", isLink: false } as const;
+          expect(await exitCodeOf(deleteLine(path, file))).toBe(0);
+          expect(readdirSync(folder)).toEqual(["kept"]);
+          mkdirSync(path);
+          writeFileSync(join(path, "inside"), "");
+          const real = { ...entry, name, kind: "directory", isLink: false } as const;
+          expect(await exitCodeOf(deleteLine(path, real))).toBe(0);
+          expect(readdirSync(folder)).toEqual(["kept"]);
+          symlinkSync(kept, path);
+          expect(await exitCodeOf(deleteLine(path, { ...real, isLink: true }))).toBe(0);
+          expect(readdirSync(folder)).toEqual(["kept"]);
+          symlinkSync(kept, path);
+          expect(await exitCodeOf(deleteLine(path, real))).toBe(0);
+          expect(readdirSync(folder)).toEqual(["kept"]);
+        }
+        expect(readFileSync(join(kept, "file"), "utf8")).toBe("kept");
       });
     });
 

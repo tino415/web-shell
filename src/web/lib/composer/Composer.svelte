@@ -121,6 +121,10 @@
     return composer.addPickedWord(text);
   }
 
+  export function reloadRecent() {
+    composer.reloadRecent();
+  }
+
   export function closeSuggestions() {
     composer.closeMenu();
   }

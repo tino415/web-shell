@@ -1,4 +1,6 @@
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import {
   block,
@@ -11,6 +13,7 @@ import {
   screenshot,
   settings,
   status,
+  tap,
   test,
 } from "./support";
 
@@ -51,6 +54,36 @@ test.describe("a remote machine over ssh", () => {
     await expect(shell.getByRole("banner").getByLabel("Directory /usr/share")).toBeVisible();
     await expect(machineInHeader(shell)).toHaveText("remote");
     await closeSessionsOn(shell, "remote");
+  });
+
+  test("Files deletes a folder there, and the one with the same path here stays", async ({
+    shell,
+  }) => {
+    const folder = mkdtempSync(join(tmpdir(), "files-far-"));
+    mkdirSync(join(folder, "build"));
+    writeFileSync(join(folder, "build", "here.txt"), "here");
+    await newSessionOn(shell, "remote");
+    const made = await runLine(
+      shell,
+      `mkdir -p ${folder}/build && echo far > ${folder}/build/far.txt && cd ${folder}`,
+    );
+    await expect(status(made).getByLabel("exit 0")).toBeVisible();
+
+    await tap(shell.getByRole("banner").getByRole("button", { name: "Files" }));
+    const files = shell.getByRole("dialog", { name: "Files" });
+    await tap(files.getByRole("button", { name: "More for build" }));
+    await tap(files.getByRole("button", { name: "Delete…" }));
+    await expect(files.getByText("1 file, 4 B.")).toBeVisible();
+    await tap(files.getByRole("button", { name: "Delete folder" }));
+    await expect(files.getByText("This folder is empty.")).toBeVisible();
+    await tap(files.getByRole("button", { name: "Close files" }));
+    const deleted = block(shell, `rm -rf -- ${folder}/build`);
+    await expect(status(deleted).getByLabel("exit 0")).toBeVisible();
+    expect(readFileSync(join(folder, "build", "here.txt"), "utf8")).toBe("here");
+
+    await removeSessionFolder(shell);
+    await closeSessionsOn(shell, "remote");
+    rmSync(folder, { recursive: true });
   });
 
   test("Files walks the remote machine and says which folder is closed to the account", async ({

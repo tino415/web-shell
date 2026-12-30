@@ -32,6 +32,12 @@ describe("the open files of a machine", () => {
     expect(await whereNow("/far:/srv/old/a.txt")).toEqual({ path: "/far:/srv/new/a.txt" });
   });
 
+  it("go when the change took their file", async () => {
+    const { files, whereNow } = setup();
+    await files.whileChanging("far", "/srv/old", async () => async () => "gone");
+    expect(await whereNow("/far:/srv/old/a.txt")).toBe("gone");
+  });
+
   it("are none when the editor has no name for them, and the change still runs", async () => {
     const { files, openFilesAt, whileChangingOnDisk } = setup();
     const change = vi.fn(async () => moved);

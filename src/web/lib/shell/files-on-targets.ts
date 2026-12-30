@@ -26,6 +26,6 @@ function byName(whereNow: WhereNow): WhereNow {
   return async (name) => {
     const { machine, path } = splitMachine(name);
     const now = await whereNow(path);
-    return { path: withMachine({ machine, path: now.path }) };
+    return now === "gone" ? now : { path: withMachine({ machine, path: now.path }) };
   };
 }

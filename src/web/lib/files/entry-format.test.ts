@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BrowsedEntry, EntryKind } from "../../../shared/files";
-import { byFoldersFirst, formatModified, formatSize, kindWords } from "./entry-format";
+import { byFoldersFirst, formatModified, formatSize, holdsWords, kindWords } from "./entry-format";
 
 function entry(name: string, kind: EntryKind, isLink = false): BrowsedEntry {
   return { name, kind, isLink, size: null, modifiedAt: null };
@@ -64,5 +64,31 @@ describe("kindWords", () => {
     [entry("a", "other", true), "link"],
   ])("%o reads as %s", (described, words) => {
     expect(kindWords(described)).toBe(words);
+  });
+});
+
+describe("holdsWords", () => {
+  it.each([
+    [1204, 88, 48_000_000, true, "1,204 files in 88 folders, 48 MB."],
+    [1, 1, 5, true, "1 file in 1 folder, 5 B."],
+    [3, 0, 1500, true, "3 files, 1.5 kB."],
+    [0, 2, 0, true, "0 files in 2 folders, 0 B."],
+    [0, 0, 0, true, "It is empty."],
+    [0, 0, 0, false, "What is in it could not be counted."],
+    [
+      90786,
+      9214,
+      1_200_000_000,
+      false,
+      "At least 90,786 files in 9,214 folders, 1.2 GB. Not all of it could be counted.",
+    ],
+  ])("%d files, %d folders, %d bytes, whole %s: %s", (files, folders, bytes, whole, words) => {
+    expect(holdsWords({ measured: true, files, folders, bytes, whole })).toBe(words);
+  });
+
+  it("says so when nothing was counted", () => {
+    expect(holdsWords({ measured: false, reason: "denied" })).toBe(
+      "What is in it could not be counted.",
+    );
   });
 });

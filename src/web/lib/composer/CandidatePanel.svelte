@@ -5,6 +5,7 @@
   import type { ComposerState } from "./composer-state.svelte";
   import LiteralWord from "./LiteralWord.svelte";
   import PanelNotice from "./PanelNotice.svelte";
+  import { deletesFiles } from "./deletes-files";
   import ReadyLines from "./ReadyLines.svelte";
 
   let { composer }: { composer: ComposerState } = $props();
@@ -77,7 +78,12 @@
         <ReadyLines {composer} title="Saved" lines={composer.savedLines} />
       {/if}
       {#if composer.line === "" && composer.recent.length > 0}
-        <ReadyLines {composer} title="Recent" lines={composer.recent} />
+        <ReadyLines
+          {composer}
+          title="Recent"
+          lines={composer.recent}
+          runsAtOnce={(line) => !deletesFiles(line)}
+        />
       {/if}
       <CandidateGroups
         groups={composer.groups}

@@ -1,6 +1,12 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
-import type { BrowsedEntry, DirectoryReading, EntryKind, FileReading } from "../../../shared/files";
+import type {
+  BrowsedEntry,
+  DirectoryReading,
+  EntryKind,
+  FileReading,
+  FolderMeasuring,
+} from "../../../shared/files";
 import type { MachineFacts, TargetSummary } from "../../../shared/machine";
 import type { BlockSummary, ClientMessage, SessionSummary } from "../../../shared/protocol";
 import { Connection } from "../connection/connection";
@@ -43,6 +49,7 @@ let onClose: () => void;
 let onEdit: Mock<(path: string, isStillWanted: () => boolean) => Promise<boolean>>;
 let onAddWord: Mock<(word: string) => boolean>;
 let onShowBlock: Mock<(blockId: string) => void>;
+let onChanged: Mock<() => void>;
 let openInEditor: OpenFile[];
 let openOn: (folder: FolderToOpen) => Promise<void>;
 let close: () => Promise<void>;
@@ -74,6 +81,7 @@ beforeEach(async () => {
   onEdit = vi.fn(async () => false);
   onAddWord = vi.fn(() => true);
   onShowBlock = vi.fn();
+  onChanged = vi.fn();
   openInEditor = [];
   HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
     this.open = true;
@@ -89,6 +97,7 @@ beforeEach(async () => {
     onClose,
     onAddWord,
     onShowBlock,
+    onChanged,
     filesInEditor: {
       openAt: async () => openInEditor,
       whileChanging: async (_: string, __: string, change: () => Promise<unknown>) => {
@@ -868,6 +877,7 @@ describe("New folder", () => {
     await askForAFolder(entry("todo.txt"));
     await submitName("notes");
     expect(socket.lastSent()).toMatchObject({ type: "run", line: `mkdir -- ${directory}/notes` });
+    expect(onChanged).not.toHaveBeenCalled();
     await endTheLine(0);
     await answer(there);
     await answerWith(entry("todo.txt"), entry("notes", "directory"));
@@ -876,6 +886,7 @@ describe("New folder", () => {
     expect(row.closest(".marked")).not.toBeNull();
     expect(document.activeElement).toBe(row);
     expect(screen.getByRole("status").textContent).toBe("Made notes.");
+    expect(onChanged).toHaveBeenCalledTimes(1);
     expect(onClose).not.toHaveBeenCalled();
   });
 
@@ -1025,6 +1036,104 @@ describe("Rename", () => {
     await askToRename("notes.md");
     await tap("Cancel");
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "More for notes.md" }));
+  });
+});
+
+describe("Delete…", () => {
+  const question = () => screen.getByRole("group").textContent!.replace(/\s+/g, " ").trim();
+
+  async function askToDelete(asked: BrowsedEntry): Promise<void> {
+    await answerWith(asked, entry("todo.txt"));
+    await tap(`More for ${asked.name}`);
+    await tap("Delete…");
+    await settle();
+  }
+
+  async function answerTheCount(measuring: FolderMeasuring): Promise<void> {
+    const requestId = requestIdOf(socket.lastSent());
+    socket.receive({ type: "folderMeasured", requestId, measuring });
+    await settle();
+  }
+
+  it("asks about a folder, and waits for the count before it can be deleted", async () => {
+    openInEditor = [
+      { name: "main.ts", hasUnsavedText: true, isBeingSaved: false },
+      { name: "a.ts", hasUnsavedText: false, isBeingSaved: false },
+      { name: "b.ts", hasUnsavedText: false, isBeingSaved: false },
+    ];
+    await askToDelete(entry("build", "directory"));
+    expect(socket.lastSent()).toMatchObject({ type: "measureFolder", path: `${directory}/build` });
+    expect(question()).toBe(
+      "Delete the folder build? ~/src/web-shell/build Counting what is in it… “main.ts” has unsaved text and stays open in the editor. 2 other open files close. There is no undo. Delete folder Keep it",
+    );
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Keep it" }));
+    expect(isOff("Delete folder")).toBe(true);
+
+    const counts = { files: 1204, folders: 88, bytes: 48_000_000, whole: true };
+    await answerTheCount({ measured: true, ...counts });
+    expect(question()).toBe(
+      "Delete the folder build? ~/src/web-shell/build 1,204 files in 88 folders, 48 MB. “main.ts” has unsaved text and stays open in the editor. 2 other open files close. There is no undo. Delete folder Keep it",
+    );
+    expect(isOff("Delete folder")).toBe(false);
+  });
+
+  it("asks for five seconds at most, and says that it could not count", async () => {
+    await askToDelete(entry("build", "directory"));
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(question()).toBe(
+      "Delete the folder build? ~/src/web-shell/build What is in it could not be counted. There is no undo. Delete folder Keep it",
+    );
+    expect(isOff("Delete folder")).toBe(false);
+  });
+
+  it("asks about a file and a link without a count", async () => {
+    await askToDelete(entry("notes.md"));
+    expect(question()).toBe(
+      "Delete the file notes.md? ~/src/web-shell/notes.md 5 B. There is no undo. Delete file Keep it",
+    );
+    expect(isOff("Delete file")).toBe(false);
+    await tap("Keep it");
+    await tap("More for todo.txt");
+    expect(screen.getByRole("group", { name: "todo.txt" })).toBeTruthy();
+  });
+
+  it("says of a link that what it points to stays", async () => {
+    await askToDelete({ ...entry("current", "directory"), isLink: true });
+    expect(question()).toBe(
+      "Delete the link current? ~/src/web-shell/current Only the link goes. What it points to stays. There is no undo. Delete link Keep it",
+    );
+    expect(isOff("Delete link")).toBe(false);
+  });
+
+  it("runs the line and takes the row away", async () => {
+    await askToDelete(entry("notes.md"));
+    await tap("Delete file");
+    await settle();
+    expect(socket.lastSent()).toMatchObject({
+      type: "run",
+      line: `rm -f -- ${directory}/notes.md`,
+    });
+    await endTheLine(0);
+    await answer(gone);
+    await answerWith(entry("todo.txt"));
+    expect(rowNames()).toEqual(["todo.txt, file"]);
+    expect(screen.getByRole("status").textContent).toBe("Deleted notes.md.");
+    expect(document.activeElement).toBe(screen.getByRole("list", { name: "Entries" }));
+  });
+
+  it("gives the focus back to the dots when the entry is kept", async () => {
+    await askToDelete(entry("notes.md"));
+    await tap("Keep it");
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "More for notes.md" }));
+    expect(socket.sent.some(({ type }) => type === "run")).toBe(false);
+  });
+
+  it("is off for a folder that a shell is in", async () => {
+    await answerWith();
+    await tap("Up one folder");
+    await answerWith(entry("web-shell", "directory"));
+    await tap("More for web-shell");
+    expect(isOff("Delete…")).toBe(true);
   });
 });
 
