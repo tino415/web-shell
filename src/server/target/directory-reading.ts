@@ -1,4 +1,10 @@
-import type { BrowsedEntry, DirectoryReading, EntryKind, UnopenedReason } from "../../shared/files";
+import type {
+  BrowsedEntry,
+  DirectoryReading,
+  EntryKind,
+  FolderMeasuring,
+  UnopenedReason,
+} from "../../shared/files";
 import { AgentProtocolError, splitFields } from "../agent/wire";
 
 export function parseDirectoryReading(payload: Buffer): DirectoryReading {
@@ -9,6 +15,17 @@ export function parseDirectoryReading(payload: Buffer): DirectoryReading {
     throw new AgentProtocolError(`unexpected directory reading: ${JSON.stringify(answer)}`);
   }
   return parseListedEntries(fields);
+}
+
+export function parseFolderMeasuring(payload: Buffer): FolderMeasuring {
+  const [answer = "", ...fields] = splitFields(payload);
+  const reason = unopenedReasons.get(answer);
+  if (reason !== undefined) return { measured: false, reason };
+  if (answer !== "measured" || fields.length !== 4) {
+    throw new AgentProtocolError(`unexpected folder measuring: ${JSON.stringify(answer)}`);
+  }
+  const [files, folders, bytes, whole] = fields.map(Number) as [number, number, number, number];
+  return { measured: true, files, folders, bytes, whole: whole === 1 };
 }
 
 const unopenedReasons: ReadonlyMap<string, UnopenedReason> = new Map([

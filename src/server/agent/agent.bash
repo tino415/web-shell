@@ -181,6 +181,7 @@ agent_worker_main() {
     session-cwd) agent_in_session "$1" cwd ;;
     list-directory) agent_in_session "$1" list "$2" 5000 ;;
     browse-directory) agent_browse_directory "$1" "$2" ;;
+    measure-folder) agent_measure_folder "$1" "$2" ;;
     read-file) agent_read_file "$1" "$2" ;;
     stat-file) agent_stat_file "$1" ;;
     read-text-file) agent_read_text_file "$1" "$2" ;;
@@ -582,6 +583,28 @@ agent_print_sizes_and_times() {
     stat -L --printf '%n\0%s\0%Y\0' -- "${@:start + 1:500}" 2>/dev/null
   done
   return 0
+}
+
+agent_measure_folder() {
+  if ! [[ -d $1 && -r $1 && -x $1 ]]; then
+    agent_print_why_unopened "$1"
+    return 0
+  fi
+  local kind size left=$2 files=0 folders=0 bytes=0 whole=0
+  while read -r kind size; do
+    [[ -n $size ]] || continue
+    if [[ $kind == ended ]]; then
+      ((size != 0)) || whole=1
+      break
+    fi
+    ((left-- > 0)) || break
+    if [[ $kind == d ]]; then ((folders += 1)); else ((files += 1, bytes += size)); fi
+  done < <(
+    timeout -k 1 "$(agent_seconds_within_deadline 3000)" \
+      find -H "$1" -mindepth 1 -printf '%y %s\n' 2>/dev/null
+    printf '\nended %d\n' "$?"
+  )
+  printf 'measured\0%d\0%d\0%d\0%d\0' "$files" "$folders" "$bytes" "$whole"
 }
 
 agent_read_file() {

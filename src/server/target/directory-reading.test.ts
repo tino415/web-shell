@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { AgentProtocolError } from "../agent/wire";
-import { parseDirectoryReading } from "./directory-reading";
+import { parseDirectoryReading, parseFolderMeasuring } from "./directory-reading";
 
 function reply(...fields: string[]): Buffer {
   return Buffer.from(fields.map((field) => `${field}\0`).join(""), "utf8");
@@ -71,5 +71,36 @@ describe("parseDirectoryReading", () => {
     ["names that never end", reply("listed", "1", "f", "a")],
   ])("refuses %s", (_what, payload) => {
     expect(() => parseDirectoryReading(payload)).toThrow(AgentProtocolError);
+  });
+});
+
+describe("parseFolderMeasuring", () => {
+  it.each([
+    ["1", true],
+    ["0", false],
+  ])("reads the counts of a folder, whole being %s", (whole, isWhole) => {
+    expect(parseFolderMeasuring(reply("measured", "1204", "88", "48000000", whole))).toEqual({
+      measured: true,
+      files: 1204,
+      folders: 88,
+      bytes: 48_000_000,
+      whole: isWhole,
+    });
+  });
+
+  it.each([
+    ["missing", "missing"],
+    ["not-a-directory", "notADirectory"],
+    ["denied", "denied"],
+  ])("reads %s as a folder that did not open", (answer, reason) => {
+    expect(parseFolderMeasuring(reply(answer))).toEqual({ measured: false, reason });
+  });
+
+  it.each([
+    ["an unknown first field", reply("listed", "1", "2", "3", "1")],
+    ["an empty reply", Buffer.alloc(0)],
+    ["counts cut short", reply("measured", "1", "2")],
+  ])("refuses %s", (_what, payload) => {
+    expect(() => parseFolderMeasuring(payload)).toThrow(AgentProtocolError);
   });
 });

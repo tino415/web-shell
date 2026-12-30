@@ -14,6 +14,10 @@ export type DirectoryReading =
   | { opened: true; entries: BrowsedEntry[]; truncated: boolean }
   | { opened: false; reason: UnopenedReason };
 
+export type FolderMeasuring =
+  | { measured: true; files: number; folders: number; bytes: number; whole: boolean }
+  | { measured: false; reason: UnopenedReason };
+
 export type UnreadReason = "missing" | "notAFile" | "denied" | "notText" | "notConnected";
 
 export type FileReading =

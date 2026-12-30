@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import type { DirectoryReading, FileReading } from "../../shared/files";
+import type { DirectoryReading, FileReading, FolderMeasuring } from "../../shared/files";
 import { fileReadLimit } from "../../shared/file-read-limit";
 import type { MachineFacts, TargetKind, TargetStatus, TargetSummary } from "../../shared/machine";
 import type { BlockSignal, SessionId, TerminalSize } from "../../shared/protocol";
@@ -28,7 +28,7 @@ import {
   type SignalOutcome,
 } from "./blockSignals";
 import { completionWords } from "./completionWords";
-import { parseDirectoryReading } from "./directory-reading";
+import { parseDirectoryReading, parseFolderMeasuring } from "./directory-reading";
 import { parseFileReading } from "./file-reading";
 import { PendingBlock } from "./pendingBlock";
 import type {
@@ -66,6 +66,8 @@ const captureMarginMs = 5_000;
 const signalCommandDeadlineMs = 5_000;
 const browseLimit = 5000;
 const browseTimeoutMs = 5_000;
+const measureLimit = 100_000;
+const measureTimeoutMs = 5_000;
 const readTimeoutMs = 5_000;
 const textFileTimeoutMs = 20_000;
 
@@ -228,6 +230,12 @@ export class AgentTarget implements Target {
   async browseDirectory(path: string): Promise<DirectoryReading> {
     return parseDirectoryReading(
       await this.#client.request("browse-directory", [path, String(browseLimit)], browseTimeoutMs),
+    );
+  }
+
+  async measureFolder(path: string): Promise<FolderMeasuring> {
+    return parseFolderMeasuring(
+      await this.#client.request("measure-folder", [path, String(measureLimit)], measureTimeoutMs),
     );
   }
 

@@ -1,5 +1,5 @@
 import type { CompletionRequest, CompletionResult } from "./completion";
-import type { DirectoryReading, FileReading } from "./files";
+import type { DirectoryReading, FileReading, FolderMeasuring } from "./files";
 import type { TargetSummary } from "./machine";
 import type {
   DirectoryMaking,
@@ -69,6 +69,7 @@ export type ClientMessage =
   | ({ type: "complete"; requestId: RequestId; sessionId: SessionId } & CompletionRequest)
   | { type: "history"; requestId: RequestId; sessionId: SessionId; query: string; limit: number }
   | { type: "browse"; requestId: RequestId; targetId: string; path: string }
+  | { type: "measureFolder"; requestId: RequestId; targetId: string; path: string }
   | { type: "readFile"; requestId: RequestId; targetId: string; path: string }
   | { type: "statFile"; requestId: RequestId; targetId: string; path: string }
   | { type: "readTextFile"; requestId: RequestId; targetId: string; path: string }
@@ -105,6 +106,7 @@ export type ServerMessage =
   | { type: "completion"; requestId: RequestId; result: CompletionResult }
   | { type: "historyResult"; requestId: RequestId; entries: HistoryEntry[] }
   | { type: "browsed"; requestId: RequestId; reading: DirectoryReading }
+  | { type: "folderMeasured"; requestId: RequestId; measuring: FolderMeasuring }
   | { type: "fileRead"; requestId: RequestId; reading: FileReading }
   | { type: "fileStat"; requestId: RequestId; stat: FileStat }
   | { type: "textFileRead"; requestId: RequestId; reading: TextReading }

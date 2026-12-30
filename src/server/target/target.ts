@@ -1,4 +1,4 @@
-import type { DirectoryReading, FileReading } from "../../shared/files";
+import type { DirectoryReading, FileReading, FolderMeasuring } from "../../shared/files";
 import type { MachineFacts, TargetSummary } from "../../shared/machine";
 import type { BlockSignal, SessionId, TerminalSize } from "../../shared/protocol";
 import type {
@@ -63,6 +63,7 @@ export interface Target {
   bashComplete(sessionId: SessionId, line: string, cursor: number): Promise<BashCompletionAnswer>;
   listDirectory(sessionId: SessionId, path: string): Promise<DirectoryEntry[]>;
   browseDirectory(path: string): Promise<DirectoryReading>;
+  measureFolder(path: string): Promise<FolderMeasuring>;
   readFile(path: string): Promise<FileReading>;
   statFile(path: string): Promise<FileStat>;
   readTextFile(path: string): Promise<TextReading>;

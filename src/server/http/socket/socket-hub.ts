@@ -2,7 +2,7 @@ import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import { WebSocket, WebSocketServer } from "ws";
 import { emptyCompletion } from "../../../shared/completion";
-import type { DirectoryReading, FileReading } from "../../../shared/files";
+import type { DirectoryReading, FileReading, FolderMeasuring } from "../../../shared/files";
 import type {
   ClientMessage,
   RequestId,
@@ -174,6 +174,9 @@ export class SocketHub {
       case "browse":
         if (!this.options.isLoginCurrent(client.loginId)) return closeAsLoggedOut(client);
         return this.browse(client, message);
+      case "measureFolder":
+        if (!this.options.isLoginCurrent(client.loginId)) return closeAsLoggedOut(client);
+        return this.measureFolder(client, message);
       case "readFile":
         if (!this.options.isLoginCurrent(client.loginId)) return closeAsLoggedOut(client);
         return this.readFile(client, message);
@@ -246,6 +249,17 @@ export class SocketHub {
       ? await target.browseDirectory(message.path)
       : { opened: false, reason: "notConnected" };
     this.send(client, { type: "browsed", requestId: message.requestId, reading });
+  }
+
+  private async measureFolder(
+    client: Client,
+    message: MessageOfType<"measureFolder">,
+  ): Promise<void> {
+    const target = await this.targetToRead(message.targetId);
+    const measuring: FolderMeasuring = target
+      ? await target.measureFolder(message.path)
+      : { measured: false, reason: "notConnected" };
+    this.send(client, { type: "folderMeasured", requestId: message.requestId, measuring });
   }
 
   private async readFile(client: Client, message: MessageOfType<"readFile">): Promise<void> {

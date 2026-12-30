@@ -1,5 +1,5 @@
 import type { CompletionRequest, CompletionResult } from "../../../shared/completion";
-import type { DirectoryReading, FileReading } from "../../../shared/files";
+import type { DirectoryReading, FileReading, FolderMeasuring } from "../../../shared/files";
 import type { TargetSummary } from "../../../shared/machine";
 import type {
   BlockId,
@@ -25,6 +25,7 @@ export interface ShellStateOptions {
 }
 
 const createSessionTimeoutMs = 60_000;
+const measureTimeoutMs = 5_000;
 const defaultTerminalSize: TerminalSize = { cols: 80, rows: 24 };
 
 export class ShellState {
@@ -172,6 +173,14 @@ export class ShellState {
   async browse(targetId: string, path: string): Promise<DirectoryReading> {
     const { reading } = await this.connection.request({ type: "browse", targetId, path });
     return reading;
+  }
+
+  async measureFolder(targetId: string, path: string): Promise<FolderMeasuring> {
+    const { measuring } = await this.connection.request(
+      { type: "measureFolder", targetId, path },
+      measureTimeoutMs,
+    );
+    return measuring;
   }
 
   async readFile(targetId: string, path: string): Promise<FileReading> {
