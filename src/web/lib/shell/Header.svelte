@@ -14,6 +14,8 @@
   interface Props {
     shell: ShellState;
     otherBuffer?: OtherBuffer;
+    atStart: boolean;
+    newVersionInMenu: boolean;
     menuOpen: boolean;
     filesOpen: boolean;
     onMenu(): void;
@@ -21,13 +23,24 @@
     onBuffers(): void;
   }
 
-  let { shell, otherBuffer, menuOpen, filesOpen, onMenu, onFiles, onBuffers }: Props = $props();
+  let {
+    shell,
+    otherBuffer,
+    atStart,
+    newVersionInMenu,
+    menuOpen,
+    filesOpen,
+    onMenu,
+    onFiles,
+    onBuffers,
+  }: Props = $props();
 
-  const machine = $derived(shell.target?.label ?? "web-shell");
-  const cwd = $derived(shell.session?.cwd);
-  const home = $derived(shell.target?.facts?.home);
+  const target = $derived(atStart ? undefined : shell.target);
+  const machine = $derived(target?.label ?? "web-shell");
+  const cwd = $derived(atStart ? undefined : shell.session?.cwd);
+  const home = $derived(target?.facts?.home);
   const connection = $derived(connectionLabel(shell.status));
-  const machineState = $derived(shell.target ? machineStatus(shell.target) : undefined);
+  const machineState = $derived(target ? machineStatus(target) : undefined);
 </script>
 
 <header class="header">
@@ -37,9 +50,13 @@
     aria-label="Menu"
     aria-haspopup="dialog"
     aria-expanded={menuOpen}
+    aria-describedby={newVersionInMenu ? "new-version-in-menu" : undefined}
     onclick={onMenu}
   >
     <span aria-hidden="true">☰</span>
+    {#if newVersionInMenu}
+      <span id="new-version-in-menu" class="new-version">A new version is ready.</span>
+    {/if}
   </button>
   <div class="where" title={otherBuffer ? undefined : cwd}>
     <h1 class="machine">
@@ -71,7 +88,7 @@
     aria-label="Files"
     aria-haspopup="dialog"
     aria-expanded={filesOpen}
-    disabled={!shell.canRun}
+    disabled={!shell.isConnected}
     onclick={onFiles}
   >
     <EntryIcon kind="directory" />
@@ -106,6 +123,23 @@
     color: var(--color-text);
     font-size: 1.25rem;
     cursor: pointer;
+  }
+
+  .menu {
+    position: relative;
+  }
+
+  .new-version {
+    position: absolute;
+    inset-block-start: var(--space-2);
+    inset-inline-end: var(--space-2);
+    inline-size: 0.5rem;
+    block-size: 0.5rem;
+    border-radius: 50%;
+    background: var(--color-accent);
+    color: transparent;
+    font-size: 0;
+    overflow: hidden;
   }
 
   .files {

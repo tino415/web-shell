@@ -12,12 +12,12 @@ let files: FileEditor;
 
 beforeEach(() => startWith());
 
-async function startWith(session?: SessionStore) {
+async function startWith(session?: SessionStore, filesAreBack = Promise.resolve()) {
   fake?.stop();
   fake = await FakeShell.with([sessionOn(box, "s1")], { session });
   files = await installFileEditor(fake.editor, {
-    connection: fake.connection,
-    targets: () => [box, far],
+    machines: { connection: fake.connection, targets: () => [box, far] },
+    filesAreBack,
   });
 }
 
@@ -32,6 +32,66 @@ async function answerRead(reading: TextReading): Promise<void> {
 describe("the editor of files", () => {
   it("brings the view of a text buffer", () => {
     expect(Object.keys(files.views)).toEqual(["text"]);
+  });
+
+  describe("while the files of the last visit come back", () => {
+    let bring: () => void;
+
+    beforeEach(() => startWith(undefined, new Promise((resolve) => (bring = resolve))));
+
+    it("opens no file", async () => {
+      const opening = files.open("/x", () => true);
+      await fake.settle();
+      expect(() => fake.asked("readTextFile")).toThrow();
+      bring();
+      await answerRead({ done: true, text: "one", modifiedMs: 5 });
+      expect(await opening).toBe(true);
+    });
+
+    it("runs no command that opens one", async () => {
+      void fake.editor.runCommand("find-file", ["/y"]);
+      void fake.editor.runCommand("scratch-buffer");
+      await fake.settle();
+      expect(() => fake.asked("readTextFile")).toThrow();
+      expect(fake.shown).toBe("*shell* box");
+      bring();
+      await vi.waitFor(() => expect(fake.shown).toBe("*scratch*"));
+      expect(fake.asked("readTextFile")).toMatchObject({ path: "/y" });
+    });
+
+    it("leaves the user on the shell chosen meanwhile", async () => {
+      fake.stop();
+      await startWith(undefined, new Promise((resolve) => (bring = resolve)));
+      await fake.editor.runCommand("view-messages");
+      const running = fake.editor.runCommand("scratch-buffer");
+      await fake.settle();
+      fake.editor.show(fake.buffers.bufferOf("s1")!);
+      bring();
+      await running;
+      expect(fake.shown).toBe("*shell* box");
+    });
+
+    it("goes to scratch over the file that came back", async () => {
+      const running = fake.editor.runCommand("scratch-buffer");
+      await fake.settle();
+      const spec = { path: "/x", text: "one" };
+      fake.editor.show(await textBuffers.createTextBuffer(fake.editor, spec));
+      bring();
+      await running;
+      expect(fake.shown).toBe("*scratch*");
+    });
+
+    it("says that the server cannot be reached", async () => {
+      fake.loseTheServer();
+      await fake.editor.runCommand("scratch-buffer");
+      expect(fake.editor.echo).toBe("The server cannot be reached. Try again once it is.");
+    });
+
+    it("asks for the name of a file already", async () => {
+      void fake.editor.runCommand("find-file");
+      await fake.settle();
+      expect(fake.editor.minibuffer.active?.prompt).toBe("Find file: ");
+    });
   });
 
   it("opens a file of another machine under that machine's name", async () => {

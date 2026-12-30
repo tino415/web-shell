@@ -2,7 +2,6 @@
   import { tick, untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import type { BrowsedEntry, UnopenedReason } from "../../../shared/files";
-  import type { SessionId } from "../../../shared/protocol";
   import { shortPath } from "../paths/short-path";
   import type { ShellState } from "../shell/shell-state.svelte";
   import { childOf, crumbsOf } from "./crumbs";
@@ -12,26 +11,29 @@
   import { FileViewerState } from "./file-viewer.svelte";
   import FileName from "./FileName.svelte";
   import FileViewer from "./FileViewer.svelte";
+  import type { FolderToOpen } from "./folder-to-open";
+  import { notConnected } from "./not-connected";
   import { placesOf } from "./places";
   import { recallFolders, rememberFolder } from "./recent-folders";
   import { spellFromHome, spellFromSession } from "./spelled-path";
 
   interface Props {
     shell: ShellState;
-    open: boolean;
+    folder: FolderToOpen | undefined;
     onRun(line: string): void;
     onEdit(path: string, isStillWanted: () => boolean): Promise<boolean>;
     onClose(): void;
     onAddWord(word: string): boolean;
   }
 
-  let { shell, open, onRun, onEdit, onClose, onAddWord }: Props = $props();
+  let { shell, folder, onRun, onEdit, onClose, onAddWord }: Props = $props();
 
-  const explorer = new FileExplorerState((sessionId, path) => shell.browse(sessionId, path));
-  const viewer = new FileViewerState((sessionId, path) => shell.readFile(sessionId, path));
+  const explorer = new FileExplorerState((targetId, path) => shell.browse(targetId, path));
+  const viewer = new FileViewerState((targetId, path) => shell.readFile(targetId, path));
   const added = new SvelteSet<string>();
 
   const whyUnopened: Record<UnopenedReason, string> = {
+    notConnected,
     missing: "This folder is no longer there.",
     notADirectory: "This is not a folder.",
     denied: "No permission to open this folder.",
@@ -41,15 +43,20 @@
   let trail: HTMLOListElement;
   let entries: HTMLUListElement;
   let search = $state<HTMLInputElement>();
-  let openedIn: SessionId | undefined;
-  let openedOn: string | undefined;
+  let shown = $state.raw<FolderToOpen | undefined>();
+  let followedSession: string | undefined;
   let followed: string | undefined;
   let lastRead = $state<string | undefined>();
   let asked = $state.raw<BrowsedEntry | undefined>();
   let pressedOutside = false;
 
-  const sessionDirectory = $derived(shell.session?.cwd ?? "/");
-  const home = $derived(shell.target?.facts?.home);
+  const machine = $derived(shell.targets.find((target) => target.id === shown?.targetId));
+  const home = $derived(machine?.facts?.home);
+  const sessionDirectory = $derived(
+    shell.session !== undefined && shell.session.targetId === shown?.targetId
+      ? shell.session.cwd
+      : undefined,
+  );
   const crumbs = $derived(crumbsOf(explorer.path, home));
   const listing = $derived(explorer.listing);
   const opened = $derived(listing.shows === "entries");
@@ -65,23 +72,23 @@
   );
   const places = $derived(
     explorer.showsPlaces
-      ? placesOf({ sessionDirectory, home, visited: recallFolders(openedOn ?? "") })
+      ? placesOf({ sessionDirectory, home, visited: recallFolders(shown?.targetId ?? "") })
       : [],
   );
 
   $effect(() => {
-    if (open) untrack(openAtTheSession);
-    else untrack(leave);
+    const wanted = folder;
+    untrack(() => (wanted ? openOn(wanted) : leave()));
   });
 
   $effect(() => {
-    if (!open) return;
-    if (shell.sessionId !== openedIn) onClose();
+    if (!shown?.followsSession) return;
+    if (shell.sessionId !== followedSession) onClose();
     else if (viewer.file === undefined && sessionDirectory !== followed) untrack(followTheSession);
   });
 
   $effect(() => {
-    if (open && crumbs.length > 0) trail.scrollLeft = trail.scrollWidth;
+    if (shown && crumbs.length > 0) trail.scrollLeft = trail.scrollWidth;
   });
 
   $effect(() => {
@@ -91,19 +98,24 @@
     entries.scrollTop = 0;
   });
 
-  function openAtTheSession() {
-    openedIn = shell.sessionId;
-    openedOn = shell.target?.id;
-    if (openedIn === undefined) return onClose();
+  function openOn(wanted: FolderToOpen) {
+    if (shown) leaveTheFolder();
+    shown = wanted;
+    followedSession = shell.sessionId;
     if (!dialog.open) dialog.showModal();
     followed = sessionDirectory;
     lastRead = undefined;
     added.clear();
-    explorer.open(openedIn, sessionDirectory);
+    explorer.open(wanted.targetId, wanted.path);
   }
 
   function leave() {
     if (dialog.open) dialog.close();
+    leaveTheFolder();
+    shown = undefined;
+  }
+
+  function leaveTheFolder() {
     rememberTheFolder();
     asked = undefined;
     viewer.leave();
@@ -111,8 +123,8 @@
   }
 
   function rememberTheFolder() {
-    if (!opened || openedOn === undefined || shell.status.kind === "loggedOut") return;
-    rememberFolder(openedOn, explorer.path);
+    if (!opened || shown === undefined || shell.status.kind === "loggedOut") return;
+    rememberFolder(shown.targetId, explorer.path);
   }
 
   function followTheSession() {
@@ -122,7 +134,7 @@
 
   function showTheSessionDirectory() {
     followed = sessionDirectory;
-    explorer.show(sessionDirectory);
+    if (sessionDirectory !== undefined) explorer.show(sessionDirectory);
   }
 
   function tapEntry(entry: BrowsedEntry) {
@@ -131,14 +143,14 @@
   }
 
   async function openFile(entry: BrowsedEntry) {
-    if (openedIn === undefined || listing.shows !== "entries" || entry === asked) return;
-    const [sessionId, folder, { files }] = [openedIn, explorer.path, listing];
+    if (shown === undefined || listing.shows !== "entries" || entry === asked) return;
+    const [{ targetId }, folder, { files }] = [shown, explorer.path, listing];
     rememberTheFolder();
     asked = entry;
     const isStillWanted = () => asked === entry && explorer.path === folder;
     const edited =
       entry.kind === "file" && (await onEdit(childOf(folder, entry.name), isStillWanted));
-    if (!edited && isStillWanted()) viewer.open(sessionId, folder, files, entry);
+    if (!edited && isStillWanted()) viewer.open(targetId, folder, files, entry);
     if (asked === entry) asked = undefined;
   }
 
@@ -211,6 +223,7 @@
   }
 
   function addPath(path: string) {
+    if (sessionDirectory === undefined) return;
     const word = spellFromSession(path, { directory: sessionDirectory, home });
     if (!onAddWord(word)) return onClose();
     added.add(path);
@@ -374,7 +387,7 @@
                   <span class="chevron" aria-hidden="true">›</span>
                 {/if}
               </button>
-              {#if entry.kind !== "directory"}
+              {#if entry.kind !== "directory" && sessionDirectory !== undefined}
                 <button
                   type="button"
                   class="put"
@@ -448,7 +461,7 @@
             ✕
           </button>
         </form>
-      {:else}
+      {:else if sessionDirectory !== undefined}
         <div class="foot">
           <button
             type="button"
@@ -474,7 +487,7 @@
         {viewer}
         file={viewer.file}
         added={added.has(viewer.path)}
-        onAdd={() => addPath(viewer.path)}
+        onAdd={sessionDirectory === undefined ? undefined : () => addPath(viewer.path)}
         onBack={() => void backToTheFolder()}
         {onClose}
       />

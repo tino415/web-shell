@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import type { TargetSummary } from "../../../shared/machine";
 import type { ClientMessage, SessionSummary } from "../../../shared/protocol";
 import { Connection } from "../connection/connection";
@@ -36,6 +36,8 @@ let onSlideList: (list: SlideList) => void;
 let onLogOut: () => Promise<void>;
 let editor: Editor;
 let buffers: SessionBuffers;
+let onCommand: Mock<(name: string, ...args: LispValue[]) => Promise<void>>;
+let drawer: ReturnType<typeof render<typeof MenuDrawer>>;
 
 beforeEach(async () => {
   vi.useFakeTimers();
@@ -67,8 +69,11 @@ beforeEach(async () => {
     listsFeature(),
     shellFeature({
       shell,
+      connection,
       onTextSize,
       onSlideList,
+      onOpenFolder: () => undefined,
+      fileEditorLoaded: async () => true,
       onLogOut,
       unsavedInBrowser: () => [],
       onInstalled,
@@ -77,15 +82,16 @@ beforeEach(async () => {
   await vi.runOnlyPendingTimersAsync();
   editor = await starting;
   buffers.keepInStep();
-  render(MenuDrawer, {
+  onCommand = vi.fn((name, ...args) => editor.runCommand(name, args.length > 0 ? args : undefined));
+  drawer = render(MenuDrawer, {
     shell,
     open: true,
     buildId: "test",
     textSize: 13,
     slideList: "all",
+    offersNewVersion: false,
     bufferOf: (sessionId: string) => buffers.bufferOf(sessionId),
-    onCommand: (name: string, ...args: LispValue[]) =>
-      editor.runCommand(name, args.length > 0 ? args : undefined),
+    onCommand,
     onClose,
   });
 });
@@ -103,6 +109,18 @@ function machine(label: string) {
 function requestIdOf(message: ClientMessage): string {
   return "requestId" in message ? message.requestId : "";
 }
+
+describe("a new version in the menu", () => {
+  it("is offered at the top and reloads the app", async () => {
+    expect(screen.queryByRole("button", { name: "Reload to the new version" })).toBeNull();
+    await drawer.rerender({ offersNewVersion: true });
+    expect(screen.getAllByRole("button")[0]?.textContent?.trim()).toBe("Reload to the new version");
+    await fireEvent.click(screen.getByRole("button", { name: "Reload to the new version" }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(onCommand).toHaveBeenCalledExactlyOnceWith("reload-app");
+  });
+});
 
 describe("the machines in the menu", () => {
   it("lists every machine with its status", () => {

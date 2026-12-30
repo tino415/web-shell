@@ -39,6 +39,15 @@ export class SavedBuffers implements SessionStore {
     if (this.#loaded) this.#loaded.current = -1;
   }
 
+  hasBuffers(): boolean {
+    return (this.#stored()?.buffers.length ?? 0) > 0;
+  }
+
+  bringOneOnScreen(): boolean {
+    const session = this.#stored();
+    return !this.#staysPut && session?.buffers[session.current] !== undefined;
+  }
+
   unsaved(): UnsavedText[] {
     return this.#drafts().map((draft) => {
       const { name, path } = textOf(draft);

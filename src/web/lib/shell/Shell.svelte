@@ -1,11 +1,12 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
+  import { defineAppCommands } from "../app/app-commands";
   import type { AppUpdate } from "../app/app-update.svelte";
   import { fetchAuthState, logOut } from "../auth/auth-api";
   import { openBrowserSocket, websocketUrl } from "../connection/browser-socket";
   import { Connection } from "../connection/connection";
   import { forgetFolders } from "../files/recent-folders";
-  import { startEditor, type Editor } from "../kernel";
+  import { startEditor, type Editor, type Feature } from "../kernel";
   import { listsFeature } from "../lists";
   import { offscreenRenderer } from "../output/output-renderer";
   import { recallSlideList, rememberSlideList, type SlideList } from "../picker/slide-list";
@@ -17,7 +18,7 @@
   import { keepBuffersWhenPageLeaves, SavedBuffers } from "./saved-buffers";
   import type { SessionBuffers } from "./session-buffers";
   import { browserSessionMemory } from "./session-memory";
-  import { shellFeature } from "./shell-feature";
+  import { editorDidNotLoad, shellFeature } from "./shell-feature";
   import { ShellState } from "./shell-state.svelte";
   import { followVisualViewport } from "./visual-viewport";
 
@@ -41,19 +42,38 @@
   });
   const saved = new SavedBuffers();
   const lists = listsFeature();
+  const app: Feature = {
+    name: "app",
+    install: async (editor) =>
+      defineAppCommands(editor, {
+        buildId: untrack(() => buildId),
+        reload: () => update.reload(),
+        reconnect: () => connection.reconnectNow(),
+      }),
+  };
   const sessions = shellFeature({
     shell,
+    connection,
     onTextSize: chooseTextSize,
     onSlideList: chooseSlideList,
+    onOpenFolder: (folder) => screen?.openFolder(folder),
+    fileEditorLoaded: async () => (await fileEditorLoaded) !== undefined,
     onLogOut: logOutHere,
     unsavedInBrowser: () => saved.unsaved(),
     onInstalled: (installed) => (buffers = installed),
   });
 
   let root: HTMLDivElement;
+  let screen = $state<AppScreen | undefined>(undefined);
   let buffers = $state.raw<SessionBuffers | undefined>(undefined);
   let fileEditor = $state.raw<FileEditor | undefined>(undefined);
   let fileEditorLoaded: Promise<FileEditor | undefined>;
+  let fileIsAwaited = $state(saved.bringOneOnScreen());
+  untrack(() => {
+    if (!fileIsAwaited) saved.stayOnWhatIsShown();
+  });
+  let filesCameBack: () => void;
+  const filesAreBack = new Promise<void>((resolve) => (filesCameBack = resolve));
   let look = $state.raw<TerminalLook | undefined>(undefined);
   let textSize = $state<TextSize>(recallTextSize());
   let slideList = $state<SlideList>(recallSlideList());
@@ -70,21 +90,16 @@
     window.addEventListener("online", reconnect);
     document.addEventListener("visibilitychange", reconnectWhenShown);
     connection.start();
-    fileEditorLoaded = startEditor({ session: saved, writeClipboard }, [lists, sessions]).then(
+    fileEditorLoaded = startEditor({ session: saved, writeClipboard }, [lists, sessions, app]).then(
       loadFileEditor,
     );
     const keepBuffers = () => buffers?.editor.keepSession();
     const stopKeeping = keepBuffersWhenPageLeaves({ keepSession: keepBuffers });
     const stopFollowingLogOut = saved.followLogOutInAnotherTab();
-    const stayOnWhatIsShown = () => saved.stayOnWhatIsShown();
-    window.addEventListener("keydown", stayOnWhatIsShown, true);
-    window.addEventListener("pointerdown", stayOnWhatIsShown, true);
     return () => {
       keepBuffers();
       stopKeeping();
       stopFollowingLogOut();
-      window.removeEventListener("keydown", stayOnWhatIsShown, true);
-      window.removeEventListener("pointerdown", stayOnWhatIsShown, true);
       colourScheme.removeEventListener("change", restyle);
       stopFollowing();
       window.removeEventListener("online", reconnect);
@@ -108,18 +123,39 @@
 
   let restored = false;
   $effect(() => {
-    if (restored || !fileEditor || !shell.isConnected || shell.targets.length === 0) return;
+    const canReadFiles = shell.isConnected && shell.targets.length > 0;
+    if (restored || !fileEditor || (saved.hasBuffers() && !canReadFiles)) return;
     restored = true;
-    void buffers?.editor.restoreSession();
+    void restoreFiles();
   });
+
+  $effect(() => {
+    const somethingElseOpens = buffers?.editor.current !== undefined || shell.startingOn.size > 0;
+    if (fileIsAwaited && somethingElseOpens) saved.stayOnWhatIsShown();
+  });
+
+  const awaited = $derived.by(() => {
+    if (shell.awaitedSessionId !== undefined) return "shell";
+    return fileIsAwaited ? "file" : undefined;
+  });
+
+  async function restoreFiles() {
+    try {
+      await buffers?.editor.restoreSession();
+    } finally {
+      fileIsAwaited = false;
+      filesCameBack();
+    }
+  }
 
   async function loadFileEditor(editor: Editor): Promise<FileEditor | undefined> {
     try {
       const { installFileEditor } = await import("./file-editor");
       const machines = { connection, targets: () => shell.targets };
-      return (fileEditor = await installFileEditor(editor, machines));
+      return (fileEditor = await installFileEditor(editor, { machines, filesAreBack }));
     } catch {
-      editor.message("The editor did not load, so files open to read only. Reload to try again.");
+      editor.message(editorDidNotLoad);
+      fileIsAwaited = false;
       return undefined;
     }
   }
@@ -158,7 +194,9 @@
 <div class="shell" bind:this={root} style:--terminal-font-size={asRem(textSize)}>
   {#if buffers}
     <AppScreen
+      bind:this={screen}
       {buffers}
+      {awaited}
       views={{ ...lists.views, ...fileEditor?.views }}
       {openInEditor}
       {shell}

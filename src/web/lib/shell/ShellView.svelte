@@ -2,7 +2,6 @@
   import type { Terminal } from "@xterm/xterm";
   import { tick, untrack, type Snippet } from "svelte";
   import type { BlockId } from "../../../shared/protocol";
-  import type { AppUpdate } from "../app/app-update.svelte";
   import BlockList from "../blocks/BlockList.svelte";
   import Composer from "../composer/Composer.svelte";
   import type { Connection } from "../connection/connection";
@@ -21,7 +20,6 @@
     shell: ShellState;
     focus: BlockFocus;
     connection: Connection;
-    update: AppUpdate;
     look: TerminalLook | undefined;
     slideList: SlideList;
     shown: boolean;
@@ -29,17 +27,8 @@
     messages?: Snippet;
   }
 
-  let {
-    shell,
-    focus,
-    connection,
-    update,
-    look,
-    slideList,
-    shown,
-    heightGainedByFocus,
-    messages,
-  }: Props = $props();
+  let { shell, focus, connection, look, slideList, shown, heightGainedByFocus, messages }: Props =
+    $props();
 
   const terminals = new Map<BlockId, Terminal>();
   const wordPick = new WordPick();
@@ -192,7 +181,7 @@
       {/if}
       {@render messages?.()}
     </div>
-    <ConnectionRows {shell} {connection} {update} />
+    <ConnectionRows {shell} {connection} />
     {#if focus.focused !== undefined}
       <KeyBar
         {focus}

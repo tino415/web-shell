@@ -5,12 +5,13 @@
   import { formatSize, metaOf } from "./entry-format";
   import FileName from "./FileName.svelte";
   import type { FileViewerState } from "./file-viewer.svelte";
+  import { notConnected } from "./not-connected";
 
   interface Props {
     viewer: FileViewerState;
     file: BrowsedEntry;
     added: boolean;
-    onAdd(): void;
+    onAdd: (() => void) | undefined;
     onBack(): void;
     onClose(): void;
   }
@@ -18,6 +19,7 @@
   let { viewer, file, added, onAdd, onBack, onClose }: Props = $props();
 
   const whyUnread: Record<UnreadReason, string> = {
+    notConnected,
     missing: "This file is no longer there.",
     notAFile: "This is not a regular file.",
     denied: "No permission to read this file.",
@@ -98,9 +100,11 @@
     >
       ‹
     </button>
-    <button type="button" class="add" disabled={added} onclick={onAdd}>
-      {added ? "✓ Added" : "Add path"}
-    </button>
+    {#if onAdd}
+      <button type="button" class="add" disabled={added} onclick={onAdd}>
+        {added ? "✓ Added" : "Add path"}
+      </button>
+    {/if}
     <button
       type="button"
       class="step"
@@ -243,6 +247,7 @@
 
   .foot {
     display: flex;
+    justify-content: space-between;
     gap: var(--space-2);
     padding: var(--space-2) var(--space-3) var(--space-3);
     border-block-start: 1px solid var(--color-border);

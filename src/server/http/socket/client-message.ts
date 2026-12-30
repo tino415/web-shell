@@ -95,18 +95,8 @@ const parsers: { [K in ClientMessage["type"]]: ParserOf<K> } = {
     query: text(m, "query", maxLineLength),
     limit: integer(m.limit, 1, maxHistoryLimit),
   }),
-  browse: (m) => ({
-    type: "browse",
-    requestId: identifier(m, "requestId"),
-    sessionId: identifier(m, "sessionId"),
-    path: absolutePath(m, "path"),
-  }),
-  readFile: (m) => ({
-    type: "readFile",
-    requestId: identifier(m, "requestId"),
-    sessionId: identifier(m, "sessionId"),
-    path: absolutePath(m, "path"),
-  }),
+  browse: (m) => ({ type: "browse", ...fileOnMachine(m) }),
+  readFile: (m) => ({ type: "readFile", ...fileOnMachine(m) }),
   statFile: (m) => ({ type: "statFile", ...fileOnMachine(m) }),
   readTextFile: (m) => ({ type: "readTextFile", ...fileOnMachine(m) }),
   writeTextFile: (m) => ({

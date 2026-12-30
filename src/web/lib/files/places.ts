@@ -4,14 +4,16 @@ export interface Place {
 }
 
 export interface Whence {
-  sessionDirectory: string;
+  sessionDirectory: string | undefined;
   home: string | undefined;
   visited: string[];
 }
 
 export function placesOf({ sessionDirectory, home, visited }: Whence): Place[] {
   const fixed: Place[] = [
-    { label: "This session's folder", path: sessionDirectory },
+    ...(sessionDirectory === undefined
+      ? []
+      : [{ label: "This session's folder", path: sessionDirectory }]),
     ...(home === undefined ? [] : [{ label: "Home", path: home }]),
     { label: "Root", path: "/" },
   ];

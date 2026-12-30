@@ -7,17 +7,23 @@
 
   let { editor }: Props = $props();
 
-  const entries = [
+  const waysToStart = [
     { label: "Open a file", command: "find-file" },
     { label: "Open a folder", command: "open-directory" },
-    { label: "Terminal", command: "terminal" },
+    { label: "New shell", command: "shell" },
     { label: "Scratch", command: "scratch-buffer" },
     { label: "Run a command", command: "execute-extended-command" },
   ];
+  const openBuffers = $derived(editor.buffers.length);
+  const entries = $derived(
+    openBuffers === 0
+      ? waysToStart
+      : [...waysToStart, { label: `Buffers ${openBuffers}`, command: "switch-to-buffer" }],
+  );
 </script>
 
 <div class="start" data-testid="start-screen">
-  <h1 class="name"><img src="/icon.svg" alt="" width="32" height="32" /> pwamacs</h1>
+  <p class="name"><img src="/icon.svg" alt="" width="32" height="32" /> web-shell</p>
   <div class="entries">
     {#each entries as entry (entry.command)}
       <button
@@ -49,6 +55,7 @@
     gap: var(--space-2);
     margin: 0;
     font-size: 1.5rem;
+    font-weight: 700;
   }
 
   .entries {

@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { MachineFacts } from "../../../shared/machine";
 import { box, FakeShell, far, sessionOn } from "./fake-shell";
 import type { UnsavedText } from "./saved-buffers";
 
 const onTextSize = vi.fn();
 const onSlideList = vi.fn();
+const onOpenFolder = vi.fn();
 const onLogOut = vi.fn(async () => undefined);
 const unsavedInBrowser = vi.fn((): UnsavedText[] => []);
 
@@ -15,12 +17,31 @@ beforeEach(async () => {
   fake = await FakeShell.with([sessionOn(box, "s1")], {
     onTextSize,
     onSlideList,
+    onOpenFolder,
     onLogOut,
     unsavedInBrowser,
   });
 });
 
 afterEach(() => fake.stop());
+
+function press(...strokes: string[]): void {
+  for (const stroke of strokes) fake.editor.keys.pressFromKeyboard(stroke);
+}
+
+function factsWithHome(home: string): MachineFacts {
+  return {
+    hostname: "box",
+    user: "me",
+    home,
+    osName: "Linux",
+    kernel: "6",
+    arch: "x86_64",
+    bashVersion: "5.2",
+    commandNames: [],
+    completionSources: { bashCompletion: false, carapace: false, fish: false },
+  };
+}
 
 describe("the shell command", () => {
   it("asks for the machine and shows the session it opened there", async () => {
@@ -89,6 +110,7 @@ describe("the shell command", () => {
     });
     await running;
     expect(fake.shown).toBe("*Messages*");
+    expect(fake.editor.echo).toBe("The session on far is ready under Buffers.");
   });
 
   it("says why a session did not start", async () => {
@@ -99,9 +121,151 @@ describe("the shell command", () => {
     expect(fake.editor.echo).toContain("Could not start a session on far: no route");
   });
 
+  it("starts at once with one machine", async () => {
+    fake.stop();
+    fake = await FakeShell.with([], { targets: [box] });
+    void fake.editor.runCommand("shell");
+    await fake.settle();
+    expect(fake.editor.minibuffer.active).toBeUndefined();
+    expect(fake.asked("createSession")).toMatchObject({ targetId: "local" });
+  });
+
+  it("starts one session when it is asked for twice", async () => {
+    fake.stop();
+    fake = await FakeShell.with([], { targets: [box] });
+    void fake.editor.runCommand("shell");
+    await fake.settle();
+    const { requestId } = fake.asked("createSession");
+    await fake.editor.runCommand("shell");
+    expect(fake.asked("createSession").requestId).toBe(requestId);
+    expect(fake.editor.echo).toBe("A session on box is starting already.");
+  });
+
+  it("says that a server has no machine", async () => {
+    fake.stop();
+    fake = await FakeShell.with([], { targets: [] });
+    await fake.editor.runCommand("shell");
+    expect(fake.editor.echo).toBe("The server has no machine to run commands on.");
+  });
+
+  it("starts by C-x t", async () => {
+    press("C-x", "t");
+    await fake.settle();
+    expect(fake.editor.minibuffer.active?.prompt).toBe("New session on: ");
+  });
+
   it("names the machine it does not know", async () => {
     await fake.editor.runCommand("shell", ["nowhere"]);
     expect(fake.editor.echo).toContain("No machine named nowhere");
+  });
+});
+
+describe("opening a folder", () => {
+  it("opens the folder of the session on screen, and follows it", async () => {
+    press("C-x", "d");
+    await fake.settle();
+    expect(onOpenFolder).toHaveBeenCalledExactlyOnceWith({
+      targetId: "local",
+      path: "/home/me",
+      followsSession: true,
+    });
+  });
+
+  it("opens the folder of another buffer on its machine", async () => {
+    const spec = { kind: "text", name: "notes", mode: "text-mode", content: "" };
+    fake.editor.show(fake.editor.createBuffer({ ...spec, path: "/far:/srv/notes" }));
+    await fake.editor.runCommand("open-directory");
+    expect(onOpenFolder).toHaveBeenCalledExactlyOnceWith({
+      targetId: "ssh:far",
+      path: "/srv",
+      followsSession: false,
+    });
+  });
+
+  it("opens the home folder of the server's machine, which it connects, with nothing on screen", async () => {
+    fake.stop();
+    const off = { ...box, status: "disconnected" as const };
+    fake = await FakeShell.with([], { targets: [far, off], onOpenFolder });
+    void fake.editor.runCommand("open-directory");
+    await fake.settle();
+    const { requestId, targetId } = fake.asked("connectTarget");
+    expect(targetId).toBe("local");
+    await fake.receive({
+      type: "targetChanged",
+      target: { ...box, facts: factsWithHome("/home/me") },
+    });
+    await fake.receive({ type: "ok", requestId });
+    expect(onOpenFolder).toHaveBeenCalledExactlyOnceWith({
+      targetId: "local",
+      path: "/home/me",
+      followsSession: false,
+    });
+  });
+
+  it.each([
+    ["/etc", "local", "/etc"],
+    ["/far:/etc", "ssh:far", "/etc"],
+    ["src", "local", "/home/me/src"],
+  ])("opens the folder %s it is given", async (path, targetId, opened) => {
+    await fake.editor.runCommand("open-directory", [path]);
+    expect(onOpenFolder).toHaveBeenCalledExactlyOnceWith({
+      targetId,
+      path: opened,
+      followsSession: false,
+    });
+  });
+
+  it("names the machine it does not know", async () => {
+    await fake.editor.runCommand("open-directory", ["/nowhere:/etc"]);
+    expect(onOpenFolder).not.toHaveBeenCalled();
+    expect(fake.editor.echo).toContain("There is no machine named nowhere.");
+  });
+});
+
+describe("opening a file before the file editor has loaded", () => {
+  let loaded: (hasLoaded: boolean) => void;
+
+  beforeEach(async () => {
+    fake.stop();
+    const fileEditorLoaded = new Promise<boolean>((resolve) => (loaded = resolve));
+    fake = await FakeShell.with([], { fileEditorLoaded: () => fileEditorLoaded });
+  });
+
+  it.each(["find-file", "scratch-buffer"])("%s waits and then runs", async (name) => {
+    const run = vi.fn();
+    void fake.editor.runCommand(name);
+    await fake.settle();
+    fake.editor.lisp.defineFunction({ name, doc: "", parameters: [], interactive: true, run });
+    expect(run).not.toHaveBeenCalled();
+    loaded(true);
+    await fake.settle();
+    expect(run).toHaveBeenCalledOnce();
+  });
+
+  it("find-file hands on the file it was given", async () => {
+    const run = vi.fn();
+    void fake.editor.runCommand("find-file", ["/etc/hosts"]);
+    const parameters = [{ name: "file", kind: "file" as const }];
+    fake.editor.lisp.defineFunction({
+      name: "find-file",
+      doc: "",
+      parameters,
+      interactive: true,
+      run,
+    });
+    loaded(true);
+    await fake.settle();
+    expect(run).toHaveBeenCalledExactlyOnceWith("/etc/hosts");
+  });
+
+  it("says so when the editor does not load", async () => {
+    press("C-x", "C-f");
+    await fake.settle();
+    loaded(false);
+    await fake.settle();
+    expect(fake.editor.echo).toBe(
+      "The editor did not load, so files open to read only. Reload to try again.",
+    );
   });
 });
 
@@ -177,8 +341,7 @@ describe("logging out with text only the browser holds", () => {
 
 describe("C-x k in a session", () => {
   async function pressCtrlXK() {
-    fake.editor.keys.pressFromKeyboard("C-x");
-    fake.editor.keys.pressFromKeyboard("k");
+    press("C-x", "k");
     await fake.settle();
   }
 

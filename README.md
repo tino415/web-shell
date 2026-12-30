@@ -32,23 +32,30 @@ Bash on the target launches the programs: it expands the words, wires the pipes
 and gives the program a terminal. The loop, the parser, the session and the
 completion table are the shell's own.
 
-The folder button in the header opens Files, a sheet that walks the machine's
-folders from the session's own. A tap on a folder enters it and "cd here" runs
-a `cd` to it. A tap on a file opens it in the editor. A file the editor refuses
-shows in a viewer instead: the first 128 kB of its text, with Previous and Next
-for the files beside it. The plus on a row adds the path to
-the command line and leaves the sheet open for the next one. The list narrows
-to one file ending or to a part of a name, and Places jumps to home, root and
-the folders used last, which the browser remembers until the login ends. The agent on
-the machine lists and reads, so it works the same on a remote one.
+The app opens on what was on screen when it was left: a file, or a shell the
+server still has. With neither it opens on the start screen, which offers a
+file, a folder, a new shell, scratch, a command, and the open buffers when there
+are any. No shell starts by itself.
 
-The editor holds a file as a text buffer with the Emacs keys. It opens UTF-8 text
-up to 200 kB, by a tap in Files or by name with `C-x C-f`, and `C-x C-s` saves
-it. A name such as `/nas:/etc/hosts` is a file on the machine `nas` of the menu;
-one with no machine in front is on the machine the server runs on. A save asks
-first when the file changed on disk, and replaces it in one step. Text not saved
-yet is kept in the browser's storage and comes back after a reload; Log out asks
-about it and then removes it.
+The folder button in the header opens Files, as `C-x d` does: a sheet that walks
+a machine's folders from the one of the shell or the file on screen, and from
+home with neither. It needs no shell. A tap on a folder enters it. While the
+last shell used runs on that machine "cd here" runs a `cd` to it. A tap on a
+file opens it in the editor. A file the editor refuses shows in a viewer
+instead: the first 128 kB of its text, with Previous and Next for the files
+beside it. The plus on a row adds the path to the command line and leaves the
+sheet open for the next one. The list narrows to one file ending or to a part of
+a name, and Places jumps to home, root and the folders used last, which the
+browser remembers until the login ends. The agent on the machine lists and
+reads, so it works the same on a remote one.
+
+The editor holds a file as a text buffer with the Emacs keys. It opens UTF-8
+text up to 200 kB, by a tap in Files or by name with `C-x C-f`, which opens a
+folder in Files, and `C-x C-s` saves it. A name such as `/nas:/etc/hosts` is a
+file on the machine `nas` of the menu; one with no machine in front is on the
+machine the server runs on. A save asks first when the file changed on disk, and
+replaces it in one step. Text not saved yet is kept in the browser's storage and
+comes back after a reload; Log out asks about it and then removes it.
 
 A tap on a word in the output of a finished block picks it: a row above the
 composer adds the word to the command line, copies it, or opens it when it is a
@@ -73,10 +80,13 @@ the messages are buffers too. The row under the composer holds Ctrl, Alt, ESC,
 `C-x`, Command (`M-x`) and Buffer (`C-x b`); the same chords work on a physical
 keyboard, and every plain key goes into the command line. `C-x` therefore opens
 the frame's keys in the command line too, and Shift-Delete cuts there. `C-x k`
-closes the session, and asks first when a program runs in it. A tap on the machine's
-name in the header lists the buffers. Every row of the menu is a command as
-well, so `M-x` reaches it. The row hides while a running program has the keys,
-and on a screen too low for it.
+closes the session, and asks first when a program runs in it, and `C-x t` opens
+a new one. A tap on the machine's name in the header lists the buffers. Every
+row of the menu is a command as well, so `M-x` reaches it. The row hides while a
+running program has the keys, and on a screen too low for it.
+
+A new version of the app never loads by itself. A toast over the row offers
+Reload, and its ✕ moves the offer into the menu, whose button then wears a dot.
 
 ## Layout
 

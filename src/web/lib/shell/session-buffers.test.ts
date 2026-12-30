@@ -73,9 +73,26 @@ describe("the names while a buffer is read", () => {
 });
 
 describe("the buffer on screen and the open session", () => {
-  it("shows the open session's buffer first", async () => {
+  it("shows the remembered session once the list arrives", async () => {
     await startWith(sessionOn(box, "s1"), sessionOn(far, "s2"));
     expect(fake.shown).toBe("*shell* box");
+    expect(fake.shell.awaitedSessionId).toBeUndefined();
+  });
+
+  it("shows nothing when no session is remembered", async () => {
+    fake = await FakeShell.with([sessionOn(box, "s1")], { remembered: "none" });
+    await fake.settle();
+    expect(fake.shown).toBeUndefined();
+    expect(fake.bufferNames).toEqual(["*shell* box"]);
+    expect(fake.shell.sessionId).toBeUndefined();
+  });
+
+  it("leaves the screen as it is when a session is opened on another device", async () => {
+    fake = await FakeShell.with([], { remembered: "none" });
+    await fake.receive({ type: "sessionChanged", session: sessionOn(box, "s1") });
+    await fake.settle();
+    expect(fake.bufferNames).toEqual(["*shell* box"]);
+    expect(fake.shown).toBeUndefined();
   });
 
   it("opens the session of the buffer switched to", async () => {
@@ -99,11 +116,11 @@ describe("the buffer on screen and the open session", () => {
     const list = fake.shown;
     await fake.receive({ type: "sessionClosed", sessionId: "s1" });
     await fake.settle();
-    expect(fake.shell.sessionId).toBe("s2");
+    expect(fake.shell.sessionId).toBeUndefined();
     expect(fake.shown).toBe(list);
   });
 
-  it("shows the session chosen next when the one on screen closes", async () => {
+  it("opens the next session shown when the one on screen closes", async () => {
     await startWith(sessionOn(box, "s1"), sessionOn(far, "s2"));
     await fake.receive({ type: "sessionClosed", sessionId: "s1" });
     await fake.settle();
@@ -111,39 +128,78 @@ describe("the buffer on screen and the open session", () => {
     expect(fake.shown).toBe("*shell* far");
     expect(fake.shell.sessionId).toBe("s2");
   });
+
+  it("shows nothing and starts nothing when the last session closes", async () => {
+    await startWith(sessionOn(box, "s1"));
+    await fake.receive({ type: "sessionClosed", sessionId: "s1" });
+    await fake.settle();
+    expect(fake.shown).toBeUndefined();
+    expect(() => fake.asked("createSession")).toThrow();
+  });
 });
 
-describe("a session that closes while the lists stay open", () => {
-  async function startAloneAfterLookingAtTheBuffers() {
-    await startWith(sessionOn(box, "s1"));
-    await fake.editor.runCommand("list-buffers");
-    await fake.settle();
-    fake.editor.show(fake.buffers.bufferOf("s1")!);
-    await fake.settle();
-  }
-
-  async function openInItsPlace(id: string) {
-    const { requestId } = fake.asked("createSession");
-    await fake.receive({ type: "sessionCreated", requestId, session: sessionOn(box, id) });
-    await fake.settle();
-  }
-
-  it("shows the session that takes the place of the only one", async () => {
-    await startAloneAfterLookingAtTheBuffers();
-    await fake.receive({ type: "sessionClosed", sessionId: "s1" });
-    await openInItsPlace("s2");
-    expect(fake.editor.current).toBe(fake.buffers.bufferOf("s2"));
+describe("a session that ends", () => {
+  it("is named when this page did not close it", async () => {
+    await startWith(sessionOn(box, "s1"), sessionOn(far, "s2"));
+    await fake.receive({ type: "sessionClosed", sessionId: "s2" });
+    expect(fake.editor.echo).toBe("The shell on far has ended.");
   });
 
-  it("stays on the list chosen while the next session starts", async () => {
-    await startAloneAfterLookingAtTheBuffers();
-    await fake.receive({ type: "sessionClosed", sessionId: "s1" });
+  it("is not named when it was closed here", async () => {
+    await startWith(sessionOn(box, "s1"), sessionOn(far, "s2"));
+    fake.editor.kill(fake.buffers.bufferOf("s2")!);
+    await fake.settle();
+    await fake.receive({ type: "sessionClosed", sessionId: "s2" });
+    expect(fake.editor.messages).toEqual([]);
+  });
+});
+
+describe("the session remembered for the next page", () => {
+  it("is the one shown by choice, and none beside another buffer", async () => {
+    await startWith(sessionOn(box, "s1"), sessionOn(far, "s2"));
+    fake.editor.show(fake.buffers.bufferOf("s2")!);
+    await fake.settle();
+    expect(fake.memory.recall()).toBe("s2");
     await fake.editor.runCommand("view-messages");
     await fake.settle();
-    await openInItsPlace("s2");
-    expect(fake.shown).toBe("*Messages*");
+    expect(fake.memory.recall()).toBeUndefined();
   });
 
+  it("is not written when the remembered session comes back", async () => {
+    await startWith(sessionOn(box, "s1"), sessionOn(far, "s2"));
+    await fake.settle();
+    expect(fake.shown).toBe("*shell* box");
+    expect(fake.memory.written).toEqual([]);
+  });
+
+  it("is a session just started from an empty screen", async () => {
+    fake = await FakeShell.with([], { remembered: "none" });
+    void fake.shell.startSession("local");
+    const { requestId } = fake.asked("createSession");
+    await fake.receive({ type: "sessionCreated", requestId, session: sessionOn(box, "s1") });
+    await fake.settle();
+    expect(fake.shown).toBe("*shell* box");
+    expect(fake.memory.recall()).toBe("s1");
+  });
+
+  it("is forgotten when the one on screen is closed here", async () => {
+    await startWith(sessionOn(box, "s1"));
+    fake.editor.kill(fake.buffers.bufferOf("s1")!);
+    await fake.settle();
+    expect(fake.memory.recall()).toBeUndefined();
+  });
+
+  it("stays as another tab wrote it when a list of sessions arrives", async () => {
+    await startWith(sessionOn(box, "s1"), sessionOn(far, "s2"));
+    fake.memory.remember("s9");
+    await fake.receive({ type: "sessionClosed", sessionId: "s1" });
+    await fake.settle();
+    expect(fake.shown).toBe("*shell* far");
+    expect(fake.memory.recall()).toBe("s9");
+  });
+});
+
+describe("a row of the lists", () => {
   it("opens no session from the row of a closed one", async () => {
     await startWith(sessionOn(box, "s1"), sessionOn(far, "s2"));
     await fake.editor.runCommand("list-buffers");
@@ -176,5 +232,6 @@ describe("killing a session's buffer", () => {
     await fake.refuse("closeSession", "busy");
     expect(fake.bufferNames.toSorted()).toEqual(["*shell* box", "*shell* far"]);
     expect(fake.shell.notice).toBe("Could not close the session: busy.");
+    expect(fake.shown).toBe("*shell* box");
   });
 });

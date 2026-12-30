@@ -17,6 +17,8 @@ export function issueEnrollCode(): string {
   return code;
 }
 
+const closesASession = /^Close session on /;
+
 export interface VirtualAuthenticator {
   devtools: CDPSession;
   authenticatorId: string;
@@ -184,11 +186,39 @@ export async function closeCurrentSession(page: Page): Promise<void> {
   if (await leaveFullScreen.isVisible()) await leaveFullScreen.click();
   await page.getByRole("button", { name: "Menu" }).click();
   const menu = page.getByRole("dialog", { name: "Menu" });
-  await menu
+  const sessions = menu
     .getByRole("listitem")
-    .filter({ has: page.locator("[aria-current=true]") })
-    .getByRole("button", { name: /^Close session on / })
-    .click();
+    .filter({ has: page.getByRole("button", { name: closesASession }) });
+  await expect(sessions.or(menu.getByText("No session is open.")).first()).toBeVisible();
+  const onScreen = sessions.filter({ has: page.locator("[aria-current=true]") });
+  const wanted = (await onScreen.count()) > 0 ? onScreen : sessions.last();
+  if ((await wanted.count()) === 0) return;
+  await wanted.getByRole("button", { name: closesASession }).click();
+}
+
+export async function startShellFromTheStartScreen(page: Page): Promise<void> {
+  await startScreen(page).getByRole("button", { name: "New shell" }).click();
+  const machine = page.getByRole("listbox", { name: "Candidates" }).getByRole("option").first();
+  await expect(machine.or(composer(page))).toBeVisible();
+  if (await machine.isVisible()) await machine.click();
+  await expect(composer(page)).toBeVisible();
+}
+
+export async function closeEverySession(page: Page): Promise<void> {
+  await page.getByRole("button", { name: "Menu" }).click();
+  const menu = page.getByRole("dialog", { name: "Menu" });
+  const closeButtons = menu.getByRole("button", { name: closesASession });
+  await expect(closeButtons.or(menu.getByText("No session is open.")).first()).toBeVisible();
+  for (let left = await closeButtons.count(); left > 0; left--) {
+    await closeButtons.last().click();
+    await expect(closeButtons).toHaveCount(left - 1);
+  }
+  await menu.getByRole("button", { name: "Close the menu" }).click();
+  await expect(menu).toBeHidden();
+}
+
+export function startScreen(page: Page): Locator {
+  return page.getByTestId("start-screen");
 }
 
 export interface Point {

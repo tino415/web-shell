@@ -102,12 +102,12 @@ async function ask<M extends Request>(
   }
 }
 
-interface Place {
+export interface Place {
   targetId: string;
   path: string;
 }
 
-function placeOf(machines: MachinesOverSocket, whole: string): Place {
+export function placeOf(machines: MachinesOverSocket, whole: string): Place {
   const { machine, path } = splitMachine(whole);
   if (machine === undefined) return { targetId: localTarget(machines).id, path };
   const target = machines.targets().find(({ kind, label }) => kind === "ssh" && label === machine);

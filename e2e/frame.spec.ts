@@ -12,6 +12,7 @@ import {
 } from "./support";
 
 test("C-x b lists the open sessions, and a tap on one shows its blocks", async ({ shell }) => {
+  await startFreshSession(shell);
   await runLine(shell, "cd /usr");
   await expect(shell.getByRole("banner").getByLabel("Directory /usr")).toBeVisible();
   await startFreshSession(shell);

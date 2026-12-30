@@ -17,8 +17,8 @@ const validMessages: ClientMessage[] = [
   { type: "removeBlock", requestId: "r", blockId: "b" },
   { type: "complete", requestId: "r", sessionId: "s", line: "git ch", cursor: 6 },
   { type: "history", requestId: "r", sessionId: "s", query: "", limit: 20 },
-  { type: "browse", requestId: "r", sessionId: "s", path: "/home/me/a b" },
-  { type: "readFile", requestId: "r", sessionId: "s", path: "/home/me/a b.xml" },
+  { type: "browse", requestId: "r", targetId: "local", path: "/home/me/a b" },
+  { type: "readFile", requestId: "r", targetId: "local", path: "/home/me/a b.xml" },
   { type: "statFile", requestId: "r", targetId: "ssh:nas", path: "/a b" },
   { type: "readTextFile", requestId: "r", targetId: "ssh:nas", path: "/a b" },
   { type: "writeTextFile", requestId: "r", targetId: "local", path: "/a", text: "it's\n" },
@@ -156,5 +156,5 @@ function writeMessage(fields: Record<string, unknown>): string {
 }
 
 function pathMessage(type: "browse" | "readFile", path: string): string {
-  return JSON.stringify({ type, requestId: "r", sessionId: "s", path });
+  return JSON.stringify({ type, requestId: "r", targetId: "local", path });
 }

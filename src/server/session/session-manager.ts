@@ -173,6 +173,10 @@ export class SessionManager {
     };
   }
 
+  targetWithSession(targetId: string): Target | undefined {
+    return [...this.sessions.values()].find(({ summary }) => summary.targetId === targetId)?.target;
+  }
+
   targetOfSession(sessionId: SessionId): Target {
     return this.sessionById(sessionId).target;
   }

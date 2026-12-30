@@ -1,19 +1,28 @@
 import type { Page } from "@playwright/test";
 import {
   addVirtualAuthenticator,
+  closeCurrentSession,
+  composer,
   connectionStatus,
   enroll,
   expect,
   screenshot,
+  startShellFromTheStartScreen,
   test,
 } from "./support";
 
-test("enrolling a passkey lands in the shell", async ({ page }) => {
+test("enrolling a passkey lands on the start screen, and New shell opens a shell", async ({
+  page,
+}) => {
   await addVirtualAuthenticator(page);
   await enroll(page);
   await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("web-shell");
+  await expect(composer(page)).toBeHidden();
+
+  await startShellFromTheStartScreen(page);
   await expect(page.getByRole("heading", { level: 1 })).not.toHaveText("web-shell");
-  await expect(page.getByRole("region", { name: "Command composer" })).toBeVisible();
+  await closeCurrentSession(page);
 });
 
 test("logging out and in again", async ({ page }) => {
@@ -22,7 +31,9 @@ test("logging out and in again", async ({ page }) => {
 
   await page.getByRole("button", { name: "Files" }).click();
   const files = page.getByRole("dialog", { name: "Files" });
-  await expect(files.getByRole("button", { name: "Add path" })).toBeEnabled();
+  await expect(files.locator("[aria-current=true]")).toHaveText("~");
+  await expect(files.getByRole("list", { name: "Entries" })).toBeVisible();
+  await expect(files.getByRole("button", { name: "Add path" })).toHaveCount(0);
   await files.getByRole("button", { name: "Close files" }).click();
   await expect.poll(() => rememberedFolders(page)).not.toBeNull();
 

@@ -2,8 +2,7 @@ import type { ExpectedOnDisk, FileContent, WrittenFile } from "../../../shared/p
 import type { Buffer, Editor } from "../kernel/contract";
 import { isTruthy } from "../lisp/values";
 import { MachineError, type MachineClient } from "../machine/client";
-import { expandFileName } from "../files/file-paths";
-import { homeFolderOf } from "../files/home-folder";
+import { resolvePathFrom } from "../files/resolve-path";
 import { baseName, parentOf } from "../machine/paths";
 import { languageOfPath } from "./languages";
 import type { TextBuffer } from "./text-buffer.svelte";
@@ -158,21 +157,16 @@ export async function readFile(
   }
 }
 
-export async function resolvePath(
+export function resolvePath(
   context: FileContext,
   path: string,
   directory = currentDirectory(context),
 ): Promise<string> {
-  const home = [path, directory].some(startsAtHome) ? await homeFolderOf(context.machine)() : "/";
-  return expandFileName(path, directory, home);
+  return resolvePathFrom(context.machine, directory, path);
 }
 
 function currentDirectory({ editor }: FileContext): string {
-  return editor.current?.directory ?? "/";
-}
-
-function startsAtHome(path: string): boolean {
-  return path === "~" || path.startsWith("~/");
+  return editor.current?.directory ?? "~";
 }
 
 async function writeChecked(

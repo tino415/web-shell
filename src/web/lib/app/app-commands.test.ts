@@ -1,0 +1,34 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { startEditor, type Editor } from "../kernel";
+import { defineAppCommands } from "./app-commands";
+
+const reload = vi.fn();
+const reconnect = vi.fn();
+let editor: Editor;
+
+beforeEach(async () => {
+  vi.clearAllMocks();
+  editor = await startEditor({}, []);
+  defineAppCommands(editor, { buildId: "abc1234", reload, reconnect });
+});
+
+describe("the commands of the app", () => {
+  it("name the build the page runs", async () => {
+    await editor.runCommand("web-shell-version");
+    expect(editor.echo).toBe("web-shell build abc1234");
+    expect(editor.lisp.variable("web-shell-build")).toBe("abc1234");
+  });
+
+  it("reload the page and reconnect", async () => {
+    await editor.runCommand("reload-app");
+    expect(reload).toHaveBeenCalledOnce();
+    expect(reconnect).not.toHaveBeenCalled();
+    await editor.runCommand("reconnect");
+    expect(reconnect).toHaveBeenCalledOnce();
+  });
+
+  it("are listed under App", () => {
+    const listed = editor.lisp.describeFunctions().filter(({ category }) => category === "App");
+    expect(listed.map(({ label }) => label).toSorted()).toEqual(["Reconnect", "Reload", "Version"]);
+  });
+});

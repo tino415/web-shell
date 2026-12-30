@@ -8,6 +8,7 @@ import { FakeSockets, type FakeSocket } from "../connection/fake-socket";
 import { plainOutput } from "../output/rendered-output";
 import { ShellState } from "../shell/shell-state.svelte";
 import FileExplorer from "./FileExplorer.svelte";
+import type { FolderToOpen } from "./folder-to-open";
 import { recallFolders } from "./recent-folders";
 
 const directory = "/home/dev/src/web-shell";
@@ -40,7 +41,8 @@ let shell: ShellState;
 let onClose: () => void;
 let onEdit: Mock<(path: string, isStillWanted: () => boolean) => Promise<boolean>>;
 let onAddWord: Mock<(word: string) => boolean>;
-let setOpen: (open: boolean) => Promise<void>;
+let openOn: (folder: FolderToOpen) => Promise<void>;
+let close: () => Promise<void>;
 
 beforeEach(async () => {
   vi.useFakeTimers();
@@ -76,13 +78,14 @@ beforeEach(async () => {
   };
   const { rerender } = render(FileExplorer, {
     shell,
-    open: true,
+    folder: ofSession(inTheRepo),
     onRun: (line: string) => void shell.run(line),
     onEdit,
     onClose,
     onAddWord,
   });
-  setOpen = (open) => rerender({ open });
+  openOn = (folder) => rerender({ folder });
+  close = () => rerender({ folder: undefined });
   await settle();
 });
 
@@ -92,6 +95,14 @@ afterEach(() => {
   vi.useRealTimers();
   localStorage.clear();
 });
+
+function ofSession({ targetId, cwd }: SessionSummary): FolderToOpen {
+  return { targetId, path: cwd, followsSession: true };
+}
+
+function endSession(session: SessionSummary): void {
+  socket.receive({ type: "sessionClosed", sessionId: session.id });
+}
 
 async function settle(): Promise<void> {
   await vi.advanceTimersByTimeAsync(0);
@@ -202,7 +213,7 @@ function currentCrumb(): string | undefined {
 
 describe("walking folders", () => {
   it("opens on the session's folder", () => {
-    expect(socket.lastSent()).toMatchObject({ type: "browse", sessionId: "s1", path: directory });
+    expect(socket.lastSent()).toMatchObject({ type: "browse", targetId: "local", path: directory });
     expect(currentCrumb()).toBe("web-shell");
   });
 
@@ -280,8 +291,8 @@ describe("using a path", () => {
   it("forgets what was added when it opens again", async () => {
     await answerWith(entry("a.xml"));
     await tap("Add a.xml");
-    await setOpen(false);
-    await setOpen(true);
+    await close();
+    await openOn(ofSession(inTheRepo));
     await answerWith(entry("a.xml"));
     expect(isOff("Add a.xml")).toBe(false);
     expect(screen.getByRole("status").textContent).toBe("");
@@ -383,7 +394,7 @@ describe("a tapped file and the editor", () => {
     whenTheEditorAnswers();
     await answerWith(entry("a.xml"));
     await tap("a.xml, file");
-    await setOpen(false);
+    await close();
     expect(onEdit.mock.lastCall![1]()).toBe(false);
   });
 });
@@ -396,7 +407,7 @@ describe("reading a file", () => {
     await tap("a.xml, file");
     expect(socket.lastSent()).toMatchObject({
       type: "readFile",
-      sessionId: "s1",
+      targetId: "local",
       path: `${directory}/a.xml`,
     });
     await answerWithText("<batch>&amp;</batch>\n");
@@ -489,8 +500,8 @@ describe("reading a file", () => {
   it("opens on the list after it was closed on a file", async () => {
     await answerWith(entry("a.xml"));
     await tap("a.xml, file");
-    await setOpen(false);
-    await setOpen(true);
+    await close();
+    await openOn(ofSession(inTheRepo));
     await answerWith(entry("a.xml"));
     expect(rowNames()).toEqual(["a.xml, file"]);
     expect(screen.queryByRole("region", { name: "File" })).toBeNull();
@@ -644,8 +655,8 @@ describe("files of one ending", () => {
   it("is over when the sheet opens again", async () => {
     await answerWith(...exports);
     await tap(".xml 2");
-    await setOpen(false);
-    await setOpen(true);
+    await close();
+    await openOn(ofSession(inTheRepo));
     await answerWith(...exports);
     expect(rowNames()).toHaveLength(4);
   });
@@ -741,8 +752,8 @@ describe("places", () => {
     await answerWithText("one");
     await tap("Back to the folder");
     await tap("Up one folder");
-    await setOpen(false);
-    await setOpen(true);
+    await close();
+    await openOn(ofSession(inTheRepo));
     await answerWith();
     await tap("Places");
     expect(placeNames()).toEqual(["This session's folder", "Home", "Root", "exports"]);
@@ -752,7 +763,7 @@ describe("places", () => {
     await answerWith(entry("secret", "directory"));
     await tap("secret, folder");
     await answer({ opened: false, reason: "denied" });
-    await setOpen(false);
+    await close();
     expect(recallFolders("local")).toEqual([]);
   });
 
@@ -763,7 +774,7 @@ describe("places", () => {
     void shell.openSession("s3");
     await settle();
     expect(onClose).toHaveBeenCalled();
-    await setOpen(false);
+    await close();
     expect(recallFolders("local")).toEqual([`${directory}/exports`]);
     expect(recallFolders("remote")).toEqual([]);
   });
@@ -796,7 +807,7 @@ describe("the session it opened for", () => {
   it("asks no session for a folder that waited its turn when it closed", async () => {
     await tap("Up one folder");
     void shell.openSession("s2");
-    await setOpen(false);
+    await close();
     await settle();
     const [first] = socket.sent.filter((message) => message.type === "browse");
     socket.receive({
@@ -808,10 +819,10 @@ describe("the session it opened for", () => {
     expect(browsedPaths()).toEqual([directory]);
   });
 
-  it("asks the session it opened for while another one becomes current", async () => {
+  it("asks the machine it opened on while a session of another becomes current", async () => {
     await tap("Up one folder");
     const [first] = socket.sent.filter((message) => message.type === "browse");
-    void shell.openSession("s2");
+    void shell.openSession("s3");
     await settle();
     socket.receive({
       type: "browsed",
@@ -820,17 +831,17 @@ describe("the session it opened for", () => {
     });
     await settle();
     const asked = socket.sent.flatMap((message) =>
-      message.type === "browse" ? [message.sessionId] : [],
+      message.type === "browse" ? [message.targetId] : [],
     );
-    expect(asked).toEqual(["s1", "s1"]);
+    expect(asked).toEqual(["local", "local"]);
   });
 
-  it("does not wait in a new session for the machine of the last one", async () => {
-    await setOpen(false);
-    void shell.openSession("s2");
-    await setOpen(true);
+  it("does not wait on a new machine for the last one", async () => {
+    await close();
+    void shell.openSession("s3");
+    await openOn(ofSession(onTheOther));
     await settle();
-    expect(socket.lastSent()).toMatchObject({ type: "browse", sessionId: "s2" });
+    expect(socket.lastSent()).toMatchObject({ type: "browse", targetId: "remote" });
   });
 
   it("closes when another session becomes current", async () => {
@@ -841,7 +852,7 @@ describe("the session it opened for", () => {
   });
 
   it("closes when the session ends", async () => {
-    socket.receive({ type: "sessionClosed", sessionId: "s1" });
+    endSession(inTheRepo);
     await settle();
     expect(onClose).toHaveBeenCalled();
   });
@@ -867,5 +878,89 @@ describe("the session it opened for", () => {
     await settle();
     expect(screen.getByText("Could not read this folder.")).toBeTruthy();
     expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+describe("a folder opened with no shell on its machine", () => {
+  const srvOnTheOther = { targetId: "remote", path: "/srv", followsSession: false };
+
+  beforeEach(async () => {
+    await answerWith();
+    await openOn(srvOnTheOther);
+    await answerWith(entry("a.xml"), entry("logs", "directory"));
+  });
+
+  it("asks the machine and walks its folders", async () => {
+    expect(currentCrumb()).toBe("srv");
+    await tap("logs, folder");
+    expect(socket.lastSent()).toMatchObject({
+      type: "browse",
+      targetId: "remote",
+      path: "/srv/logs",
+    });
+  });
+
+  it("adds no path and has no cd, in the list and in the viewer", async () => {
+    expect(rowNames()).toEqual(["logs, folder", "a.xml, file"]);
+    expect(screen.queryByRole("button", { name: /^Add/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "cd here" })).toBeNull();
+    await tap("a.xml, file");
+    await answerWithText("one");
+    expect(shownText()).toBe("one");
+    expect(screen.queryByRole("button", { name: /^Add/ })).toBeNull();
+  });
+
+  it("has no session's folder among the places", async () => {
+    await tap("Places");
+    expect(placeNames()).toEqual(["Home", "Root"]);
+  });
+
+  it("offers both once a shell on the machine is the one used", async () => {
+    void shell.openSession("s3");
+    await settle();
+    expect(isOff("Add path")).toBe(false);
+    expect(isOff("Add a.xml")).toBe(false);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+describe("a folder opened beside a shell", () => {
+  beforeEach(async () => {
+    await answerWith();
+    await openOn({ targetId: "local", path: "/srv", followsSession: false });
+    await answerWith();
+  });
+
+  it("does not follow a cd", async () => {
+    socket.receive({ type: "sessionChanged", session: { ...inTheRepo, cwd: "/srv" } });
+    await settle();
+    socket.receive({ type: "sessionChanged", session: { ...inTheRepo, cwd: "/etc" } });
+    await settle();
+    expect(currentCrumb()).toBe("srv");
+  });
+
+  it("stays when the shell ends, with nothing left to add a path to", async () => {
+    expect(isOff("Add path")).toBe(false);
+    endSession(inTheRepo);
+    await settle();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(currentCrumb()).toBe("srv");
+    expect(screen.queryByRole("button", { name: "Add path" })).toBeNull();
+  });
+});
+
+describe("a machine that is not connected", () => {
+  const refusal = "This machine is not connected. Open a shell on it first.";
+
+  it("is named as the reason for a folder", async () => {
+    await answer({ opened: false, reason: "notConnected" });
+    expect(screen.getByText(refusal)).toBeTruthy();
+  });
+
+  it("is named as the reason for a file", async () => {
+    await answerWith(entry("a.xml"));
+    await tap("a.xml, file");
+    await answerRead({ read: false, reason: "notConnected" });
+    expect(shownText()).toBe(refusal);
   });
 });

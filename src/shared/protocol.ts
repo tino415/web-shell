@@ -68,8 +68,8 @@ export type ClientMessage =
   | { type: "removeBlock"; requestId: RequestId; blockId: BlockId }
   | ({ type: "complete"; requestId: RequestId; sessionId: SessionId } & CompletionRequest)
   | { type: "history"; requestId: RequestId; sessionId: SessionId; query: string; limit: number }
-  | { type: "browse"; requestId: RequestId; sessionId: SessionId; path: string }
-  | { type: "readFile"; requestId: RequestId; sessionId: SessionId; path: string }
+  | { type: "browse"; requestId: RequestId; targetId: string; path: string }
+  | { type: "readFile"; requestId: RequestId; targetId: string; path: string }
   | { type: "statFile"; requestId: RequestId; targetId: string; path: string }
   | { type: "readTextFile"; requestId: RequestId; targetId: string; path: string }
   | {

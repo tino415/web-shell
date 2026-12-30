@@ -7,7 +7,7 @@ import { listsFeature } from "../lists";
 import { plainOutput } from "../output/rendered-output";
 import type { SessionBuffers } from "./session-buffers";
 import { shellFeature, type ShellFeatureOptions } from "./shell-feature";
-import { ShellState } from "./shell-state.svelte";
+import { ShellState, type SessionMemory } from "./shell-state.svelte";
 
 export const box: TargetSummary = { id: "local", kind: "local", label: "box", status: "connected" };
 export const far: TargetSummary = { id: "ssh:far", kind: "ssh", label: "far", status: "connected" };
@@ -20,11 +20,24 @@ export function sessionOn(
   return { id, targetId: target.id, cwd, createdAt };
 }
 
-type Listeners = Partial<Omit<ShellFeatureOptions, "shell" | "onInstalled">>;
+type Listeners = Partial<Omit<ShellFeatureOptions, "shell" | "connection" | "onInstalled">>;
 
 interface Surroundings {
   targets?: TargetSummary[];
   session?: SessionStore;
+  remembered?: string | "none";
+}
+
+class FakeMemory implements SessionMemory {
+  readonly written: (string | undefined)[] = [];
+  constructor(private sessionId: string | undefined) {}
+  recall() {
+    return this.sessionId;
+  }
+  remember(sessionId: string | undefined) {
+    this.sessionId = sessionId;
+    this.written.push(sessionId);
+  }
 }
 
 export class FakeShell {
@@ -33,13 +46,20 @@ export class FakeShell {
     readonly editor: Editor,
     readonly buffers: SessionBuffers,
     readonly connection: Connection,
+    readonly memory: FakeMemory,
     private readonly socket: FakeSocket,
   ) {}
 
   static async with(
     sessions: SessionSummary[],
-    { targets = [box, far], session, ...listeners }: Listeners & Surroundings = {},
+    {
+      targets = [box, far],
+      session,
+      remembered = sessions[0]?.id,
+      ...listeners
+    }: Listeners & Surroundings = {},
   ): Promise<FakeShell> {
+    const memory = new FakeMemory(remembered === "none" ? undefined : remembered);
     const sockets = new FakeSockets();
     const connection = new Connection({
       url: "ws://shell/ws",
@@ -48,7 +68,7 @@ export class FakeShell {
     });
     const shell = new ShellState({
       connection,
-      memory: { recall: () => sessions[0]?.id, remember: () => undefined },
+      memory,
       renderer: { render: async (data, size) => plainOutput(data, size.cols) },
     });
     connection.start();
@@ -60,8 +80,11 @@ export class FakeShell {
       listsFeature(),
       shellFeature({
         shell,
+        connection,
         onTextSize: () => undefined,
         onSlideList: () => undefined,
+        onOpenFolder: () => undefined,
+        fileEditorLoaded: async () => true,
         onLogOut: async () => undefined,
         unsavedInBrowser: () => [],
         ...listeners,
@@ -69,7 +92,7 @@ export class FakeShell {
       }),
     ]);
     buffers!.keepInStep();
-    return new FakeShell(shell, editor, buffers!, connection, socket);
+    return new FakeShell(shell, editor, buffers!, connection, memory, socket);
   }
 
   get bufferNames(): string[] {
@@ -102,6 +125,10 @@ export class FakeShell {
     await new Promise((resolve) => setTimeout(resolve, 0));
     this.buffers.keepInStep();
     await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+
+  loseTheServer(): void {
+    this.socket.closeFromServer();
   }
 
   stop(): void {

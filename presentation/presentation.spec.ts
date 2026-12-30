@@ -14,6 +14,7 @@ import {
   enroll,
   runLine,
   startFreshSession,
+  startShellFromTheStartScreen,
 } from "../e2e/support";
 import { writeFeatureDocument } from "./document";
 import { playStillsOnly, playTapScenes, playTypeScene } from "./scenes";
@@ -43,7 +44,7 @@ test("screencast on the phone", async ({ browser, baseURL }) => {
   const page = await context.newPage();
   await page.goto("/");
   await expect(connectionStatus(page)).toHaveText("Connected");
-  await expect(composer(page)).toBeVisible();
+  await startShellFromTheStartScreen(page);
 
   const director = cameraDirector(page);
   await playTapScenes(page, director);
