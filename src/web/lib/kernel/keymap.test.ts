@@ -328,6 +328,33 @@ function formatTarget(target: { kind: "command"; command: string } | { kind: "pr
 }
 
 describe("Keymap.bindKeymap", () => {
+  it("refuses a keymap that leads back to itself", () => {
+    const parent = new Keymap("parent-map");
+    const keymap = new Keymap("own-map", parent);
+    const inside = new Keymap("inside-map");
+    keymap.bindKeymap("C-c", inside);
+    expect(() => keymap.bindKeymap("j", keymap)).toThrow("own-map would lead back to itself");
+    expect(() => inside.bindKeymap("j", keymap)).toThrow("own-map would lead back to itself");
+    expect(() => parent.bindKeymap("j", keymap)).toThrow("own-map would lead back to itself");
+    expect(summary(keymap.lookup(["j"]))).toBe("unbound");
+  });
+
+  it("keeps the command on the way to a refused keymap", () => {
+    const keymap = new Keymap("own-map");
+    keymap.bind("C-f", "find-file");
+    expect(() => keymap.bindKeymap("C-f C-x", keymap)).toThrow("own-map would lead back to itself");
+    expect(summary(keymap.lookup(["C-f"]))).toBe("find-file");
+  });
+
+  it("takes one keymap under two keys", () => {
+    const shared = new Keymap("shared-map");
+    shared.bind("a", "find-file");
+    const global = new Keymap("global");
+    global.bindKeymap("C-x", shared);
+    global.bindKeymap("C-c", shared);
+    expect(commandOf(global.lookup(["C-c", "a"]))).toBe("find-file");
+  });
+
   function globalWithControlX() {
     const controlX = new Keymap("ctl-x-map");
     controlX.bind("C-f", "find-file");

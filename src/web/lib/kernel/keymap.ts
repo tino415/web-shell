@@ -80,10 +80,24 @@ export class Keymap {
     const sequence = normalizedSequence(keys);
     const last = sequence.at(-1);
     if (last === undefined) throw new Error("Cannot bind an empty key sequence");
-    const keymap = sequence
-      .slice(0, -1)
-      .reduce<Keymap>((map, stroke) => map.ownPrefixCreatingIt(stroke), this);
-    keymap.bindings.set(last, target);
+    const prefixes = sequence.slice(0, -1);
+    if (target.kind === "prefix" && target.keymap.reaches(this.deepestOwnKeymap(prefixes)))
+      throw new Error(`${target.keymap.name} would lead back to itself`);
+    prefixes
+      .reduce<Keymap>((map, stroke) => map.ownPrefixCreatingIt(stroke), this)
+      .bindings.set(last, target);
+  }
+
+  private deepestOwnKeymap([stroke, ...rest]: KeySequence): Keymap {
+    const own = stroke === undefined ? undefined : this.bindings.get(stroke);
+    return own?.kind === "prefix" ? own.keymap.deepestOwnKeymap(rest) : this;
+  }
+
+  private reaches(other: Keymap): boolean {
+    if (this === other || this.parent?.reaches(other)) return true;
+    return [...this.bindings.values()].some(
+      (target) => target.kind === "prefix" && target.keymap.reaches(other),
+    );
   }
 
   private ownPrefixCreatingIt(stroke: KeyStroke): Keymap {

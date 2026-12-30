@@ -125,12 +125,20 @@
     document.title = pageTitle(shell.session?.cwd, shell.target?.facts?.home);
   });
 
+  const canReadFiles = $derived(shell.isConnected && shell.targets.length > 0);
+
   let restored = false;
   $effect(() => {
-    const canReadFiles = shell.isConnected && shell.targets.length > 0;
     if (restored || !fileEditor || (saved.hasBuffers() && !canReadFiles)) return;
     restored = true;
     void restoreFiles();
+  });
+
+  let initFileHadItsStart = false;
+  $effect(() => {
+    if (initFileHadItsStart || !fileEditor || !canReadFiles) return;
+    initFileHadItsStart = true;
+    void fileEditor.loadInitFile().then((start) => (initFileHadItsStart = start !== "unreachable"));
   });
 
   $effect(() => {

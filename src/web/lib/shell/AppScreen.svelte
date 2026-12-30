@@ -336,7 +336,7 @@
       <KeyRow {editor} />
       {#if showsToast}
         <NewVersionToast
-          onReload={() => void update.reload()}
+          onReload={() => void editor.runCommand("reload-app")}
           onPutAway={() => update.putAwayReady()}
         />
       {/if}

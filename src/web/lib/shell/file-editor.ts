@@ -22,7 +22,7 @@ import {
 } from "../text/file-commands";
 import { textContentOf } from "../text/text-buffers";
 import { textBufferKind, type SavedText } from "../text/text-kind";
-import { installInitFile } from "./init-file";
+import { installInitFile, type StartOfTheFile } from "./init-file";
 import { serverIsUnreachable } from "./shell-feature";
 
 export interface FileEditor {
@@ -30,6 +30,7 @@ export interface FileEditor {
   open(path: string, isStillWanted: () => boolean): Promise<boolean>;
   openFilesAt(path: string): Promise<OpenFile[]>;
   whileChangingOnDisk(path: string, change: () => Promise<WhereNow>): Promise<void>;
+  loadInitFile(): Promise<StartOfTheFile>;
 }
 
 interface Surroundings {
@@ -44,13 +45,13 @@ export async function installFileEditor(
   const machine = socketMachine(machines);
   const feature = textFeature({ machine });
   await feature.install(editor);
-  installInitFile({ editor, machine });
+  const { loadAtStart } = installInitFile({ editor, machine });
   editor.registerParameterReader(
     "file",
     fileNameReader(onceItsMachinesAreNamed(machine, machines), () => knownHomeOf(machines)),
   );
   const waitForTheFiles = waitingFor(filesAreBack, machines.connection);
-  for (const name of ["find-file", "scratch-buffer", "edit-init-file"])
+  for (const name of ["find-file", "scratch-buffer", "edit-init-file", "load-init-file"])
     runOnceBack(editor, name, waitForTheFiles);
   editor.registerBufferKind(keepingUnsavedText(editor, machine));
   return {
@@ -66,6 +67,14 @@ export async function installFileEditor(
     whileChangingOnDisk: async (path, change) => {
       await filesAreBack;
       await whileChangingOnDisk(editor, path, change);
+    },
+    loadInitFile: async () => {
+      try {
+        return await loadAtStart();
+      } catch (error) {
+        editor.report(error);
+        return "over";
+      }
     },
   };
 }

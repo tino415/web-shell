@@ -1,12 +1,16 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import * as svelte from "svelte";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { ApiRoutes } from "../../../shared/protocol";
 import { startEditor, type Editor } from "../kernel";
 import { textFeature } from "../text";
 import { createFakeMachine, refuse, type FakeMachine } from "../text/fake-machine";
-import { findFile, type FileContext } from "../text/file-commands";
+import { restoreText } from "../text/text-kind";
+import { findFile, writeFile, type FileContext } from "../text/file-commands";
 import type { TextBuffer } from "../text/text-buffer.svelte";
 import example from "./init-example.lisp?raw";
-import { installInitFile } from "./init-file";
+import { installInitFile, type StartOfTheFile } from "./init-file";
+
+vi.mock("svelte", { spy: true });
 
 const folder = "/home/me/.config/web-shell";
 const path = `${folder}/init.lisp`;
@@ -16,7 +20,8 @@ class Disk {
   readonly files = new Map<string, { text: string; modifiedMs: number }>();
   readonly folders = new Set([folder]);
   readonly server: FakeMachine = createFakeMachine();
-  whileReading: () => void = () => {};
+  whileReading: () => void | Promise<void> = () => {};
+  whileWriting: () => void = () => {};
   private clock = 0;
 
   constructor() {
@@ -42,8 +47,8 @@ class Disk {
     return this.files.get(name)?.text;
   }
 
-  private read({ path: name }: { path: string }) {
-    this.whileReading();
+  private async read({ path: name }: { path: string }) {
+    await this.whileReading();
     if (this.folders.has(name)) refuse("is-a-directory", "a folder")();
     return { path: name, ...(this.files.get(name) ?? this.refuseAsMissing()) };
   }
@@ -51,6 +56,7 @@ class Disk {
   private write({ path: name, text }: WriteRequest) {
     if (!this.folders.has(name.slice(0, name.lastIndexOf("/")))) this.refuseAsMissing();
     this.put(name, text);
+    this.whileWriting();
     return { path: name, modifiedMs: this.clock };
   }
 
@@ -64,13 +70,15 @@ type WriteRequest = ApiRoutes["/api/files/write"]["request"];
 let disk: Disk;
 let editor: Editor;
 let context: FileContext;
+let loadAtStart: () => Promise<StartOfTheFile>;
 
 beforeEach(async () => {
   disk = new Disk();
   const { machine } = disk.server;
   editor = await startEditor({}, [textFeature({ machine })]);
   context = { editor, machine };
-  installInitFile(context);
+  localStorage.clear();
+  ({ loadAtStart } = installInitFile(context));
 });
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -228,6 +236,61 @@ describe("Load", () => {
     expect(disk.textOf(path)).toBe("(load-init-file)");
   });
 
+  it("runs what it saved when more is typed while it saves", async () => {
+    disk.put(path, "(defvar before t)");
+    await editor.runCommand("edit-init-file");
+    shownText().insertAtPoint("(defvar typed t)");
+    disk.whileWriting = () => shownText().insertAtPoint(";");
+    await editor.runCommand("load-init-file");
+    expect(editor.echo).toBe("Init file loaded");
+    expect(editor.lisp.isBound("typed")).toBe(true);
+    expect(editor.current?.modified).toBe(true);
+  });
+
+  it("writes an open file again that was deleted since", async () => {
+    disk.put(path, "(defvar mine t)");
+    await editor.runCommand("edit-init-file");
+    disk.files.clear();
+    await editor.runCommand("load-init-file");
+    expect(editor.echo).toBe("Init file loaded");
+    expect(disk.textOf(path)).toBe("(defvar mine t)");
+  });
+
+  it("knows the time of a file written again with the same text", async () => {
+    disk.put(path, "(defvar mine t)");
+    await editor.runCommand("edit-init-file");
+    disk.put(path, "(defvar mine t)");
+    await editor.runCommand("load-init-file");
+    expect(shownText().modifiedMs).toBe(disk.files.get(path)?.modifiedMs);
+  });
+
+  it("refuses on a copy saved elsewhere", async () => {
+    disk.put(path, "(defvar mine t)");
+    await editor.runCommand("edit-init-file");
+    disk.folders.add("/srv");
+    const target = { editor, buffer: editor.current!, text: shownText() };
+    await writeFile(context, target, "/srv/init.lisp");
+    await editor.runCommand("load-init-file");
+    expect(editor.echo).toBe(`Load runs ${path}, not this copy of it.`);
+    expect(editor.lisp.isBound("mine")).toBe(false);
+  });
+
+  it("says that a folder stands in the file's place", async () => {
+    disk.folders.add(path);
+    await editor.runCommand("load-init-file");
+    expect(editor.echo).toBe(`${path} is a folder`);
+  });
+
+  it("forgets the mistake once the text is another", async () => {
+    disk.put(path, mistake);
+    await editor.runCommand("edit-init-file");
+    await editor.runCommand("load-init-file");
+    shownText().insertAtPoint(";");
+    editor.clearEcho();
+    await editor.runCommand("edit-init-file");
+    expect(editor.echo).toBe("");
+  });
+
   it("says that there is no file yet", async () => {
     await editor.runCommand("load-init-file");
     expect(editor.echo).toBe("There is no init file yet. Menu, Init file opens an example.");
@@ -251,5 +314,149 @@ describe("Load", () => {
     await editor.runCommand("save-buffer");
     expect(disk.textOf(path)).toBe(`;${mistake}`);
     expect(load).not.toHaveBeenCalled();
+  });
+});
+
+describe("the start of the app", () => {
+  const mark = "web-shell.init-file-loading";
+  const skipped = "Init file skipped: it did not finish last time. Load tries it again.";
+
+  it("runs the file", async () => {
+    disk.put(path, example);
+    await loadAtStart();
+    expect(editor.lisp.describeFunction("disk-space")?.kind).toBe("command");
+    expect(editor.messages).toEqual([]);
+    expect(editor.buffers).toEqual([]);
+  });
+
+  it("says nothing about a file that is not there", async () => {
+    localStorage.setItem(mark, "true");
+    await loadAtStart();
+    expect(editor.messages).toEqual([]);
+    expect(localStorage.getItem(mark)).toBeNull();
+  });
+
+  it("says a mistake with its line, and the commands above it work", async () => {
+    disk.put(path, `(defcommand hello () (message "Hello"))\n${mistake}`);
+    await loadAtStart();
+    expect(editor.echo).toBe("init.lisp:4: Symbol's function definition is void: define-kye");
+    await editor.runCommand("hello");
+    expect(editor.echo).toBe("Hello");
+  });
+
+  it("says the line of a missing bracket, and nothing of the file works", async () => {
+    disk.put(path, "(defvar above t)\n(defvar open\n");
+    await loadAtStart();
+    expect(editor.echo).toBe("init.lisp:2: Missing )");
+    expect(editor.lisp.isBound("above")).toBe(false);
+  });
+
+  it("says the line of a keymap that leads back to itself", async () => {
+    disk.put(path, '(defvar above t)\n(define-key ctl-x-map "j" ctl-x-map)');
+    await loadAtStart();
+    expect(editor.echo).toBe("init.lisp:2: ctl-x-map would lead back to itself");
+  });
+
+  it("skips a file that did not finish, until Load has run it", async () => {
+    localStorage.setItem(mark, "true");
+    disk.put(path, "(defvar mine t)");
+    await loadAtStart();
+    expect(editor.echo).toBe(skipped);
+    expect(editor.lisp.isBound("mine")).toBe(false);
+    expect(localStorage.getItem(mark)).not.toBeNull();
+
+    editor.clearEcho();
+    await editor.runCommand("edit-init-file");
+    expect(editor.echo).toBe(skipped);
+    await editor.runCommand("load-init-file");
+    expect(editor.lisp.isBound("mine")).toBe(true);
+    expect(localStorage.getItem(mark)).toBeNull();
+  });
+
+  it("is marked while the file runs, and not after a success or a mistake", async () => {
+    const marks: (string | null)[] = [];
+    const look = () => void marks.push(localStorage.getItem(mark));
+    editor.lisp.defineFunction({ name: "look", doc: "", parameters: [], run: look });
+    disk.put(path, "(look)");
+    await loadAtStart();
+    expect(marks).toEqual(["true"]);
+    expect(localStorage.getItem(mark)).toBeNull();
+    disk.put(path, mistake);
+    await editor.runCommand("load-init-file");
+    expect(localStorage.getItem(mark)).toBeNull();
+  });
+
+  it("ends a file that never does by Quit, and is not marked after it", async () => {
+    disk.put(path, "(defvar above t)\n(while t)");
+    const loading = loadAtStart();
+    await vi.waitFor(() => expect(editor.loading).toBe(true));
+    await editor.runCommand("keyboard-quit");
+    await loading;
+    expect(editor.echo).toBe("init.lisp:2: Quit");
+    expect(localStorage.getItem(mark)).toBeNull();
+  });
+
+  it("stays marked when the page cannot be drawn after the file has run", async () => {
+    disk.put(path, "(defvar mine t)");
+    vi.mocked(svelte.tick).mockRejectedValueOnce(new Error("not drawn"));
+    await expect(loadAtStart()).rejects.toThrow("not drawn");
+    expect(localStorage.getItem(mark)).not.toBeNull();
+  });
+
+  it("says once why the file was not read", async () => {
+    disk.put(path, "(defvar mine t)");
+    const reason = `permission denied for ${path}`;
+    disk.whileReading = refuse("permission-denied", `Not read: ${reason}`);
+    await loadAtStart();
+    expect(editor.messages).toEqual([`Init file not read: ${reason}`]);
+  });
+
+  it("is not over while the server cannot be reached", async () => {
+    disk.put(path, "(defvar mine t)");
+    disk.whileReading = refuse("unreachable", "The server cannot be reached.");
+    expect(await loadAtStart()).toBe("unreachable");
+    disk.whileReading = () => {};
+    expect(await loadAtStart()).toBe("over");
+    expect(editor.lisp.isBound("mine")).toBe(true);
+  });
+
+  it("runs the file when the browser has no room for the mark", async () => {
+    disk.put(path, "(defvar mine t)");
+    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+    onTestFinished(() => setItem.mockRestore());
+    await loadAtStart();
+    expect(editor.lisp.isBound("mine")).toBe(true);
+  });
+
+  it("does not run the file again when Load did while it was read", async () => {
+    disk.put(path, '(message "ran")');
+    const { promise: isRead, resolve: read } = Promise.withResolvers<void>();
+    disk.whileReading = () => isRead;
+    const starting = loadAtStart();
+    await settle();
+    disk.whileReading = () => {};
+    await editor.runCommand("load-init-file");
+    read();
+    await starting;
+    expect(editor.messages.filter((message) => message === "ran")).toHaveLength(1);
+  });
+
+  it("runs what is on disk, not text that came back unsaved", async () => {
+    disk.put(path, "(defvar on-disk t)");
+    const draft = { name: "init.lisp", mode: "init-file-mode", path, point: 0 };
+    await restoreText(editor, context.machine, { ...draft, text: "(defvar draft t)" });
+    await loadAtStart();
+    expect(editor.lisp.isBound("on-disk")).toBe(true);
+    expect(editor.lisp.isBound("draft")).toBe(false);
+  });
+
+  it("runs nothing of another Lisp file opened at the same time", async () => {
+    disk.put(path, "(defvar mine t)");
+    disk.put("/srv/other.lisp", "(defvar other t)");
+    await Promise.all([loadAtStart(), findFile(context, "/srv/other.lisp")]);
+    expect(editor.lisp.isBound("mine")).toBe(true);
+    expect(editor.lisp.isBound("other")).toBe(false);
   });
 });
