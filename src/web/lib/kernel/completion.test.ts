@@ -29,6 +29,8 @@ describe("longestCommonPrefix", () => {
     [["a"], "a"],
     [[], ""],
     [["abc", "xyz"], ""],
+    [["~/📁 docs", "~/📝 notes"], "~/"],
+    [["~/📁 docs", "~/📁 dots"], "~/📁 do"],
   ])("of %j is %j", (texts, expected) => {
     expect(longestCommonPrefix(texts)).toBe(expected);
   });
