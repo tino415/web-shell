@@ -2,16 +2,8 @@ import type { Buffer, Editor, Mode } from "../kernel/contract";
 import { bindingsAfter, whereIs, type KeyBinding, type Keymap } from "../kernel/keymap";
 import { formatKeySequence, type KeySequence } from "../kernel/keys";
 import type { FunctionDescription, Parameter } from "../lisp/contract";
+import type { CalledFrom } from "./called-from";
 import type { ListRow } from "./list-content.svelte";
-
-export interface CalledFrom {
-  buffer: Buffer | undefined;
-  keymaps: readonly Keymap[];
-}
-
-export function calledFrom(editor: Editor): CalledFrom {
-  return { buffer: editor.current, keymaps: editor.activeKeymaps() };
-}
 
 export function bufferRows(editor: Editor): ListRow[] {
   return editor.buffers.map((buffer) => ({
