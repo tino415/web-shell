@@ -34,8 +34,8 @@ gate does not build the nix package: after a change to the lock file or to
 `file-editor.ts` the text buffers, loaded after the shell is on screen,
 `AppScreen.svelte` the screen. `Header.svelte` is the bar on top of every
 buffer, `MenuSheet.svelte` the menu of commands and `MenuDrawer.svelte` the
-drawer of machines and settings. The key row hides on a low screen only in a
-shell.
+drawer of machines and settings. The key row hides on a low screen in a shell,
+and in the other buffers only where it would leave no room for a line.
 
 ## What this app is not
 

@@ -84,7 +84,8 @@ into the command line. `C-x` therefore opens the frame's keys in the command
 line too, and Shift-Delete cuts there. `C-x k` closes the session, and asks
 first when a program runs in it, and `C-x t` opens a new one. The row hides
 while a running program has the keys, and in a shell on a screen too low for it.
-A file and a list keep it with the keyboard up.
+A file and a list keep it with the keyboard up, unless no line of text would fit
+beside it.
 
 The bar on top is one line. It names the buffer, with a dot while a file has
 text not saved yet, and then its mode, or the folder of a shell, cut at its left
