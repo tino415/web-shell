@@ -124,6 +124,20 @@ test("Open a folder walks folders and opens a file with no shell open", async ({
   await expect(heading(shell)).toHaveText("deep.txt");
 });
 
+test("The row that runs the row under the cursor ends, with no buffer open", async ({ shell }) => {
+  await closeEverySession(shell);
+  await expect(startScreen(shell)).toBeVisible();
+  await shell.keyboard.press("Control+h");
+  await shell.keyboard.press("c");
+  await shell.getByRole("searchbox", { name: "Filter" }).fill("list-run-row");
+  await shell.getByRole("option", { name: "list-run-row" }).click();
+  await shell
+    .getByRole("toolbar", { name: "Commands" })
+    .getByRole("button", { name: "Close" })
+    .click();
+  await expect(startScreen(shell)).toBeVisible();
+});
+
 test("`C-x C-f` with a folder opens it in Files", async ({ shell }) => {
   const folder = mkdtempSync(join(tmpdir(), "web-shell-start-"));
   writeFileSync(join(folder, "inside.txt"), "");

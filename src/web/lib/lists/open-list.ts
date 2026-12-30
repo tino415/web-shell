@@ -16,12 +16,17 @@ export function listContentOf(buffer: Buffer | undefined): ListContent | undefin
     : undefined;
 }
 
+const runningRows = new WeakSet<ListRow>();
+
 export async function runRow(editor: Editor, row: ListRow | undefined): Promise<void> {
-  if (row?.run === undefined) return;
+  if (row?.run === undefined || runningRows.has(row)) return;
+  runningRows.add(row);
   try {
     await row.run();
   } catch (error) {
     editor.report(error);
+  } finally {
+    runningRows.delete(row);
   }
 }
 
