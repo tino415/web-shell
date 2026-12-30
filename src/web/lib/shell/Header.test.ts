@@ -37,6 +37,8 @@ beforeEach(() => {
   onBuffers = vi.fn();
   header = render(Header, {
     shell,
+    atStart: false,
+    newVersionInMenu: false,
     menuOpen: false,
     filesOpen: false,
     onMenu: () => undefined,
@@ -63,9 +65,17 @@ async function greet(sessions: SessionSummary[]): Promise<void> {
 }
 
 describe("the Files button", () => {
-  it("is off without a session", async () => {
-    await greet([]);
+  it("is off until the server answers", async () => {
+    socket.closeFromServer();
+    await vi.advanceTimersByTimeAsync(0);
     expect(filesButton().disabled).toBe(true);
+  });
+
+  it("opens the files with no session", async () => {
+    await greet([]);
+    expect(filesButton().disabled).toBe(false);
+    await fireEvent.click(filesButton());
+    expect(onFiles).toHaveBeenCalledOnce();
   });
 
   it("opens the files of a session", async () => {
@@ -84,11 +94,30 @@ describe("the machine's name", () => {
     expect(onBuffers).toHaveBeenCalledOnce();
   });
 
+  it("gives its place to the name of the app on the start screen", async () => {
+    await greet([atHome]);
+    await header.rerender({ atStart: true });
+    expect(screen.getByRole("heading", { level: 1 }).textContent?.trim()).toBe("web-shell");
+    expect(screen.queryByLabelText("Directory /home/me")).toBeNull();
+  });
+
   it("gives its place to the name and the mode of a buffer that is no session", async () => {
     await greet([atHome]);
     await header.rerender({ otherBuffer: { name: "*Messages*", mode: "List" } });
     expect(screen.getByRole("heading", { level: 1 }).textContent?.trim()).toBe("*Messages*");
     expect(screen.getByText("List")).toBeTruthy();
     expect(screen.queryByLabelText("Directory /home/me")).toBeNull();
+  });
+});
+
+describe("the Menu button", () => {
+  const menuButton = () => screen.getByRole("button", { name: "Menu" });
+  const description = () =>
+    document.getElementById(menuButton().getAttribute("aria-describedby") ?? "")?.textContent;
+
+  it("wears a dot that says a new version is in the menu", async () => {
+    expect(description()).toBeUndefined();
+    await header.rerender({ newVersionInMenu: true });
+    expect(description()).toBe("A new version is ready.");
   });
 });

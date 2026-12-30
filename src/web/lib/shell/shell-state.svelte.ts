@@ -33,6 +33,7 @@ export class ShellState {
   targets = $state.raw<TargetSummary[]>([]);
   sessions = $state.raw<SessionSummary[]>([]);
   sessionId = $state<SessionId | undefined>(undefined);
+  awaitedSessionId = $state<SessionId | undefined>(undefined);
   notice = $state<string | undefined>(undefined);
   terminalSize = $state.raw<TerminalSize>(defaultTerminalSize);
   startingOn = $state.raw<ReadonlySet<string>>(new Set());
@@ -41,12 +42,13 @@ export class ShellState {
   composerLine = $state("");
   readonly blocks: BlockStore;
   private readonly connection: Connection;
-  private readonly memory: SessionMemory;
+  readonly memory: SessionMemory;
   private readonly sizesWhenLeft = new Map<SessionId, TerminalSize>();
 
   constructor(options: ShellStateOptions) {
     this.connection = options.connection;
     this.memory = options.memory;
+    this.awaitedSessionId = this.memory.recall();
     this.blocks = new BlockStore(options.renderer);
     this.connection.onStatus((status) => this.statusChanged(status));
     this.connection.onMessage((message) => this.receive(message));
@@ -116,7 +118,6 @@ export class ShellState {
     if (sessionId !== this.sessionId) this.rememberSizeOfTheSessionLeft();
     this.blocks.clear();
     this.sessionId = sessionId;
-    this.memory.remember(sessionId);
     await this.attempt("Could not open the session", () => this.connection.attach(sessionId));
   }
 
@@ -164,13 +165,13 @@ export class ShellState {
     return entries;
   }
 
-  async browse(sessionId: SessionId, path: string): Promise<DirectoryReading> {
-    const { reading } = await this.connection.request({ type: "browse", sessionId, path });
+  async browse(targetId: string, path: string): Promise<DirectoryReading> {
+    const { reading } = await this.connection.request({ type: "browse", targetId, path });
     return reading;
   }
 
-  async readFile(sessionId: SessionId, path: string): Promise<FileReading> {
-    const { reading } = await this.connection.request({ type: "readFile", sessionId, path });
+  async readFile(targetId: string, path: string): Promise<FileReading> {
+    const { reading } = await this.connection.request({ type: "readFile", targetId, path });
     return reading;
   }
 
@@ -212,7 +213,7 @@ export class ShellState {
       case "ready":
         this.targets = message.targets;
         this.sessions = message.sessions;
-        if (this.connection.attachedSessionId === undefined) void this.chooseSession();
+        if (this.connection.attachedSessionId === undefined) this.bringTheSessionBack();
         return;
       case "targetChanged":
         return this.targetChanged(message.target);
@@ -272,24 +273,13 @@ export class ShellState {
     this.targets = upsert(this.targets, target);
   }
 
-  private async chooseSession(): Promise<void> {
-    const chosen = this.sessionToOpen();
-    if (chosen) return this.openSession(chosen.id);
+  private bringTheSessionBack(): void {
+    const wanted = this.sessionId ?? this.awaitedSessionId;
+    const session = this.sessions.find(({ id }) => id === wanted);
+    if (session) return void this.openSession(session.id);
+    this.awaitedSessionId = undefined;
     this.blocks.clear();
     this.sessionId = undefined;
-    const target = this.targets.find((target) => target.kind === "local") ?? this.targets[0];
-    if (target) await this.newSession(target.id);
-    else this.tell("The server has no machine to run commands on.");
-  }
-
-  private sessionToOpen(): SessionSummary | undefined {
-    const remembered = this.memory.recall();
-    const byNewest = [...this.sessions].sort((a, b) => b.createdAt - a.createdAt);
-    return (
-      byNewest.find((session) => session.id === this.sessionId) ??
-      byNewest.find((session) => session.id === remembered) ??
-      byNewest[0]
-    );
   }
 
   private sessionClosed(sessionId: SessionId): void {
@@ -299,8 +289,6 @@ export class ShellState {
     this.connection.detach();
     this.blocks.clear();
     this.sessionId = undefined;
-    this.memory.remember(undefined);
-    void this.chooseSession();
   }
 
   private waitingPoint(): WaitingPoint {
@@ -313,7 +301,7 @@ export class ShellState {
   }
 
   private stayInTheOpenSession(created: SessionSummary): void {
-    this.tell(readyInTheMenu(this.targetOf(created)));
+    this.tell(readyUnderBuffers(this.targetOf(created)));
     this.takeTheOutputBackFrom(created);
   }
 
@@ -350,8 +338,8 @@ interface WaitingPoint {
   line: string;
 }
 
-function readyInTheMenu(target: TargetSummary | undefined): string {
-  return `The session on ${target?.label ?? "the machine"} is ready in the menu.`;
+export function readyUnderBuffers(target: TargetSummary | undefined): string {
+  return `The session on ${target?.label ?? "the machine"} is ready under Buffers.`;
 }
 
 function upsert<T extends { id: string }>(items: T[], item: T): T[] {

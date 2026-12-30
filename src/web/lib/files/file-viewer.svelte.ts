@@ -1,5 +1,4 @@
 import type { BrowsedEntry, FileReading, UnreadReason } from "../../../shared/files";
-import type { SessionId } from "../../../shared/protocol";
 import {
   defaultTiming,
   LatestRequest,
@@ -19,15 +18,15 @@ export class FileViewerState {
   #file = $state.raw<BrowsedEntry | undefined>();
   #folder = $state("/");
   #files = $state.raw<BrowsedEntry[]>([]);
-  #sessionId: SessionId | undefined;
+  #targetId: string | undefined;
   #turns: OneAtATime<string, FileReading> = oneAtATime(() => {
-    throw new Error("no session is open");
+    throw new Error("no machine is open");
   });
   readonly #request: LatestRequest<string, FileReading>;
   readonly #content = $derived.by(() => this.#currentContent());
 
   constructor(
-    private readonly readFile: (sessionId: SessionId, path: string) => Promise<FileReading>,
+    private readonly readFile: (targetId: string, path: string) => Promise<FileReading>,
     timing: RequestTiming = defaultTiming,
   ) {
     this.#request = new LatestRequest((path) => this.#turns.ask(path), timing);
@@ -49,10 +48,10 @@ export class FileViewerState {
     return this.#content;
   }
 
-  open(sessionId: SessionId, folder: string, files: BrowsedEntry[], file: BrowsedEntry): void {
-    if (sessionId !== this.#sessionId) {
-      this.#sessionId = sessionId;
-      this.#turns = oneAtATime((path) => this.readFile(sessionId, path));
+  open(targetId: string, folder: string, files: BrowsedEntry[], file: BrowsedEntry): void {
+    if (targetId !== this.#targetId) {
+      this.#targetId = targetId;
+      this.#turns = oneAtATime((path) => this.readFile(targetId, path));
     }
     this.#folder = folder;
     this.#files = files;

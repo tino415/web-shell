@@ -6,24 +6,64 @@ import { textFeature } from "../text";
 import { readFile, resolvePath, type FileContext } from "../text/file-commands";
 import { createTextBuffer, textContentOf } from "../text/text-buffers";
 import { textBufferKind, type SavedText } from "../text/text-kind";
+import { serverIsUnreachable } from "./shell-feature";
 
 export interface FileEditor {
   views: Record<string, BufferView>;
   open(path: string, isStillWanted: () => boolean): Promise<boolean>;
 }
 
+interface Surroundings {
+  machines: MachinesOverSocket;
+  filesAreBack: Promise<void>;
+}
+
 export async function installFileEditor(
   editor: Editor,
-  machines: MachinesOverSocket,
+  { machines, filesAreBack }: Surroundings,
 ): Promise<FileEditor> {
   const machine = socketMachine(machines);
   const feature = textFeature({ machine });
   await feature.install(editor);
+  const waitForTheFiles = waitingFor(filesAreBack, machines.connection);
+  for (const name of ["find-file", "scratch-buffer"]) runOnceBack(editor, name, waitForTheFiles);
   editor.registerBufferKind(keepingUnsavedText(editor, machine));
   return {
     views: feature.views ?? {},
-    open: (path, isStillWanted) => openExisting({ editor, machine }, path, isStillWanted),
+    open: async (path, isStillWanted) => {
+      await filesAreBack;
+      return isStillWanted() && openExisting({ editor, machine }, path, isStillWanted);
+    },
   };
+}
+
+function waitingFor(
+  filesAreBack: Promise<void>,
+  connection: MachinesOverSocket["connection"],
+): () => Promise<void> {
+  let areBack = false;
+  void filesAreBack.then(() => (areBack = true));
+  return async () => {
+    if (!areBack && connection.currentStatus.kind === "waiting")
+      throw new LispError("user-error", serverIsUnreachable);
+    await filesAreBack;
+  };
+}
+
+function runOnceBack(editor: Editor, name: string, waitForTheFiles: () => Promise<void>): void {
+  const { lisp } = editor;
+  const [opens, described] = [lisp.functionNamed(name)!, lisp.describeFunction(name)!];
+  lisp.defineFunction({
+    ...described,
+    interactive: true,
+    run: async (...args) => {
+      const shownBefore = editor.current;
+      await waitForTheFiles();
+      const { current } = editor;
+      const userMovedOn = current !== shownBefore && current?.kind !== "text";
+      return userMovedOn ? null : lisp.call(opens, args);
+    },
+  });
 }
 
 async function openExisting(

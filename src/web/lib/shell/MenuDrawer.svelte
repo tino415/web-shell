@@ -24,12 +24,23 @@
     buildId: string;
     textSize: TextSize;
     slideList: SlideList;
+    offersNewVersion: boolean;
     bufferOf(sessionId: SessionId): Buffer | undefined;
     onCommand(name: string, ...args: LispValue[]): Promise<void>;
     onClose(): void;
   }
 
-  let { shell, open, buildId, textSize, slideList, bufferOf, onCommand, onClose }: Props = $props();
+  let {
+    shell,
+    open,
+    buildId,
+    textSize,
+    slideList,
+    offersNewVersion,
+    bufferOf,
+    onCommand,
+    onClose,
+  }: Props = $props();
 
   let dialog: HTMLDialogElement;
 
@@ -96,6 +107,11 @@
   onclick={closeOnBackdrop}
 >
   <div class="panel">
+    {#if offersNewVersion}
+      <button type="button" class="new-version" onclick={() => leaveWith("reload-app")}>
+        Reload to the new version
+      </button>
+    {/if}
     <div class="top">
       <h2>Sessions</h2>
       <button type="button" class="close" aria-label="Close the menu" onclick={onClose}>✕</button>
@@ -296,6 +312,7 @@
   }
 
   .new,
+  .new-version,
   .command,
   .logout {
     inline-size: 100%;
@@ -304,7 +321,8 @@
     text-align: start;
   }
 
-  .new {
+  .new,
+  .new-version {
     color: var(--color-accent);
   }
 

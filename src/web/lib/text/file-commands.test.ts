@@ -88,6 +88,19 @@ describe("find-file", () => {
     expect(fake.messages).toEqual(["(New file)"]);
   });
 
+  it("starts in the home folder when no buffer is on screen", async () => {
+    const { fake, server, context } = setup();
+    server.answer("/api/machine", () => ({ home: "/home/u", user: "u", host: "h", shell: "sh" }));
+    server.answer("/api/files/read", () => ({
+      path: "/home/u/notes.org",
+      text: "",
+      modifiedMs: 1,
+    }));
+    expect(fake.editor.current).toBeUndefined();
+    await findFile(context, "notes.org");
+    expect(fake.editor.current!.path).toBe("/home/u/notes.org");
+  });
+
   it("hands a folder to open-directory when it exists", async () => {
     const { fake, server, context } = setup();
     server.answer("/api/files/read", refuse("is-a-directory", "The path is a folder."));

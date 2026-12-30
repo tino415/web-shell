@@ -2,6 +2,7 @@ import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import { WebSocket, WebSocketServer } from "ws";
 import { emptyCompletion } from "../../../shared/completion";
+import type { DirectoryReading, FileReading } from "../../../shared/files";
 import type {
   ClientMessage,
   RequestId,
@@ -240,15 +241,24 @@ export class SocketHub {
   }
 
   private async browse(client: Client, message: MessageOfType<"browse">): Promise<void> {
-    const target = this.options.sessions.targetOfSession(message.sessionId);
-    const reading = await target.browseDirectory(message.path);
+    const target = await this.targetToRead(message.targetId);
+    const reading: DirectoryReading = target
+      ? await target.browseDirectory(message.path)
+      : { opened: false, reason: "notConnected" };
     this.send(client, { type: "browsed", requestId: message.requestId, reading });
   }
 
   private async readFile(client: Client, message: MessageOfType<"readFile">): Promise<void> {
-    const target = this.options.sessions.targetOfSession(message.sessionId);
-    const reading = await target.readFile(message.path);
+    const target = await this.targetToRead(message.targetId);
+    const reading: FileReading = target
+      ? await target.readFile(message.path)
+      : { read: false, reason: "notConnected" };
     this.send(client, { type: "fileRead", requestId: message.requestId, reading });
+  }
+
+  private async targetToRead(targetId: string): Promise<Target | undefined> {
+    const { sessions } = this.options;
+    return sessions.targetWithSession(targetId) ?? sessions.connectedTarget(targetId);
   }
 
   private async statFile(client: Client, message: MessageOfType<"statFile">): Promise<void> {

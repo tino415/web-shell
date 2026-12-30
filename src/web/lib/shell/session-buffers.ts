@@ -7,16 +7,22 @@ import type { ShellState } from "./shell-state.svelte";
 
 export const shellKind = "shell";
 
-export function isSessionBuffer(buffer: Buffer | undefined): boolean {
+export function isSessionBuffer(
+  buffer: Buffer | undefined,
+): buffer is Buffer & { kind: typeof shellKind } {
   return buffer?.kind === shellKind;
 }
 
+interface OpenSession {
+  buffer: Buffer;
+  targetId: string;
+}
+
 export class SessionBuffers {
-  readonly #buffers = new Map<SessionId, Buffer>();
+  readonly #open = new Map<SessionId, OpenSession>();
   readonly #closing = new Set<SessionId>();
   #sessionBefore: SessionId | undefined;
   #shownBefore: Buffer | undefined;
-  #sessionLeftTheScreen = false;
 
   constructor(
     readonly editor: Editor,
@@ -34,7 +40,7 @@ export class SessionBuffers {
   }
 
   bufferOf(sessionId: SessionId | undefined): Buffer | undefined {
-    return sessionId === undefined ? undefined : this.#buffers.get(sessionId);
+    return sessionId === undefined ? undefined : this.#open.get(sessionId)?.buffer;
   }
 
   showSession(): void {
@@ -43,28 +49,35 @@ export class SessionBuffers {
   }
 
   keepInStep(): void {
-    this.#dropClosedSessions();
+    if (this.editor.current !== this.#shownBefore) this.#rememberWhatIsShown();
+    this.#dropEndedSessions();
     this.#addNewSessions();
     if (!this.editor.busy) this.#nameSessions();
     this.#agreeOnTheSession();
     this.#sessionBefore = this.shell.sessionId;
     this.#shownBefore = this.editor.current;
+    if (this.#shownBefore) this.shell.awaitedSessionId = undefined;
   }
 
-  #dropClosedSessions(): void {
-    const open = new Set(this.shell.sessions.map((session) => session.id));
-    const closed = [...this.#buffers].filter(([sessionId]) => !open.has(sessionId));
-    for (const [sessionId, buffer] of closed) {
-      this.#sessionLeftTheScreen ||= buffer === this.editor.current;
-      this.#buffers.delete(sessionId);
+  #rememberWhatIsShown(): void {
+    const { current } = this.editor;
+    this.shell.memory.remember(isSessionBuffer(current) ? sessionIdOf(current) : undefined);
+  }
+
+  #dropEndedSessions(): void {
+    const listed = new Set(this.shell.sessions.map((session) => session.id));
+    const ended = [...this.#open].filter(([sessionId]) => !listed.has(sessionId));
+    for (const [sessionId, { buffer, targetId }] of ended) {
+      this.#open.delete(sessionId);
       this.editor.kill(buffer);
+      this.editor.message(`The shell on ${labelOf(targetId, this.shell)} has ended.`);
     }
   }
 
   #addNewSessions(): void {
     const names = sessionNames(this.shell);
     for (const session of oldestFirst(this.shell.sessions).reverse()) {
-      if (this.#buffers.has(session.id) || this.#closing.has(session.id)) continue;
+      if (this.#open.has(session.id) || this.#closing.has(session.id)) continue;
       const buffer = this.editor.createBuffer({
         kind: shellKind,
         name: names.get(session.id)!,
@@ -72,14 +85,14 @@ export class SessionBuffers {
         content: session.id,
         directory: directoryOf(session, this.shell),
       });
-      this.#buffers.set(session.id, buffer);
+      this.#open.set(session.id, { buffer, targetId: session.targetId });
     }
   }
 
   #nameSessions(): void {
     const names = sessionNames(this.shell);
     for (const session of this.shell.sessions) {
-      const buffer = this.#buffers.get(session.id);
+      const buffer = this.bufferOf(session.id);
       if (!buffer) continue;
       buffer.name = names.get(session.id)!;
       buffer.directory = directoryOf(session, this.shell);
@@ -89,18 +102,13 @@ export class SessionBuffers {
   #agreeOnTheSession(): void {
     const { current } = this.editor;
     const { sessionId } = this.shell;
-    const switched = current !== this.#shownBefore;
-    const switchedByChoice = switched && this.#isOpen(this.#shownBefore);
-    const openedAnother = sessionId !== this.#sessionBefore && isSessionBuffer(current);
-    if (switchedByChoice) this.#sessionLeftTheScreen = false;
-    if (current === undefined || openedAnother) this.showSession();
-    else if (switched && isSessionBuffer(current)) this.#openSessionOf(current);
-    else if (this.#sessionLeftTheScreen) this.showSession();
-    if (isSessionBuffer(this.editor.current)) this.#sessionLeftTheScreen = false;
-  }
-
-  #isOpen(buffer: Buffer | undefined): boolean {
-    return buffer !== undefined && this.editor.buffers.includes(buffer);
+    const openedAnother = sessionId !== undefined && sessionId !== this.#sessionBefore;
+    if (openedAnother && (current === undefined || isSessionBuffer(current))) {
+      this.showSession();
+      if (sessionId !== this.shell.awaitedSessionId) this.#rememberWhatIsShown();
+    } else if (current !== this.#shownBefore && isSessionBuffer(current)) {
+      this.#openSessionOf(current);
+    }
   }
 
   #openSessionOf(buffer: Buffer): void {
@@ -116,8 +124,7 @@ export class SessionBuffers {
   async #closeSessionOf(buffer: Buffer): Promise<void> {
     const sessionId = sessionIdOf(buffer);
     if (this.bufferOf(sessionId) !== buffer) return;
-    this.#sessionLeftTheScreen ||= buffer === this.#shownBefore;
-    this.#buffers.delete(sessionId);
+    this.#open.delete(sessionId);
     this.#closing.add(sessionId);
     await this.shell.closeSession(sessionId);
     this.#closing.delete(sessionId);
@@ -127,6 +134,10 @@ export class SessionBuffers {
 
 function sessionIdOf(buffer: Buffer): SessionId {
   return buffer.content as SessionId;
+}
+
+function labelOf(targetId: string, { targets }: ShellState): string {
+  return targets.find(({ id }) => id === targetId)?.label ?? targetId;
 }
 
 function directoryOf(session: SessionSummary, shell: ShellState): string {

@@ -17,7 +17,7 @@ const older: SessionSummary = { id: "s-old", targetId: "local", cwd: "/old", cre
 const newer: SessionSummary = { id: "s-new", targetId: "local", cwd: "/new", createdAt: 2 };
 
 class MemoryInTest implements SessionMemory {
-  constructor(public sessionId: string | undefined = undefined) {}
+  constructor(public sessionId: string | undefined) {}
   recall() {
     return this.sessionId;
   }
@@ -50,19 +50,23 @@ describe("ShellState", () => {
 
   beforeEach(() => {
     vi.useFakeTimers();
+    startRemembering("s-new");
+  });
+
+  function startRemembering(sessionId: string | undefined): void {
     sockets = new FakeSockets();
     connection = new Connection({
       url: "ws://shell/ws",
       openSocket: sockets.openSocket,
       isLoggedIn: async () => true,
     });
-    memory = new MemoryInTest();
+    memory = new MemoryInTest(sessionId);
     shell = new ShellState({
       connection,
       memory,
       renderer: { render: async (data, size) => plainOutput(data, size.cols) },
     });
-  });
+  }
 
   afterEach(() => {
     connection.stop();
@@ -92,18 +96,11 @@ describe("ShellState", () => {
     socket.receive({ type: "sessionReplayed", sessionId: session.id });
   }
 
-  it("creates a session on the local machine when there is none, without asking", async () => {
+  it("starts no session by itself when the server has none", async () => {
     const socket = await connect([]);
-    const create = socket.lastSent();
-    expect(create).toMatchObject({ type: "createSession", targetId: "local" });
-
-    const created: SessionSummary = { id: "s1", targetId: "local", cwd: "/home/me", createdAt: 5 };
-    socket.receive({ type: "sessionCreated", requestId: requestIdOf(create), session: created });
-    await vi.advanceTimersByTimeAsync(0);
-
-    expect(socket.lastSent()).toMatchObject({ type: "attachSession", sessionId: "s1" });
-    expect(shell.session).toEqual(created);
-    expect(memory.sessionId).toBe("s1");
+    expect(socket.sent).toEqual([]);
+    expect(shell.session).toBeUndefined();
+    expect(shell.notice).toBeUndefined();
   });
 
   it("is starting on a machine until its session opens, and keeps why it could not", async () => {
@@ -185,7 +182,7 @@ describe("ShellState", () => {
       await startOnFarWhile(() => (shell.composerLine = "git ch"));
       expect(shell.sessionId).toBe("s-new");
       expect(shell.sessions.map((session) => session.id)).toContain("s-far");
-      expect(shell.notice).toBe("The session on far is ready in the menu.");
+      expect(shell.notice).toBe("The session on far is ready under Buffers.");
     });
 
     it("stays in the list with a notice when the user has opened another session", async () => {
@@ -194,7 +191,7 @@ describe("ShellState", () => {
         attachAnswer(socket, older);
       });
       expect(shell.sessionId).toBe("s-old");
-      expect(shell.notice).toBe("The session on far is ready in the menu.");
+      expect(shell.notice).toBe("The session on far is ready under Buffers.");
     });
 
     it("leaves the server sending the output of the session on screen", async () => {
@@ -207,15 +204,26 @@ describe("ShellState", () => {
     });
   });
 
-  it("opens the session this browser had open before", async () => {
-    memory.sessionId = "s-old";
+  it("opens the session this browser had on screen before", async () => {
+    startRemembering("s-old");
+    expect(shell.awaitedSessionId).toBe("s-old");
     const socket = await connect([older, newer]);
     expect(socket.lastSent()).toMatchObject({ type: "attachSession", sessionId: "s-old" });
   });
 
-  it("opens the newest session when it remembers none", async () => {
+  it("opens no other session when the remembered one is gone", async () => {
+    startRemembering("s-gone");
     const socket = await connect([older, newer]);
-    expect(socket.lastSent()).toMatchObject({ type: "attachSession", sessionId: "s-new" });
+    expect(socket.sent).toEqual([]);
+    expect(shell.session).toBeUndefined();
+    expect(shell.awaitedSessionId).toBeUndefined();
+  });
+
+  it("opens no session when it remembers none", async () => {
+    startRemembering(undefined);
+    const socket = await connect([older, newer]);
+    expect(socket.sent).toEqual([]);
+    expect(shell.session).toBeUndefined();
   });
 
   it("runs a line in the open session with the size of the block list", async () => {
@@ -280,12 +288,27 @@ describe("ShellState", () => {
     expect(shell.session?.cwd).toBe("/tmp");
   });
 
-  it("opens another session when the open one is closed", async () => {
+  it("opens no other session when the open one is closed, and remembers it still", async () => {
     const socket = await connect([older, newer]);
     attachAnswer(socket, newer);
     socket.receive({ type: "sessionClosed", sessionId: "s-new" });
     await vi.advanceTimersByTimeAsync(0);
-    expect(socket.lastSent()).toMatchObject({ type: "attachSession", sessionId: "s-old" });
+    expect(socket.sent.map((message) => message.type)).toEqual(["attachSession"]);
+    expect(shell.sessionId).toBeUndefined();
+    expect(memory.sessionId).toBe("s-new");
+  });
+
+  it("opens no other session when the open one is gone after a reconnect", async () => {
+    const first = await connect([older, newer]);
+    attachAnswer(first, newer);
+    first.closeFromServer(1006);
+    await vi.advanceTimersByTimeAsync(1000);
+    const second = sockets.latest();
+    second.open();
+    second.receive({ type: "ready", user: "me", targets: [local], sessions: [older] });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(second.sent).toEqual([]);
+    expect(shell.sessionId).toBeUndefined();
   });
 
   it("resizes a program of the session it just left", async () => {

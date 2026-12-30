@@ -38,6 +38,14 @@ async function createSession(client: TestClient): Promise<SessionSummary> {
   return (await client.waitFor("sessionCreated")).session;
 }
 
+async function connectBesideNas(): Promise<{ client: TestClient; nas: FakeTarget }> {
+  const nas = new FakeTarget("ssh:nas", "ssh");
+  await server.close();
+  server = await startTestServer({ options: { targets: [server.target, nas] } });
+  cookie = await server.enrolledLogin();
+  return { client: await connect(), nas };
+}
+
 describe("the upgrade", () => {
   const socketUrl = () => server.url.replace("http", "ws") + websocketPath;
 
@@ -145,11 +153,7 @@ describe("files of a machine", () => {
   });
 
   test("a save reaches a machine that has no open session", async () => {
-    const nas = new FakeTarget("ssh:nas", "ssh");
-    await server.close();
-    server = await startTestServer({ options: { targets: [server.target, nas] } });
-    cookie = await server.enrolledLogin();
-    const client = await connect();
+    const { client, nas } = await connectBesideNas();
     client.send({ type: "connectTarget", requestId: "connect", targetId: nas.id });
     await client.waitFor("ok");
 
@@ -167,11 +171,7 @@ describe("files of a machine", () => {
   });
 
   test("a save to a machine that is not connected says so and connects nothing", async () => {
-    const nas = new FakeTarget("ssh:nas", "ssh");
-    await server.close();
-    server = await startTestServer({ options: { targets: [server.target, nas] } });
-    cookie = await server.enrolledLogin();
-    const client = await connect();
+    const { client, nas } = await connectBesideNas();
 
     client.send({
       type: "writeTextFile",
@@ -206,6 +206,64 @@ describe("files of a machine", () => {
     expect(await client.waitFor("textFileWritten")).toMatchObject({
       writing: { done: false, failure: "notConnected" },
     });
+  });
+
+  test("a folder and a file of the server's own machine are read without a session", async () => {
+    const client = await connect();
+    const folder: DirectoryReading = { opened: true, entries: [], truncated: false };
+    const text: FileReading = { read: true, text: "one", truncated: false };
+    server.target.readings.set("/srv", folder);
+    server.target.files.set("/srv/a.txt", text);
+
+    client.send({ type: "browse", requestId: "browse", targetId: "local", path: "/srv" });
+    expect((await client.waitFor("browsed")).reading).toEqual(folder);
+    client.send({ type: "readFile", requestId: "read", targetId: "local", path: "/srv/a.txt" });
+    expect((await client.waitFor("fileRead")).reading).toEqual(text);
+    expect(server.target.openedSessions).toEqual([]);
+  });
+
+  test("a machine with no session that is not connected is refused and connects nothing", async () => {
+    const { client, nas } = await connectBesideNas();
+
+    client.send({ type: "browse", requestId: "browse", targetId: nas.id, path: "/" });
+    expect((await client.waitFor("browsed")).reading).toEqual({
+      opened: false,
+      reason: "notConnected",
+    });
+    client.send({ type: "readFile", requestId: "read", targetId: nas.id, path: "/a" });
+    expect((await client.waitFor("fileRead")).reading).toEqual({
+      read: false,
+      reason: "notConnected",
+    });
+    expect(nas.connectCalls).toBe(0);
+  });
+
+  test("a machine with a session is asked itself after its connection dropped", async () => {
+    const { client, nas } = await connectBesideNas();
+    client.send({ type: "createSession", requestId: "create", targetId: nas.id });
+    await client.waitFor("sessionCreated");
+    const folder: DirectoryReading = { opened: true, entries: [], truncated: false };
+    const text: FileReading = { read: true, text: "one", truncated: false };
+    nas.readings.set("/", folder);
+    nas.files.set("/a", text);
+    nas.changeStatus("disconnected");
+
+    client.send({ type: "browse", requestId: "browse", targetId: nas.id, path: "/" });
+    expect((await client.waitFor("browsed")).reading).toEqual(folder);
+    client.send({ type: "readFile", requestId: "read", targetId: nas.id, path: "/a" });
+    expect((await client.waitFor("fileRead")).reading).toEqual(text);
+  });
+
+  test("a machine lost while it reads a folder fails the request", async () => {
+    const client = await connect();
+    server.target.browseDirectory = async () => {
+      server.target.changeStatus("disconnected");
+      throw new Error("the agent exited");
+    };
+
+    client.send({ type: "browse", requestId: "browse", targetId: "local", path: "/" });
+
+    expect(await client.waitFor("failed")).toMatchObject({ message: "the agent exited" });
   });
 
   test("a machine nobody knows fails the request", async () => {
@@ -259,7 +317,7 @@ describe("sessions and blocks over the socket", () => {
     };
     server.target.readings.set("/", reading);
 
-    client.send({ type: "browse", requestId: "browse", sessionId: session.id, path: "/" });
+    client.send({ type: "browse", requestId: "browse", targetId: "local", path: "/" });
 
     expect(await client.waitFor("browsed")).toEqual({
       type: "browsed",
@@ -274,7 +332,7 @@ describe("sessions and blocks over the socket", () => {
     const reading: FileReading = { read: true, text: "<batch/>\n", truncated: false };
     server.target.files.set("/a.xml", reading);
 
-    client.send({ type: "readFile", requestId: "read", sessionId: session.id, path: "/a.xml" });
+    client.send({ type: "readFile", requestId: "read", targetId: "local", path: "/a.xml" });
 
     expect(await client.waitFor("fileRead")).toEqual({
       type: "fileRead",
@@ -692,7 +750,7 @@ describe("liveness", () => {
     const session = await createSession(client);
     server.clock.advance(31 * 24 * 60 * 60_000);
 
-    client.send({ type: "browse", requestId: "browse", sessionId: session.id, path: "/" });
+    client.send({ type: "browse", requestId: "browse", targetId: "local", path: "/" });
 
     expect(await client.waitForClose()).toBe(loggedOutCloseCode);
     expect(client.ofType("browsed")).toEqual([]);
@@ -703,7 +761,7 @@ describe("liveness", () => {
     const session = await createSession(client);
     server.clock.advance(31 * 24 * 60 * 60_000);
 
-    client.send({ type: "readFile", requestId: "read", sessionId: session.id, path: "/a.xml" });
+    client.send({ type: "readFile", requestId: "read", targetId: "local", path: "/a.xml" });
 
     expect(await client.waitForClose()).toBe(loggedOutCloseCode);
     expect(client.ofType("fileRead")).toEqual([]);

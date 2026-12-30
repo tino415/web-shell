@@ -17,4 +17,9 @@ describe("placesOf", () => {
     const places = placesOf({ sessionDirectory: "/srv", home: undefined, visited: [] });
     expect(places.map((place) => place.label)).toEqual(["This session's folder", "Root"]);
   });
+
+  it("has no session's folder without a session on the machine", () => {
+    const places = placesOf({ sessionDirectory: undefined, home: "/home/dev", visited: ["/srv"] });
+    expect(places.map((place) => place.label)).toEqual(["Home", "Root", "srv"]);
+  });
 });

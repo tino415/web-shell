@@ -1,5 +1,4 @@
 <script lang="ts">
-  import type { AppUpdate } from "../app/app-update.svelte";
   import type { Connection } from "../connection/connection";
   import { unreachableSentence } from "./connection-label";
   import DockRow from "./DockRow.svelte";
@@ -8,10 +7,9 @@
   interface Props {
     shell: ShellState;
     connection: Connection;
-    update: AppUpdate;
   }
 
-  let { shell, connection, update }: Props = $props();
+  let { shell, connection }: Props = $props();
 
   let now = $state(Date.now());
 
@@ -22,9 +20,6 @@
   });
 </script>
 
-{#if update.ready}
-  <DockRow text="A new version is ready." action="Reload" onAction={() => void update.reload()} />
-{/if}
 {#if shell.serverUnreachable}
   <DockRow
     text={unreachableSentence(shell.status, now)}

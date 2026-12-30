@@ -1,7 +1,11 @@
+import type { Connection } from "../connection/connection";
+import type { FolderToOpen } from "../files/folder-to-open";
+import { resolvePathFrom } from "../files/resolve-path";
 import { completionFrom, type Candidate, type Editor, type Feature } from "../kernel";
 import { yOrNo } from "../kernel/parameter-readers";
 import { LispError, type NativeFunction } from "../lisp/contract";
 import type { LispValue } from "../lisp/values";
+import { placeOf, socketMachine } from "../machine/socket-machine";
 import { slideLists, type SlideList } from "../picker/slide-list";
 import { textSizes, type TextSize } from "../terminal/text-size";
 import type { TargetSummary } from "../../../shared/machine";
@@ -9,16 +13,24 @@ import { machineStatus } from "./machine-status";
 import type { UnsavedText } from "./saved-buffers";
 import { isSessionBuffer, SessionBuffers } from "./session-buffers";
 import shellSource from "./shell.lisp?raw";
-import type { ShellState } from "./shell-state.svelte";
+import { readyUnderBuffers, type ShellState } from "./shell-state.svelte";
 
 export interface ShellFeatureOptions {
   shell: ShellState;
+  connection: Pick<Connection, "request" | "currentStatus">;
   onInstalled(buffers: SessionBuffers): void;
   onTextSize(size: TextSize): void;
   onSlideList(list: SlideList): void;
+  onOpenFolder(folder: FolderToOpen): void;
+  fileEditorLoaded(): Promise<boolean>;
   onLogOut(): Promise<void>;
   unsavedInBrowser(): UnsavedText[];
 }
+
+export const editorDidNotLoad =
+  "The editor did not load, so files open to read only. Reload to try again.";
+
+export const serverIsUnreachable = "The server cannot be reached. Try again once it is.";
 
 export function shellFeature(options: ShellFeatureOptions): Feature {
   return {
@@ -26,7 +38,7 @@ export function shellFeature(options: ShellFeatureOptions): Feature {
     install: async (editor) => {
       const buffers = new SessionBuffers(editor, options.shell);
       for (const command of shellCommands(editor, buffers, options)) {
-        editor.lisp.defineFunction({ ...command, interactive: true, category: "Shell" });
+        editor.lisp.defineFunction({ category: "Shell", ...command, interactive: true });
       }
       await editor.load(shellSource, "shell.lisp");
       options.onInstalled(buffers);
@@ -37,8 +49,9 @@ export function shellFeature(options: ShellFeatureOptions): Feature {
 function shellCommands(
   editor: Editor,
   buffers: SessionBuffers,
-  { shell, onTextSize, onSlideList, onLogOut, unsavedInBrowser }: ShellFeatureOptions,
+  options: ShellFeatureOptions,
 ): NativeFunction[] {
+  const { shell, onTextSize, onSlideList, onLogOut, unsavedInBrowser } = options;
   return [
     {
       name: "shell",
@@ -47,12 +60,15 @@ function shellCommands(
       parameters: [{ name: "machine", kind: "string", optional: true }],
       run: async (machine = null) => {
         const target = machineNamed(shell, machine ?? (await readMachine(editor, shell)));
+        if (shell.startingOn.has(target.id))
+          throw new LispError("user-error", `A session on ${target.label} is starting already.`);
         const sessionBefore = shell.sessionId;
         const shownBefore = editor.current;
         if (!(await shell.startSession(target.id))) throw notStarted(shell, target);
         buffers.keepInStep();
-        const stayedHere = editor.current === shownBefore;
-        if (stayedHere && shell.sessionId !== sessionBefore) buffers.showSession();
+        if (shell.sessionId === sessionBefore) return;
+        if (editor.current === shownBefore) buffers.showSession();
+        if (!isSessionBuffer(editor.current)) editor.message(readyUnderBuffers(target));
       },
     },
     {
@@ -69,6 +85,32 @@ function shellCommands(
         editor.kill(buffer);
       },
     },
+    {
+      name: "open-directory",
+      label: "Open a folder",
+      category: "Files",
+      doc: "Show the folder PATH in Files, by default the one of the buffer on screen.",
+      parameters: [{ name: "path", kind: "directory", optional: true }],
+      run: async (path = null) => {
+        options.onOpenFolder(
+          path === null
+            ? await folderOnScreen(editor, options)
+            : await folderNamed(String(path), editor, options),
+        );
+      },
+    },
+    openedOnceLoaded(editor, options, {
+      name: "find-file",
+      label: "Open",
+      doc: "Open FILE in a buffer.",
+      parameters: [{ name: "file", kind: "file", optional: true }],
+    }),
+    openedOnceLoaded(editor, options, {
+      name: "scratch-buffer",
+      label: "Scratch",
+      doc: "Show the *scratch* buffer.",
+      parameters: [],
+    }),
     {
       name: "set-text-size",
       label: "Text size",
@@ -98,6 +140,41 @@ function shellCommands(
   ];
 }
 
+function openedOnceLoaded(
+  editor: Editor,
+  { fileEditorLoaded }: ShellFeatureOptions,
+  command: Pick<NativeFunction, "name" | "label" | "doc" | "parameters">,
+): NativeFunction {
+  return {
+    ...command,
+    category: "Files",
+    run: async (file = null) => {
+      if (await fileEditorLoaded())
+        await editor.runCommand(command.name, file === null ? undefined : [file]);
+      else editor.message(editorDidNotLoad);
+    },
+  };
+}
+
+async function folderOnScreen(editor: Editor, options: ShellFeatureOptions): Promise<FolderToOpen> {
+  const { session } = options.shell;
+  if (session && isSessionBuffer(editor.current)) {
+    return { targetId: session.targetId, path: session.cwd, followsSession: true };
+  }
+  return folderNamed(".", editor, options);
+}
+
+async function folderNamed(
+  path: string,
+  editor: Editor,
+  { shell, connection }: ShellFeatureOptions,
+): Promise<FolderToOpen> {
+  const machines = { connection, targets: () => shell.targets };
+  const directory = editor.current?.directory ?? "~";
+  const folder = await resolvePathFrom(socketMachine(machines), directory, path);
+  return { ...placeOf(machines, folder), followsSession: false };
+}
+
 function doubtAboutClosing({ blocks }: ShellState): string | undefined {
   if (blocks.running.length > 0) return "A program is running; close the session anyway? ";
   return blocks.isListed ? undefined : "The session is still loading; close it anyway? ";
@@ -119,12 +196,19 @@ function doubtAboutLoggingOut(
   return `${what} not saved; log out and lose the changes? `;
 }
 
-function readMachine(editor: Editor, shell: ShellState): Promise<string> {
+async function readMachine(editor: Editor, shell: ShellState): Promise<string> {
+  const [first, second] = shell.targets;
+  if (!first) throw new LispError("user-error", noMachine(shell));
+  if (!second) return first.id;
   return editor.minibuffer.read({
     prompt: "New session on: ",
     completion: completionFrom(shell.targets.map((target) => candidateOf(target, shell.targets))),
     requireMatch: true,
   });
+}
+
+function noMachine({ isConnected }: ShellState): string {
+  return isConnected ? "The server has no machine to run commands on." : serverIsUnreachable;
 }
 
 function candidateOf(target: TargetSummary, all: readonly TargetSummary[]): Candidate {

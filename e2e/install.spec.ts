@@ -1,6 +1,16 @@
-import { test as base, type Page } from "@playwright/test";
+import { test as base, type Locator, type Page } from "@playwright/test";
 import { readFileSync, writeFileSync } from "node:fs";
-import { connectionStatus, expect, output, runLine, status, test } from "./support";
+import {
+  closeEverySession,
+  composer,
+  connectionStatus,
+  expect,
+  output,
+  runLine,
+  startScreen,
+  status,
+  test,
+} from "./support";
 
 interface ManifestIcon {
   src: string;
@@ -56,6 +66,20 @@ test("offline, the shell opens from its service worker and offers a retry", asyn
   expect(await fetchOutcome(shell, "/api/health")).toBe("answered");
 });
 
+test("offline, the start screen opens scratch", async ({ shell }) => {
+  await controlledByServiceWorker(shell);
+  await closeEverySession(shell);
+  await shell.context().setOffline(true);
+  await shell.reload();
+  await startScreen(shell).getByRole("button", { name: "Scratch" }).click();
+  await expect(shell.getByRole("heading", { level: 1 })).toHaveText("*scratch*");
+
+  await shell.context().setOffline(false);
+  await shell.getByRole("button", { name: "Retry" }).click();
+  await expect(connectionStatus(shell)).toHaveText("Connected");
+  await expect(shell.getByRole("heading", { level: 1 })).toHaveText("*scratch*");
+});
+
 test("a new version waits for Reload instead of reloading on its own", async ({ shell }) => {
   await controlledByServiceWorker(shell);
   const sleeping = await runLine(shell, "echo started; sleep 30");
@@ -83,6 +107,48 @@ test("a new version waits for Reload instead of reloading on its own", async ({ 
   await replayed.getByRole("button", { name: "Interrupt" }).click();
 });
 
+test("The toast leaves the command line and the swipe keys uncovered", async ({
+  shell,
+  isMobile,
+}) => {
+  await controlledByServiceWorker(shell);
+  nextBuildOfTheWorker();
+  await lookForANewVersion(shell);
+  await expect(toast(shell)).toBeVisible();
+
+  const covered = await boxOf(toast(shell));
+  expect(overlap(covered, await boxOf(composer(shell)))).toBe(false);
+  if (!isMobile) return;
+  const keyboard = composer(shell).getByRole("button", { name: "Keyboard" });
+  if ((await keyboard.getAttribute("aria-pressed")) === "true") await keyboard.click();
+  await composer(shell).getByRole("button", { name: "Show the swipe keys" }).click();
+  const keys = composer(shell).getByRole("region", { name: "Suggestions" }).locator(".keys");
+  await expect(keys).toBeVisible();
+  expect(overlap(await boxOf(toast(shell)), await boxOf(keys))).toBe(false);
+});
+
+test("After ✕ the menu reloads to the new version", async ({ shell }) => {
+  await controlledByServiceWorker(shell);
+  await shell.evaluate(() => Object.assign(window, { samePage: true }));
+  nextBuildOfTheWorker();
+  await lookForANewVersion(shell);
+
+  await toast(shell).getByRole("button", { name: "Put away" }).click();
+  await expect(toast(shell)).toBeHidden();
+  const menuButton = shell.getByRole("button", { name: "Menu", exact: true });
+  await expect(menuButton).toHaveAccessibleDescription("A new version is ready.");
+  await menuButton.click();
+  const reloaded = shell.waitForEvent("load");
+  await shell
+    .getByRole("dialog", { name: "Menu" })
+    .getByRole("button", { name: "Reload to the new version" })
+    .click();
+  await reloaded;
+  expect(await shell.evaluate(() => "samePage" in window)).toBe(false);
+  await expect(connectionStatus(shell)).toHaveText("Connected");
+  await expect(menuButton).not.toHaveAccessibleDescription("A new version is ready.");
+});
+
 const builtWorker = "dist/web/sw.js";
 let workerAsBuilt: string | undefined;
 
@@ -95,6 +161,33 @@ test.afterEach(() => {
   if (workerAsBuilt !== undefined) writeFileSync(builtWorker, workerAsBuilt);
   workerAsBuilt = undefined;
 });
+
+async function lookForANewVersion(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    await (await navigator.serviceWorker.getRegistration())!.update();
+  });
+}
+
+function toast(page: Page): Locator {
+  return page.getByRole("status").filter({ hasText: "A new version is ready." });
+}
+
+type Box = NonNullable<Awaited<ReturnType<Locator["boundingBox"]>>>;
+
+async function boxOf(shown: Locator): Promise<Box> {
+  const box = await shown.boundingBox();
+  if (!box) throw new Error("nothing is shown");
+  return box;
+}
+
+function overlap(one: Box, other: Box): boolean {
+  return (
+    one.x < other.x + other.width &&
+    other.x < one.x + one.width &&
+    one.y < other.y + other.height &&
+    other.y < one.y + one.height
+  );
+}
 
 async function controlledByServiceWorker(page: Page): Promise<void> {
   await page.evaluate(() => navigator.serviceWorker.ready);

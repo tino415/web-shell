@@ -3,6 +3,7 @@
   import type { AppUpdate } from "../app/app-update.svelte";
   import type { Connection } from "../connection/connection";
   import FileExplorer from "../files/FileExplorer.svelte";
+  import type { FolderToOpen } from "../files/folder-to-open";
   import { keyStrokeOfEvent, type BufferView } from "../kernel";
   import { pathOnTarget } from "../machine/machine-path";
   import { BlockFocus } from "../keys/block-focus.svelte";
@@ -18,6 +19,7 @@
   import ConnectionRows from "./ConnectionRows.svelte";
   import Header from "./Header.svelte";
   import MenuDrawer from "./MenuDrawer.svelte";
+  import NewVersionToast from "./NewVersionToast.svelte";
   import { isSessionBuffer, type SessionBuffers } from "./session-buffers";
   import type { ShellState } from "./shell-state.svelte";
   import ShellView from "./ShellView.svelte";
@@ -25,6 +27,7 @@
   interface Props {
     shell: ShellState;
     buffers: SessionBuffers;
+    awaited: "shell" | "file" | undefined;
     views: Record<string, BufferView>;
     openInEditor(path: string, isStillWanted: () => boolean): Promise<boolean>;
     connection: Connection;
@@ -38,6 +41,7 @@
   let {
     shell,
     buffers,
+    awaited,
     views,
     openInEditor,
     connection,
@@ -55,19 +59,25 @@
   let shellView: ShellView;
   let host = $state<BufferHost | undefined>(undefined);
   let menuOpen = $state(false);
-  let filesOpen = $state(false);
+  let folder = $state.raw<FolderToOpen | undefined>();
   let touched = $state(false);
   let rowHeight = $state(0);
   let screenHeight = $state(0);
   let lowScreenHeight = $state(0);
 
   const otherBuffer = $derived(isSessionBuffer(editor.current) ? undefined : editor.current);
-  const showsShell = $derived(otherBuffer === undefined);
+  const nothingIsOpen = $derived(editor.current === undefined);
+  const showsShell = $derived(
+    isSessionBuffer(editor.current) || (nothingIsOpen && awaited === "shell"),
+  );
+  const awaitsAFile = $derived(nothingIsOpen && awaited === "file");
   const sheetOpen = $derived(
     editor.minibuffer.active !== undefined || editor.keys.pending.length > 0,
   );
   const blockHasTheKeys = $derived(showsShell && focus.focused !== undefined);
   const showsKeyRow = $derived(!blockHasTheKeys && screenHeight >= lowScreenHeight);
+  const showsToast = $derived(update.ready && !update.putAway && showsKeyRow);
+  const newVersionInMenu = $derived(update.ready && !showsToast);
   const echoOverTheSheet = $derived(editor.minibuffer.active !== undefined && editor.echo !== "");
   const echoOverTheShell = $derived(
     showsShell && !sheetOpen && !blockHasTheKeys && editor.echo !== "",
@@ -110,6 +120,10 @@
     if (shown && !shellWasShown && touched) shellView.takeFocus();
     shellWasShown = shown;
   });
+
+  export function openFolder(wanted: FolderToOpen) {
+    folder = wanted;
+  }
 
   function focusWhatIsShown() {
     if (!showsShell) host?.focus();
@@ -178,9 +192,10 @@
   }
 
   async function openFromFiles(path: string, isStillWanted: () => boolean): Promise<boolean> {
-    const named = shell.target && pathOnTarget(shell.target, path);
+    const target = shell.targets.find(({ id }) => id === folder?.targetId);
+    const named = target && pathOnTarget(target, path);
     if (named === undefined || !(await openInEditor(named, isStillWanted))) return false;
-    filesOpen = false;
+    folder = undefined;
     await tick();
     host?.focus();
     return true;
@@ -205,10 +220,12 @@
       name: otherBuffer.name,
       mode: editor.modeNamed(otherBuffer.mode)?.label ?? otherBuffer.mode,
     }}
+    atStart={nothingIsOpen && !showsShell}
+    {newVersionInMenu}
     {menuOpen}
-    {filesOpen}
+    filesOpen={folder !== undefined}
     onMenu={() => letGoOfThePrefixAnd(() => (menuOpen = true))}
-    onFiles={() => letGoOfThePrefixAnd(() => (filesOpen = true))}
+    onFiles={() => letGoOfThePrefixAnd(() => void editor.runCommand("open-directory"))}
     onBuffers={() => letGoOfThePrefixAnd(() => void editor.runCommand("switch-to-buffer"))}
   />
   <div class={["stage", { "above-the-row": showsKeyRow }]}>
@@ -217,7 +234,6 @@
       {shell}
       {focus}
       {connection}
-      {update}
       {look}
       {slideList}
       shown={showsShell}
@@ -231,10 +247,14 @@
     </ShellView>
     {#if !showsShell}
       <main class="buffer">
-        <BufferHost bind:this={host} {editor} {views} focusWhenShown={touched} />
+        {#if awaitsAFile}
+          <div></div>
+        {:else}
+          <BufferHost bind:this={host} {editor} {views} focusWhenShown={touched} />
+        {/if}
         <div class="under-the-buffer">
           <EchoArea {editor} />
-          <ConnectionRows {shell} {connection} {update} />
+          <ConnectionRows {shell} {connection} />
         </div>
       </main>
     {/if}
@@ -260,6 +280,12 @@
       {@attach nameApartFromTheKeyBar}
     >
       <KeyRow {editor} />
+      {#if showsToast}
+        <NewVersionToast
+          onReload={() => void update.reload()}
+          onPutAway={() => update.putAwayReady()}
+        />
+      {/if}
     </div>
   {/if}
 </div>
@@ -269,16 +295,17 @@
   {buildId}
   {textSize}
   {slideList}
+  offersNewVersion={newVersionInMenu}
   bufferOf={(sessionId) => buffers.bufferOf(sessionId)}
   onCommand={(name, ...args) => editor.runCommand(name, args.length > 0 ? args : undefined)}
   onClose={() => (menuOpen = false)}
 />
 <FileExplorer
   {shell}
-  open={filesOpen}
+  {folder}
   onRun={runFromFiles}
   onEdit={openFromFiles}
-  onClose={() => (filesOpen = false)}
+  onClose={() => (folder = undefined)}
   onAddWord={addPathFromFiles}
 />
 
@@ -316,6 +343,7 @@
   }
 
   .row {
+    position: relative;
     min-inline-size: 0;
   }
 

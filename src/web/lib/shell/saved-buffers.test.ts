@@ -53,6 +53,29 @@ describe("the saved buffers", () => {
     expect(used.load()).toEqual({ ...session, current: -1 });
   });
 
+  it("bring a buffer on screen unless none was, or another one is", () => {
+    expect(new SavedBuffers().bringOneOnScreen()).toBe(false);
+    const saved = new SavedBuffers();
+    saved.load();
+    saved.save({ ...session, current: -1 });
+    expect(new SavedBuffers().bringOneOnScreen()).toBe(false);
+    saved.save(session);
+    expect(new SavedBuffers().bringOneOnScreen()).toBe(true);
+    const used = new SavedBuffers();
+    used.stayOnWhatIsShown();
+    expect(used.bringOneOnScreen()).toBe(false);
+  });
+
+  it("are there to bring back once some were saved", () => {
+    expect(new SavedBuffers().hasBuffers()).toBe(false);
+    const saved = new SavedBuffers();
+    saved.load();
+    saved.save({ buffers: [], current: -1 });
+    expect(new SavedBuffers().hasBuffers()).toBe(false);
+    saved.save(session);
+    expect(new SavedBuffers().hasBuffers()).toBe(true);
+  });
+
   it.each(["not json", "{}", '{"buffers":"x","current":0}', '{"buffers":[]}'])(
     "are nothing when the browser holds %s",
     (stored) => {
