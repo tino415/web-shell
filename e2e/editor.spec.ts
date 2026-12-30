@@ -96,6 +96,7 @@ test("going back to an open file shows the lines that were on screen", async ({ 
   await openFromFiles(shell, fileWith("long.txt", numberedLines(300)));
   await textOf(shell).click();
   for (let page = 0; page < 6; page++) await shell.keyboard.press("Control+v");
+  await afterTheNextPaint(shell);
   await scroller(shell).evaluate((box) => (box.scrollTop = 1000));
   await expect(textOf(shell)).toContainText("line 60");
 
@@ -256,6 +257,13 @@ async function showBuffer(page: Page, name: string): Promise<void> {
 async function logOut(page: Page): Promise<void> {
   await page.getByRole("button", { name: "Menu" }).click();
   await page.getByRole("dialog", { name: "Menu" }).getByRole("button", { name: "Log out" }).click();
+}
+
+function afterTheNextPaint(page: Page): Promise<void> {
+  return page.evaluate(
+    () =>
+      new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+  );
 }
 
 function textOf(page: Page): Locator {
