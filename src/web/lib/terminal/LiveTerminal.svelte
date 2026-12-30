@@ -5,6 +5,7 @@
   import type { TerminalSize } from "../../../shared/protocol";
   import type { ClientBlock } from "../blocks/block-store.svelte";
   import type { TerminalLook } from "./terminal-look";
+  import { ComposedText, type TakeUnsent } from "./composed-text";
   import { rowsInUse } from "./rows-in-use";
 
   interface Props {
@@ -12,7 +13,8 @@
     look: TerminalLook;
     fullScreen: boolean;
     focused: boolean;
-    onTyped(data: string): void;
+    onTyped(data: string, held: string): void;
+    onComposed: TakeUnsent;
     onFocus(): void;
     onAlternateScreen(active: boolean): void;
     onFitted(size: TerminalSize): void;
@@ -25,6 +27,7 @@
     fullScreen,
     focused,
     onTyped,
+    onComposed,
     onFocus,
     onAlternateScreen,
     onFitted,
@@ -64,15 +67,18 @@
       measure(created);
     });
     const stopListening = block.onOutput((data) => created.write(data, measureAfterWrite));
+    const composed = new ComposedText(created.textarea!, onComposed);
     created.onData((data) => {
-      if (!replaying) onTyped(data);
+      if (!replaying && !composed.isDropping) onTyped(data, composed.heldPartOf(data));
     });
     created.buffer.onBufferChange((buffer) => {
       onAlternateScreen(buffer.type === "alternate");
       measure(created);
     });
     created.onRender(() => (rowHeight = measureRowHeight(created)));
-    created.textarea?.addEventListener("focus", onFocus);
+    created.textarea?.addEventListener("focus", () => {
+      if (!composed.isDropping) onFocus();
+    });
     created.textarea?.setAttribute("aria-label", `Input for ${block.summary.line}`);
     terminal = created;
     onReady(created);

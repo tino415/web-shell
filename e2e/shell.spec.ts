@@ -8,6 +8,7 @@ import {
   expect,
   openSettings,
   output,
+  phoneKeyboardOn,
   runLine,
   screenshot,
   settings,
@@ -57,6 +58,67 @@ test("the key bar types into a running program", async ({ shell }) => {
   await expect(status(reading).getByLabel("exit 0")).toBeVisible();
   await expect(keys).toBeHidden();
   await expect(shell.getByRole("region", { name: "Command composer" })).toBeVisible();
+});
+
+test("Ctrl of the key bar reaches the letters a phone keyboard still composes", async ({
+  shell,
+}) => {
+  const program = await runLine(shell, "stty raw -echo; echo ready; cat -v");
+  await expect(output(program)).toContainText("ready");
+  await output(program).click();
+  const ctrl = shell.getByRole("toolbar", { name: "Keys" }).getByRole("button", {
+    name: "Ctrl",
+    exact: true,
+  });
+  const keyboard = await phoneKeyboardOn(shell);
+  await keyboard.compose("a");
+  await keyboard.compose("b");
+  await ctrl.click();
+  await keyboard.compose("x");
+  await expect(ctrl).toHaveAttribute("aria-pressed", "false");
+  await ctrl.click();
+  await keyboard.compose("f");
+  await keyboard.compose("q");
+  await keyboard.finishWord();
+  await expect(output(program)).toContainText("ab^X^Fq");
+});
+
+test("Ctrl of the key bar leaves a word alone that the phone keyboard held before", async ({
+  shell,
+}) => {
+  const program = await runLine(shell, "stty raw -echo; echo ready; cat -v");
+  await expect(output(program)).toContainText("ready");
+  await output(program).click();
+  const keyboard = await phoneKeyboardOn(shell);
+  await keyboard.compose("c");
+  await keyboard.compose("d");
+  await shell
+    .getByRole("toolbar", { name: "Keys" })
+    .getByRole("button", { name: "Ctrl", exact: true })
+    .click();
+  await keyboard.finishWord();
+  await expect(output(program)).toContainText("cd");
+  await keyboard.compose("x");
+  await expect(output(program)).toContainText("cd^X");
+});
+
+test("Ctrl of the key bar waits for the letter while the terminal reports its focus", async ({
+  shell,
+}) => {
+  const asksForFocus = "stty raw -echo; printf 'ready\\033[?1004h'; cat -v";
+  const program = await runLine(shell, asksForFocus);
+  await expect(output(program)).toContainText("ready");
+  await output(program).click();
+  const typing = output(program).getByRole("textbox");
+  await expect(typing).toBeFocused();
+  await typing.blur();
+  await shell
+    .getByRole("toolbar", { name: "Keys" })
+    .getByRole("button", { name: "Ctrl", exact: true })
+    .click();
+  await output(program).click();
+  await shell.keyboard.insertText("x");
+  await expect(output(program)).toContainText("^[[I^X");
 });
 
 test("the key bar gives the composer back while the block keeps running", async ({ shell }) => {

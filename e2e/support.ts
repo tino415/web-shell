@@ -301,4 +301,43 @@ export async function fingerOn(page: Page): Promise<Finger> {
   return new Finger(await page.context().newCDPSession(page), width, height);
 }
 
+export class PhoneKeyboard {
+  #composing = "";
+
+  constructor(readonly devtools: CDPSession) {}
+
+  async compose(letter: string): Promise<void> {
+    if (!(await this.#pageComposes())) this.#composing = "";
+    this.#composing += letter;
+    await this.devtools.send("Input.imeSetComposition", {
+      text: this.#composing,
+      selectionStart: this.#composing.length,
+      selectionEnd: this.#composing.length,
+    });
+  }
+
+  async finishWord(): Promise<void> {
+    if (await this.#pageComposes()) {
+      await this.devtools.send("Input.insertText", { text: this.#composing });
+    }
+    this.#composing = "";
+  }
+
+  async #pageComposes(): Promise<boolean> {
+    const { result } = await this.devtools.send("Runtime.evaluate", {
+      expression: "globalThis.composes === true",
+    });
+    return result.value;
+  }
+}
+
+export async function phoneKeyboardOn(page: Page): Promise<PhoneKeyboard> {
+  await page.evaluate(() => {
+    const note = (composes: boolean) => () => Object.assign(globalThis, { composes });
+    addEventListener("compositionstart", note(true), true);
+    addEventListener("compositionend", note(false), true);
+  });
+  return new PhoneKeyboard(await page.context().newCDPSession(page));
+}
+
 export { expect };

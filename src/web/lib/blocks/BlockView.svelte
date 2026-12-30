@@ -11,7 +11,8 @@
     copy(text: string, what: string): void;
     remove(): void;
     toggleFullScreen(): void;
-    typed(data: string): void;
+    typed(data: string, held: string): void;
+    composed(unsent: string, held: string): boolean;
     focus(): void;
     alternateScreen(active: boolean): void;
     fitted(size: TerminalSize): void;
@@ -242,6 +243,7 @@
         {fullScreen}
         {focused}
         onTyped={handlers.typed}
+        onComposed={handlers.composed}
         onFocus={handlers.focus}
         onAlternateScreen={handlers.alternateScreen}
         onFitted={handlers.fitted}

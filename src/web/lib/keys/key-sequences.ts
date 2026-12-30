@@ -65,7 +65,8 @@ const cursorFinals = {
 } as const;
 
 export function applyModifiers(typed: string, modifiers: Modifiers): string {
-  const withCtrl = modifiers.ctrl && typed.length === 1 ? controlCharacter(typed) : typed;
+  const [first = "", ...rest] = typed;
+  const withCtrl = modifiers.ctrl ? controlCharacter(first) + rest.join("") : typed;
   return modifiers.alt ? "\x1b" + withCtrl : withCtrl;
 }
 

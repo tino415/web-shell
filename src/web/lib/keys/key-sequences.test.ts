@@ -45,6 +45,10 @@ describe("applyModifiers", () => {
     expect(applyModifiers(" ", ctrl)).toBe("\x00");
   });
 
+  it("gives Ctrl to the first of several letters that arrive at once", () => {
+    expect(applyModifiers("xf", ctrl)).toBe("\x18f");
+  });
+
   it("prefixes Escape for Alt", () => {
     expect(applyModifiers("b", alt)).toBe("\x1bb");
     expect(applyModifiers("x", { ctrl: true, alt: true })).toBe("\x1b\x18");
