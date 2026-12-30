@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
-  import type { BlockId } from "../../../shared/protocol";
+  import type { BlockId, SessionId } from "../../../shared/protocol";
   import type { AppUpdate } from "../app/app-update.svelte";
   import type { Connection } from "../connection/connection";
   import FileExplorer from "../files/FileExplorer.svelte";
@@ -8,6 +8,7 @@
   import { keyStrokeOfEvent, type BufferView } from "../kernel";
   import { pathOnTarget } from "../machine/machine-path";
   import { BlockFocus } from "../keys/block-focus.svelte";
+  import type { DeviceNotifications } from "../notifications/device-notifications.svelte";
   import type { SlideList } from "../picker/slide-list";
   import BufferHost from "../screen/BufferHost.svelte";
   import EchoArea from "../screen/EchoArea.svelte";
@@ -44,6 +45,7 @@
     look: TerminalLook | undefined;
     textSize: TextSize;
     slideList: SlideList;
+    notifications: DeviceNotifications;
   }
 
   let {
@@ -60,6 +62,7 @@
     look,
     textSize,
     slideList,
+    notifications,
   }: Props = $props();
 
   const { editor } = untrack(() => buffers);
@@ -78,6 +81,7 @@
   let menuOffersNewVersion = $state(false);
   let folder = $state.raw<FolderToOpen | undefined>();
   let touched = $state(false);
+  let pageIsVisible = $state(document.visibilityState === "visible");
   let rowHeight = $state(0);
   let screenHeight = $state(0);
   let lowScreenHeight = $state(0);
@@ -91,6 +95,7 @@
   const sheetOpen = $derived(
     editor.minibuffer.active !== undefined || editor.keys.pending.length > 0,
   );
+  const sessionOnScreen = $derived(showsShell && pageIsVisible ? shell.sessionId : undefined);
   const blockHasTheKeys = $derived(showsShell && focus.focused !== undefined);
   const isLowScreen = $derived(screenHeight < lowScreenHeight);
   const showsKeyRow = $derived(!blockHasTheKeys && !isLowScreen);
@@ -121,6 +126,12 @@
     });
   });
 
+  $effect(() => {
+    if (!shell.isConnected) return;
+    connection.send({ type: "watchSession", sessionId: sessionOnScreen ?? null });
+    if (sessionOnScreen !== undefined) void notifications.clearShell(sessionOnScreen);
+  });
+
   let sheetWasOpen = false;
   let focusedBeforeTheSheet: Element | null = null;
   $effect.pre(() => {
@@ -141,6 +152,17 @@
 
   export function openFolder(wanted: FolderToOpen) {
     folder = wanted;
+  }
+
+  export async function showShell(sessionId: SessionId) {
+    await letGoOfTheSheetAnd(() => {
+      folder = undefined;
+      openPanel = undefined;
+      const buffer = buffers.bufferOf(sessionId);
+      if (buffer) return void editor.runCommand("switch-to-buffer", [buffer]);
+      focus.release();
+      editor.message("That shell is closed.");
+    });
   }
 
   export function openSettings() {
@@ -254,6 +276,9 @@
   }
 </script>
 
+<svelte:document
+  onvisibilitychange={() => (pageIsVisible = document.visibilityState === "visible")}
+/>
 <svelte:window
   onkeydowncapture={pressKey}
   onbeforeinputcapture={pressTypedCharacter}
@@ -355,6 +380,7 @@
   {buildId}
   {textSize}
   {slideList}
+  notifications={notifications.state}
   bufferOf={(sessionId) => buffers.bufferOf(sessionId)}
   onCommand={(name, ...args) => editor.runCommand(name, args.length > 0 ? args : undefined)}
   onClose={() => closePanel("settings")}

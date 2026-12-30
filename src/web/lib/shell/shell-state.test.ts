@@ -53,7 +53,7 @@ describe("ShellState", () => {
     startRemembering("s-new");
   });
 
-  function startRemembering(sessionId: string | undefined): void {
+  function startRemembering(sessionId: string | undefined, tappedSessionId?: string): void {
     sockets = new FakeSockets();
     connection = new Connection({
       url: "ws://shell/ws",
@@ -64,6 +64,7 @@ describe("ShellState", () => {
     shell = new ShellState({
       connection,
       memory,
+      tappedSessionId,
       renderer: { render: async (data, size) => plainOutput(data, size.cols) },
     });
   }
@@ -209,6 +210,41 @@ describe("ShellState", () => {
     expect(shell.awaitedSessionId).toBe("s-old");
     const socket = await connect([older, newer]);
     expect(socket.lastSent()).toMatchObject({ type: "attachSession", sessionId: "s-old" });
+  });
+
+  it("opens the tapped session in place of the remembered one", async () => {
+    startRemembering("s-new", "s-old");
+    expect(shell.awaitedSessionId).toBe("s-old");
+    await connect([older, newer]);
+    expect(shell.sessionId).toBe("s-old");
+  });
+
+  it("opens the remembered session when the tapped one is gone", async () => {
+    startRemembering("s-new", "s-closed");
+    await connect([older, newer]);
+    expect(shell.sessionId).toBe("s-new");
+  });
+
+  it("opens no session another tab remembered once it stopped waiting for one", async () => {
+    startRemembering(undefined);
+    const socket = await connect([older, newer]);
+    memory.remember("s-new");
+    socket.closeFromServer();
+    connection.reconnectNow();
+    sockets.latest().open();
+    sockets.latest().receive({ type: "ready", user: "me", targets: [], sessions: [newer] });
+    expect(shell.sessionId).toBeUndefined();
+  });
+
+  it("knows whether its sessions are the ones of this connection", async () => {
+    startRemembering(undefined);
+    connection.start();
+    sockets.latest().open();
+    expect(shell.sessionsAreCurrent).toBe(false);
+    sockets.latest().receive({ type: "ready", user: "me", targets: [], sessions: [] });
+    expect(shell.sessionsAreCurrent).toBe(true);
+    sockets.latest().closeFromServer();
+    expect(shell.sessionsAreCurrent).toBe(false);
   });
 
   it("opens no other session when the remembered one is gone", async () => {

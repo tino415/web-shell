@@ -105,7 +105,7 @@ export class SessionBuffers {
     const openedAnother = sessionId !== undefined && sessionId !== this.#sessionBefore;
     if (openedAnother && (current === undefined || isSessionBuffer(current))) {
       this.showSession();
-      if (sessionId !== this.shell.awaitedSessionId) this.#rememberWhatIsShown();
+      if (sessionId !== this.shell.memory.recall()) this.#rememberWhatIsShown();
     } else if (current !== this.#shownBefore && isSessionBuffer(current)) {
       this.#openSessionOf(current);
     }

@@ -7,6 +7,7 @@ import { FakeSockets, type FakeSocket } from "../connection/fake-socket";
 import type { LispValue } from "../lisp/values";
 import { listsFeature } from "../lists";
 import { plainOutput } from "../output/rendered-output";
+import type { NotificationChoice } from "../notifications/notification-choice";
 import type { SlideList } from "../picker/slide-list";
 import type { TextSize } from "../terminal/text-size";
 import { startEditor, type Editor } from "../kernel";
@@ -33,6 +34,7 @@ let shell: ShellState;
 let onClose: () => void;
 let onTextSize: (size: TextSize) => void;
 let onSlideList: (list: SlideList) => void;
+let onNotifications: (choice: NotificationChoice) => Promise<string | undefined>;
 let editor: Editor;
 let buffers: SessionBuffers;
 let onCommand: (name: string, ...args: LispValue[]) => Promise<void>;
@@ -61,6 +63,7 @@ beforeEach(async () => {
   };
   onTextSize = vi.fn();
   onSlideList = vi.fn();
+  onNotifications = vi.fn(async () => undefined);
   const onInstalled = (installed: SessionBuffers) => (buffers = installed);
   const starting = startEditor({}, [
     listsFeature(),
@@ -69,6 +72,7 @@ beforeEach(async () => {
       connection,
       onTextSize,
       onSlideList,
+      onNotifications,
       onOpenFolder: () => undefined,
       fileEditorLoaded: async () => true,
       onOpenSettings: () => undefined,
@@ -89,6 +93,7 @@ beforeEach(async () => {
     buildId: "test",
     textSize: 13,
     slideList: "all",
+    notifications: "off",
     bufferOf: (sessionId: string) => buffers.bufferOf(sessionId),
     onCommand,
     onClose,
@@ -194,6 +199,14 @@ describe("the slide list in the drawer", () => {
     const slideList = within(screen.getByRole("group", { name: "Slide list" }));
     await fireEvent.click(slideList.getByRole("button", { name: "What fits" }));
     expect(onSlideList).toHaveBeenCalledWith("fits");
+  });
+});
+
+describe("the notifications in the drawer", () => {
+  it("shows the group and passes the choice on", async () => {
+    const notifications = within(screen.getByRole("group", { name: "Notifications" }));
+    await fireEvent.click(notifications.getByRole("button", { name: "On" }));
+    expect(onNotifications).toHaveBeenCalledWith("on");
   });
 });
 

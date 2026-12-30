@@ -5,6 +5,7 @@ import type { UnsavedText } from "./saved-buffers";
 
 const onTextSize = vi.fn();
 const onSlideList = vi.fn();
+const onNotifications = vi.fn(async (): Promise<string | undefined> => undefined);
 const onOpenFolder = vi.fn();
 const onOpenSettings = vi.fn();
 const onRunLine = vi.fn();
@@ -20,6 +21,7 @@ beforeEach(async () => {
   fake = await FakeShell.with([sessionOn(box, "s1")], {
     onTextSize,
     onSlideList,
+    onNotifications,
     onOpenFolder,
     onOpenSettings,
     onRunLine,
@@ -376,6 +378,35 @@ describe("a line that Lisp gives the shell", () => {
     await runOwnCommand(`(shell-run "ls" 'home)`);
     expect(fake.editor.echo).toBe("Wrong type argument: stringp, home");
     expect(onRunLine).not.toHaveBeenCalled();
+  });
+});
+
+describe("the notifications", () => {
+  it("are turned on and off", async () => {
+    await fake.editor.runCommand("set-notifications", ["on"]);
+    await fake.editor.runCommand("set-notifications", ["off"]);
+    expect(onNotifications.mock.calls).toEqual([["on"], ["off"]]);
+    expect(fake.editor.echo).toBe("");
+  });
+
+  it("say why they stay off", async () => {
+    onNotifications.mockResolvedValueOnce("This browser cannot receive notifications.");
+    await fake.editor.runCommand("set-notifications", ["on"]);
+    expect(fake.editor.echo).toBe("This browser cannot receive notifications.");
+  });
+
+  it("take no other choice", async () => {
+    await fake.editor.runCommand("set-notifications", ["maybe"]);
+    expect(onNotifications).not.toHaveBeenCalled();
+    expect(fake.editor.echo).toBe("No choice for notifications maybe");
+  });
+
+  it("wait until a source has loaded", async () => {
+    await fake.editor.load(`(set-notifications "on")`, "init.lisp");
+    expect(fake.editor.echo).toBe(
+      "init.lisp:1: Notifications wait until the init file has loaded. Quit stops it.",
+    );
+    expect(onNotifications).not.toHaveBeenCalled();
   });
 });
 

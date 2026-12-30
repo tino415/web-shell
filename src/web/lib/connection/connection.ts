@@ -63,6 +63,8 @@ export class RequestFailed extends Error {
   override readonly name = "RequestFailed";
 }
 
+export class RequestRefused extends RequestFailed {}
+
 export const loggedOutCloseCode = 4401;
 const defaultRequestTimeoutMs = 15_000;
 
@@ -248,7 +250,7 @@ export class Connection {
     if (!pending) return;
     this.pending.delete(requestId);
     clearTimeout(pending.timer);
-    if (message.type === "failed") pending.reject(new RequestFailed(message.message));
+    if (message.type === "failed") pending.reject(new RequestRefused(message.message));
     else pending.resolve(message);
   }
 

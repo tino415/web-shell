@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
+  import type { SessionId } from "../../../shared/protocol";
   import { defineAppCommands } from "../app/app-commands";
   import type { AppUpdate } from "../app/app-update.svelte";
   import { fetchAuthState, logOut } from "../auth/auth-api";
@@ -8,6 +9,9 @@
   import { forgetFolders } from "../files/recent-folders";
   import { startEditor, type Editor, type Feature } from "../kernel";
   import { listsFeature } from "../lists";
+  import { browserPush } from "../notifications/browser-push";
+  import { DeviceNotifications } from "../notifications/device-notifications.svelte";
+  import type { NotificationChoice } from "../notifications/notification-choice";
   import { offscreenRenderer } from "../output/output-renderer";
   import { recallSlideList, rememberSlideList, type SlideList } from "../picker/slide-list";
   import { readTerminalLook, type TerminalLook } from "../terminal/terminal-look";
@@ -26,10 +30,11 @@
   interface Props {
     buildId: string;
     update: AppUpdate;
+    tappedShell: SessionId | undefined;
     onLoggedOut(): void;
   }
 
-  let { buildId, update, onLoggedOut }: Props = $props();
+  let { buildId, update, tappedShell = $bindable(), onLoggedOut }: Props = $props();
 
   const connection = new Connection({
     url: websocketUrl(location),
@@ -40,7 +45,9 @@
     connection,
     renderer: offscreenRenderer(),
     memory: browserSessionMemory,
+    tappedSessionId: untrack(() => tappedShell),
   });
+  const notifications = new DeviceNotifications(connection, browserPush);
   const saved = new SavedBuffers();
   const lists = listsFeature();
   const app: Feature = {
@@ -57,6 +64,7 @@
     connection,
     onTextSize: chooseTextSize,
     onSlideList: chooseSlideList,
+    onNotifications: chooseNotifications,
     onOpenFolder: (folder) => screen?.openFolder(folder),
     onOpenSettings: () => screen?.openSettings(),
     onRunLine: (line) => screen?.runInShell(line),
@@ -100,10 +108,12 @@
     const keepBuffers = () => buffers?.editor.keepSession();
     const stopKeeping = keepBuffersWhenPageLeaves({ keepSession: keepBuffers });
     const stopFollowingLogOut = saved.followLogOutInAnotherTab();
+    const stopFollowingOtherTabs = notifications.followOtherTabs();
     return () => {
       keepBuffers();
       stopKeeping();
       stopFollowingLogOut();
+      stopFollowingOtherTabs();
       colourScheme.removeEventListener("change", restyle);
       stopFollowing();
       window.removeEventListener("online", reconnect);
@@ -119,6 +129,16 @@
 
   $effect(() => {
     if (shell.status.kind === "loggedOut") loginEnded();
+  });
+
+  $effect(() => {
+    if (shell.isConnected) untrack(() => void notifications.keepOn());
+  });
+
+  $effect(() => {
+    if (tappedShell === undefined || !screen || !shell.sessionsAreCurrent) return;
+    void screen.showShell(tappedShell);
+    tappedShell = undefined;
   });
 
   $effect(() => {
@@ -202,9 +222,15 @@
     rememberSlideList(list);
   }
 
+  async function chooseNotifications(choice: NotificationChoice): Promise<string | undefined> {
+    await (choice === "on" ? notifications.turnOn() : notifications.turnOff());
+    return notifications.failure;
+  }
+
   async function logOutHere() {
     if (!(await shell.logOut(logOut))) return;
     saved.drop();
+    void notifications.forget();
     loginEnded();
   }
 
@@ -231,6 +257,7 @@
       {look}
       {textSize}
       {slideList}
+      {notifications}
     />
   {/if}
 </div>

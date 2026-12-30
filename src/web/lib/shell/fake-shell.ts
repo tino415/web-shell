@@ -26,6 +26,7 @@ interface Surroundings {
   targets?: TargetSummary[];
   session?: SessionStore;
   remembered?: string | "none";
+  tapped?: string;
 }
 
 class FakeMemory implements SessionMemory {
@@ -56,6 +57,7 @@ export class FakeShell {
       targets = [box, far],
       session,
       remembered = sessions[0]?.id,
+      tapped,
       ...listeners
     }: Listeners & Surroundings = {},
   ): Promise<FakeShell> {
@@ -69,6 +71,7 @@ export class FakeShell {
     const shell = new ShellState({
       connection,
       memory,
+      tappedSessionId: tapped,
       renderer: { render: async (data, size) => plainOutput(data, size.cols) },
     });
     connection.start();
@@ -83,6 +86,7 @@ export class FakeShell {
         connection,
         onTextSize: () => undefined,
         onSlideList: () => undefined,
+        onNotifications: async () => undefined,
         onOpenFolder: () => undefined,
         onOpenSettings: () => undefined,
         onRunLine: () => undefined,

@@ -3,9 +3,11 @@
   import type { SessionId } from "../../../shared/protocol";
   import type { Buffer } from "../kernel";
   import type { LispValue } from "../lisp/values";
+  import type { NotificationState } from "../notifications/device-notifications.svelte";
   import type { SlideList } from "../picker/slide-list";
   import type { TextSize } from "../terminal/text-size";
   import { machineStatus } from "./machine-status";
+  import NotificationSetting from "./NotificationSetting.svelte";
   import { folderOf, oldestFirst } from "./session-names";
   import type { ShellState } from "./shell-state.svelte";
   import SlideListSetting from "./SlideListSetting.svelte";
@@ -17,12 +19,23 @@
     buildId: string;
     textSize: TextSize;
     slideList: SlideList;
+    notifications: NotificationState;
     bufferOf(sessionId: SessionId): Buffer | undefined;
     onCommand(name: string, ...args: LispValue[]): Promise<void>;
     onClose(): void;
   }
 
-  let { shell, open, buildId, textSize, slideList, bufferOf, onCommand, onClose }: Props = $props();
+  let {
+    shell,
+    open,
+    buildId,
+    textSize,
+    slideList,
+    notifications,
+    bufferOf,
+    onCommand,
+    onClose,
+  }: Props = $props();
 
   let dialog: HTMLDialogElement;
 
@@ -162,6 +175,12 @@
         onChange={(list) => void onCommand("set-slide-list", list)}
       />
     </section>
+
+    <h2>Notifications</h2>
+    <NotificationSetting
+      state={notifications}
+      onChange={(choice) => void onCommand("set-notifications", choice)}
+    />
 
     <p class="muted build">Build {buildId}</p>
   </div>
