@@ -33,6 +33,7 @@ export async function findFile(context: FileContext, path: string): Promise<void
     text: file?.text ?? "",
     modifiedMs: file?.modifiedMs,
   });
+  if (!buffer) return;
   if (!file) editor.message("(New file)");
   await showFile(editor, buffer);
 }
@@ -42,11 +43,15 @@ const openedButNotShown = new WeakSet<Buffer>();
 export async function openInBuffer(
   editor: Editor,
   file: TextBufferSpec & { path: string },
-): Promise<Buffer> {
+): Promise<Buffer | undefined> {
   const opening = createTextBuffer(editor, file);
   openedButNotShown.add(editor.bufferVisiting(file.path)!);
   const opened = await opening;
-  return editor.bufferVisiting(file.path) ?? opened;
+  return editor.bufferVisiting(file.path) ?? (isOpen(editor, opened) ? opened : undefined);
+}
+
+function isOpen(editor: Editor, buffer: Buffer): boolean {
+  return editor.buffers.includes(buffer);
 }
 
 export async function showFile(editor: Editor, buffer: Buffer): Promise<void> {
@@ -205,7 +210,7 @@ export async function scratchBuffer(editor: Editor): Promise<void> {
   const buffer =
     existing ??
     (await createTextBuffer(editor, { name: scratchName, mode: "lisp-mode", text: "" }));
-  editor.show(buffer);
+  if (isOpen(editor, buffer)) editor.show(buffer);
 }
 
 export async function readFile(

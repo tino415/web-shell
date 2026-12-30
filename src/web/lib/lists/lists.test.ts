@@ -73,6 +73,18 @@ describe("listsFeature", () => {
     expect(editor.current).toBe(notes);
   });
 
+  it("does not bring back a buffer closed since the list was made", async () => {
+    const editor = await installed();
+    const notes = editor.createBuffer({ kind: "text", name: "notes.txt", mode: "m", content: {} });
+    editor.show(notes);
+    await editor.lisp.run("list-buffers");
+    const [row] = shownList(editor).rows;
+    editor.kill(notes);
+    await row?.run?.();
+    expect(editor.buffers.map(({ name }) => name)).toEqual(["*Buffers*"]);
+    expect(editor.messages).toEqual(["notes.txt is closed"]);
+  });
+
   it("reuses the list buffer of the same name", async () => {
     const editor = await installed();
     await editor.lisp.run("view-messages");

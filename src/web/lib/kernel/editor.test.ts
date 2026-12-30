@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Feature } from "./contract";
 import defaultsSource from "./defaults.lisp?raw";
 import { createEditor, startEditor } from "./start";
@@ -134,6 +134,32 @@ describe("the session", () => {
       ],
       current: 0,
     });
+  });
+
+  it("does not bring back a buffer closed while the others restore", async () => {
+    const session = new MemorySession({
+      buffers: [
+        { kind: "fake", saved: { name: "closed" } },
+        { kind: "slow", saved: { name: "last" } },
+      ],
+      current: 0,
+    });
+    const editor = createEditor({ session });
+    const lastRestores = Promise.withResolvers<void>();
+    editor.registerBufferKind(new FakeKind("fake", editor));
+    editor.registerBufferKind({
+      kind: "slow",
+      restore: async () => {
+        await lastRestores.promise;
+        return editor.createBuffer({ kind: "slow", name: "last", mode: "m", content: null });
+      },
+    });
+    const restoring = editor.restoreSession();
+    await vi.waitFor(() => expect(editor.bufferNamed("closed")).toBeDefined());
+    editor.kill(editor.bufferNamed("closed")!);
+    lastRestores.resolve();
+    await restoring;
+    expect(editor.buffers.map((buffer) => buffer.name)).toEqual(["last"]);
   });
 
   it("keeps the entry of a buffer that did not restore through later saves", async () => {

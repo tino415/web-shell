@@ -284,7 +284,7 @@ export class KernelEditor implements Editor, ReaderEditor {
         this.keepUnrestored(entry, error),
       );
       const current = restored[session.current];
-      if (current) this.bufferList.show(current);
+      if (current && this.buffers.includes(current)) this.bufferList.show(current);
     } finally {
       this.restoring = false;
       this.saveSession();
