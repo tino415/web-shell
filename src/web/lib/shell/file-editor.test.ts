@@ -192,6 +192,24 @@ describe("the hooks of a file", () => {
     expect(await givenUp).toBe(false);
     expect(await lisp("runs")).toBe(1);
   });
+
+  it("after-save-hook is told the buffer that was saved, not the one on screen", async () => {
+    await lisp(`(defvar saved-name nil)
+      (add-hook 'after-save-hook (lambda (saved) (setq saved-name (buffer-name saved))))`);
+    const opening = files.open("/x.txt", () => true);
+    await answerRead(read);
+    await opening;
+    (fake.editor.current!.content as TextBuffer).insertAtPoint("typed ");
+    const saving = fake.editor.runCommand("save-buffer");
+    await fake.settle();
+    fake.buffers.showSession();
+    const { requestId } = fake.asked("writeTextFile");
+    const writing = { done: true, modifiedMs: 6 } as const;
+    await fake.receive({ type: "textFileWritten", requestId, writing });
+    await saving;
+    expect(fake.shown).toBe("*shell* box");
+    expect(await lisp("saved-name")).toBe("x.txt");
+  });
 });
 
 describe("text kept over a reload", () => {

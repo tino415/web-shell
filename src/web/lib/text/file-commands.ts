@@ -81,12 +81,12 @@ interface CommandUnderWay {
 const commandsUnderWay = new WeakMap<TextBuffer, CommandUnderWay>();
 
 async function saveInTurn(
-  { editor, text }: TextTarget,
+  target: TextTarget,
   command: "save" | "save as",
   save: (sameCommandFailed: boolean) => Promise<FileOutcome>,
 ): Promise<void> {
-  const outcome = await inTurn(text, command, save);
-  if (hasWritten(outcome)) await editor.runHook("after-save-hook");
+  const outcome = await inTurn(target.text, command, save);
+  if (hasWritten(outcome)) await target.editor.runHook("after-save-hook", target.buffer);
 }
 
 function hasWritten(outcome: FileOutcome): boolean {
