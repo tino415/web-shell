@@ -11,7 +11,7 @@
   import { offscreenRenderer } from "../output/output-renderer";
   import { recallSlideList, rememberSlideList, type SlideList } from "../picker/slide-list";
   import { readTerminalLook, type TerminalLook } from "../terminal/terminal-look";
-  import type { OpenFile } from "../text/file-commands";
+  import type { OpenFile, WhereNow } from "../text/file-commands";
   import { asRem, recallTextSize, rememberTextSize, type TextSize } from "../terminal/text-size";
   import AppScreen from "./AppScreen.svelte";
   import type { FileEditor } from "./file-editor";
@@ -172,6 +172,12 @@
     return files === undefined ? [] : files.openFilesAt(path);
   }
 
+  async function whileChangingOnDisk(path: string, change: () => Promise<WhereNow>): Promise<void> {
+    const files = await fileEditorLoaded;
+    if (files === undefined) await change();
+    else await files.whileChangingOnDisk(path, change);
+  }
+
   function writeClipboard(text: string) {
     void navigator.clipboard?.writeText(text).catch(() => undefined);
   }
@@ -207,6 +213,7 @@
       views={{ ...lists.views, ...fileEditor?.views }}
       {openInEditor}
       {openFilesAt}
+      {whileChangingOnDisk}
       {shell}
       {connection}
       {update}

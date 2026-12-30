@@ -1,8 +1,11 @@
 <script lang="ts">
+  import type { BrowsedEntry } from "../../../shared/files";
   import type { BlockId } from "../../../shared/protocol";
   import { abbreviateHome } from "../machine/paths";
   import type { ChangePanel, EntryChange } from "./entry-change.svelte";
+  import { kindWords, metaOf } from "./entry-format";
   import FileName from "./FileName.svelte";
+  import { nameInAField } from "./new-name";
 
   interface Props {
     change: EntryChange;
@@ -20,6 +23,11 @@
     return home === undefined ? path : abbreviateHome(path, home);
   }
 
+  function aboutEntry(entry: BrowsedEntry): string {
+    const meta = metaOf({ ...entry, isLink: false }, Date.now());
+    return [kindWords(entry), meta].filter(Boolean).join(" · ");
+  }
+
   function submit(event: SubmitEvent) {
     event.preventDefault();
     void change.submitName();
@@ -28,21 +36,68 @@
   function takeFocus(element: HTMLElement) {
     element.focus({ preventScroll: true });
   }
+
+  function takeFocusOnTheName(field: HTMLInputElement) {
+    takeFocus(field);
+    const renamesAFolder = panel.shows === "name" && panel.renames?.kind === "directory";
+    const ending = renamesAFolder ? -1 : field.value.lastIndexOf(".");
+    field.setSelectionRange(0, ending > 0 ? ending : field.value.length);
+  }
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="scrim" onclick={() => change.putAway()}></div>
 <section class="panel" role="group" aria-labelledby="{id}-title">
-  {#if panel.shows === "name"}
+  {#if panel.shows === "actions"}
+    {const { entry, whyNot } = $derived(panel)}
+    <div class="about">
+      <div class="words">
+        <h3 id="{id}-title"><code><FileName name={entry.name} /></code></h3>
+        <div class="meta">{aboutEntry(entry)}</div>
+      </div>
+      <button
+        type="button"
+        class="close"
+        aria-label="Close"
+        onclick={() => change.putAway()}
+        {@attach whyNot !== undefined && takeFocus}
+      >
+        ✕
+      </button>
+    </div>
+    {#if whyNot !== undefined}
+      <p class="why">{whyNot}</p>
+    {/if}
+    <div class="choices">
+      <button
+        type="button"
+        disabled={whyNot !== undefined}
+        onclick={() => change.askForANewName()}
+        {@attach whyNot === undefined && takeFocus}
+      >
+        Rename
+      </button>
+    </div>
+  {:else if panel.shows === "name"}
+    {const oldName = $derived(panel.renames?.name)}
     <div>
-      <h3 id="{id}-title">New folder</h3>
+      <h3 id="{id}-title">
+        {#if oldName === undefined}
+          New folder
+        {:else}
+          Rename <code><FileName name={oldName} /></code>
+        {/if}
+      </h3>
       <div class="where">in <FileName name={shownPath(panel.folder.path)} /></div>
+      {#if oldName !== undefined && nameInAField(oldName) !== oldName}
+        <p class="calm">A line break in the old name shows as a space here. Rename drops it.</p>
+      {/if}
     </div>
     <form class="naming" onsubmit={submit}>
       <input
         bind:value={change.typed}
         class="new-name"
-        aria-label="Name of the folder"
+        aria-label={oldName === undefined ? "Name of the folder" : "New name"}
         aria-describedby="{id}-why"
         autocapitalize="off"
         autocomplete="off"
@@ -50,13 +105,13 @@
         spellcheck="false"
         enterkeyhint="done"
         readonly={change.isLooking}
-        {@attach takeFocus}
+        {@attach takeFocusOnTheName}
       />
       <p class="why" id="{id}-why" aria-live="polite">{why}</p>
       <div class="choices">
         <button type="button" onclick={() => change.putAway()}>Cancel</button>
         <button type="submit" class="does" disabled={!usable || change.isLooking}>
-          Make folder
+          {oldName === undefined ? "Make folder" : "Rename"}
         </button>
       </div>
     </form>
@@ -120,6 +175,31 @@
   code {
     font-family: var(--font-mono);
     font-size: 0.9375rem;
+  }
+
+  .about {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-2);
+  }
+
+  .words {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+  }
+
+  .meta {
+    color: var(--color-muted);
+    font-size: 0.8125rem;
+  }
+
+  .close {
+    flex: none;
+    min-block-size: var(--size-tap);
+    min-inline-size: var(--size-tap);
+    margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-2)) 0 0;
+    border: 0;
+    background: none;
   }
 
   .where {

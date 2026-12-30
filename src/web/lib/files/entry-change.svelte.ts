@@ -1,20 +1,24 @@
-import type { DirectoryReading } from "../../../shared/files";
+import type { BrowsedEntry, DirectoryReading } from "../../../shared/files";
 import type { BlockId, SessionId } from "../../../shared/protocol";
 import type { BlockEnd } from "../blocks/block-store.svelte";
-import type { OpenFile } from "../text/file-commands";
+import type { OpenFile, WhereNow } from "../text/file-commands";
 import {
   couldNotBeRead,
   isBeingSaved,
+  isGone,
   lineNotTaken,
   shellWasLeft,
   wasNotMade,
+  wasNotRenamed,
+  wasTakenMeanwhile,
   type Failure,
 } from "./change-failures";
-import { newFolderLine } from "./change-lines";
+import { newFolderLine, renameLine } from "./change-lines";
 import { childOf } from "./crumbs";
 import {
   alreadyHere,
   checkName,
+  nameInAField,
   openWithUnsavedText,
   type FolderToNameIn,
   type NameCheck,
@@ -29,6 +33,7 @@ export interface ShellOfChanges {
 
 export interface FilesInEditor {
   openAt(targetId: string, path: string): Promise<OpenFile[]>;
+  whileChanging(targetId: string, path: string, change: () => Promise<WhereNow>): Promise<void>;
 }
 
 export interface FolderOfChange extends FolderToNameIn {
@@ -43,16 +48,24 @@ export interface EndedChange {
   changedName?: string;
 }
 
-export type ChangePanel = NamePanel | RunningPanel | FailedPanel;
+export type ChangePanel = ActionsPanel | NamePanel | RunningPanel | FailedPanel;
+
+interface ActionsPanel {
+  shows: "actions";
+  folder: FolderOfChange;
+  entry: BrowsedEntry;
+  whyNot: string | undefined;
+}
 
 interface NamePanel {
   shows: "name";
   folder: FolderOfChange;
+  renames: BrowsedEntry | undefined;
 }
 
 interface RunningPanel {
   shows: "running";
-  doing: "Making";
+  doing: "Making" | "Renaming";
   name: string;
   isSlow: boolean;
   blockId: BlockId | undefined;
@@ -64,15 +77,29 @@ interface FailedPanel extends Failure {
 }
 
 type LineEnd = BlockEnd | "lost" | "notTaken";
-type Outcome = { worked: true; says: string; changedName?: string } | FailedOutcome;
-type FailedOutcome = { worked: false } & Failure;
+type Outcome = WorkedOutcome | FailedOutcome;
+
+interface WorkedOutcome {
+  worked: true;
+  says: string;
+  changedName?: string;
+  whereNow?: WhereNow;
+}
+
+type FailedOutcome = { worked: false; whereNow?: undefined } & Failure;
 
 interface Change {
   folder: FolderOfChange;
   doing: RunningPanel["doing"];
   name: string;
+  path: string;
   line: string;
   outcomeOf(end: LineEnd): Promise<Outcome>;
+}
+
+interface ChangedDisk {
+  end: LineEnd;
+  outcome: Outcome;
 }
 
 const offersTheBlockAfterMs = 2000;
@@ -100,13 +127,24 @@ export class EntryChange {
 
   get nameCheck(): NameCheck {
     if (this.#panel?.shows !== "name") return { usable: false, name: "" };
-    const check = checkName(this.typed, this.#panel.folder);
+    const { folder, renames } = this.#panel;
+    const check = checkName(this.typed, folder, renames?.name);
     const refusal = this.#refusal;
     return refusal?.name === check.name ? { usable: false, ...refusal } : check;
   }
 
   askForAFolderName(folder: FolderOfChange): void {
-    this.#open({ shows: "name", folder }, "");
+    this.#open({ shows: "name", folder, renames: undefined });
+  }
+
+  askAbout(folder: FolderOfChange, entry: BrowsedEntry, whyNot: string | undefined): void {
+    this.#open({ shows: "actions", folder, entry, whyNot });
+  }
+
+  askForANewName(): void {
+    if (this.#panel?.shows !== "actions" || this.#panel.whyNot !== undefined) return;
+    const { folder, entry } = this.#panel;
+    this.#open({ shows: "name", folder, renames: entry }, nameInAField(entry.name));
   }
 
   putAway(): void {
@@ -117,7 +155,9 @@ export class EntryChange {
   async submitName(): Promise<void> {
     const [asked, { usable, name }] = [this.#panel, this.nameCheck];
     if (asked?.shows !== "name" || !usable || this.isLooking) return;
-    if (await this.#isFree(asked, name)) await this.#makeFolder(asked.folder, name);
+    if (!(await this.#isFree(asked, name))) return;
+    if (asked.renames) await this.#rename(asked.folder, asked.renames.name, name);
+    else await this.#makeFolder(asked.folder, name);
   }
 
   async #makeFolder(folder: FolderOfChange, name: string): Promise<void> {
@@ -126,6 +166,7 @@ export class EntryChange {
       folder,
       doing: "Making",
       name,
+      path,
       line: newFolderLine(path),
       outcomeOf: async (end) => {
         const isThere = await this.#isThere(folder.targetId, path);
@@ -136,7 +177,29 @@ export class EntryChange {
     });
   }
 
-  #open(panel: ChangePanel, typed: string): void {
+  async #rename(folder: FolderOfChange, oldName: string, name: string): Promise<void> {
+    const [from, to] = [childOf(folder.path, oldName), childOf(folder.path, name)];
+    await this.#run({
+      folder,
+      doing: "Renaming",
+      name: oldName,
+      path: from,
+      line: renameLine(from, to),
+      outcomeOf: async (end) => {
+        const oldIsThere = await this.#isThere(folder.targetId, from);
+        const newIsThere = await this.#isThere(folder.targetId, to);
+        if (!oldIsThere && newIsThere) {
+          const says = `Renamed ${oldName} to ${name}.`;
+          return { worked: true, says, changedName: name, whereNow: movedBetween(from, to) };
+        }
+        if (typeof end === "string") return failed(whyNotSeen(end));
+        if (!oldIsThere) return failed(isGone(oldName));
+        return failed(newIsThere ? wasTakenMeanwhile(name) : wasNotRenamed(oldName));
+      },
+    });
+  }
+
+  #open(panel: ChangePanel, typed = ""): void {
     this.#isPutAway = false;
     if (this.#panel?.shows === "running") return;
     this.#panel = panel;
@@ -147,12 +210,14 @@ export class EntryChange {
   async #isFree(asked: NamePanel, name: string): Promise<boolean> {
     const { targetId, path: folder } = asked.folder;
     const path = childOf(folder, name);
+    const oldPath = asked.renames && childOf(folder, asked.renames.name);
     this.#lookingFor = asked;
     try {
       const isTaken = await this.#isThere(targetId, path);
       const open = await this.files.openAt(targetId, path);
+      const renamed = oldPath === undefined ? [] : await this.files.openAt(targetId, oldPath);
       if (this.#panel !== asked) return false;
-      const saved = open.find((file) => file.isBeingSaved);
+      const saved = [...open, ...renamed].find((file) => file.isBeingSaved);
       const unsaved = open.find((file) => file.hasUnsavedText);
       if (isTaken) this.#refusal = { name, why: alreadyHere(name, asked.folder) };
       else if (saved) this.#fail(isBeingSaved(saved.name));
@@ -173,18 +238,29 @@ export class EntryChange {
     return reading.reason !== "missing";
   }
 
-  async #run({ folder, doing, name, line, outcomeOf }: Change): Promise<void> {
-    if (this.shell.sessionId !== folder.sessionId) return this.#fail(lineNotTaken);
+  async #run(change: Change): Promise<void> {
+    const { folder, doing, name } = change;
     this.#panel = { shows: "running", doing, name, isSlow: false, blockId: undefined };
     const slow = setTimeout(() => this.#updateRunning({ isSlow: true }), offersTheBlockAfterMs);
-    const end = await this.#endOf(line);
-    const outcome = await outcomeOf(end).catch(() => failed(couldNotBeRead));
+    const { end, outcome } = await this.#changeTheDisk(change);
     const says = outcome.worked ? outcome.says : outcome.heading;
     const changedName = outcome.worked ? outcome.changedName : undefined;
     await this.onEnded({ folder, says, changedName });
     clearTimeout(slow);
     if (outcome.worked) this.#panel = undefined;
     else this.#fail(outcome, typeof end === "string" ? undefined : this.#blockRunning());
+  }
+
+  async #changeTheDisk({ folder, path, line, outcomeOf }: Change): Promise<ChangedDisk> {
+    const changed = Promise.withResolvers<ChangedDisk>();
+    await this.files.whileChanging(folder.targetId, path, async () => {
+      const isLeft = this.shell.sessionId !== folder.sessionId;
+      const end = isLeft ? "notTaken" : await this.#endOf(line);
+      const outcome = await outcomeOf(end).catch(() => failed(couldNotBeRead));
+      changed.resolve({ end, outcome });
+      return outcome.whereNow ?? staysWhereItIs;
+    });
+    return changed.promise;
   }
 
   async #endOf(line: string): Promise<LineEnd> {
@@ -206,6 +282,12 @@ export class EntryChange {
     this.#isPutAway = false;
     this.#panel = { shows: "failed", heading, why, blockId };
   }
+}
+
+const staysWhereItIs: WhereNow = async (path) => ({ path });
+
+function movedBetween(from: string, to: string): WhereNow {
+  return async (path) => ({ path: to + path.slice(from.length) });
 }
 
 function whyNotSeen(end: "lost" | "notTaken"): Failure {

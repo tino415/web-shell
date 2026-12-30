@@ -72,6 +72,15 @@ describe("the editor of files", () => {
       );
     });
 
+    it("lets no change on disk start", async () => {
+      const change = vi.fn(async () => async () => ({ path: "/y" }));
+      void files.whileChangingOnDisk("/x", change);
+      await fake.settle();
+      expect(change).not.toHaveBeenCalled();
+      bring();
+      await vi.waitFor(() => expect(change).toHaveBeenCalledTimes(1));
+    });
+
     it("runs no command that opens one", async () => {
       void fake.editor.runCommand("find-file", ["/y"]);
       void fake.editor.runCommand("scratch-buffer");

@@ -79,7 +79,7 @@ export async function writeFile(
 type FileOutcome = "wrote" | "overwrote" | "reverted" | "unchanged" | "refused";
 
 interface CommandUnderWay {
-  command: "save" | "save as" | "revert";
+  command: "save" | "save as" | "revert" | "change on disk";
   outcome: Promise<FileOutcome>;
 }
 
@@ -219,6 +219,40 @@ export function openFilesAt(editor: Editor, path: string): OpenFile[] {
   }));
 }
 
+export type WhereNow = (path: string) => Promise<{ path: string }>;
+
+export async function whileChangingOnDisk(
+  editor: Editor,
+  path: string,
+  change: () => Promise<WhereNow>,
+): Promise<void> {
+  const { promise: isDone, resolve: done } = Promise.withResolvers<void>();
+  try {
+    await Promise.all(buffersAt(editor, path).map((buffer) => turnUntil(isDone, buffer)));
+    const whereNow = await change();
+    for (const buffer of buffersAt(editor, path)) await followItsFile(editor, buffer, whereNow);
+  } finally {
+    done();
+  }
+}
+
+function turnUntil(isDone: Promise<void>, buffer: Buffer): Promise<void> {
+  return new Promise((hasBegun) => {
+    void inTurn(textContentOf(buffer)!, "change on disk", async () => {
+      hasBegun();
+      await isDone;
+      return "unchanged";
+    });
+  });
+}
+
+async function followItsFile(editor: Editor, buffer: Buffer, whereNow: WhereNow): Promise<void> {
+  const { path } = await whereNow(buffer.path!);
+  if (path === buffer.path || !isOpen(editor, buffer)) return;
+  closeOthersWithNothingUnsaved(editor, path, buffer);
+  await visitPath({ editor, buffer, text: textContentOf(buffer)! }, path);
+}
+
 function buffersAt(editor: Editor, path: string): Buffer[] {
   return editor.buffers.filter(
     (buffer) => buffer.path && textContentOf(buffer) && isInside(buffer.path, path),
@@ -329,9 +363,11 @@ async function makeFolderIfWanted(
 }
 
 async function visitPath({ editor, buffer, text }: TextTarget, path: string): Promise<void> {
+  const keepsItsName = buffer.path && baseName(buffer.path) === baseName(path);
   buffer.path = path;
   buffer.directory = parentOf(path);
   buffer.name = uniqueName(editor, buffer, baseName(path));
+  if (keepsItsName) return;
   const language = languageOfPath(path);
   buffer.mode = language.mode;
   await loadLanguage(text, language);

@@ -6,7 +6,12 @@
   import { shortPath } from "../paths/short-path";
   import type { ShellState } from "../shell/shell-state.svelte";
   import { childOf, crumbsOf } from "./crumbs";
-  import { EntryChange, type EndedChange, type FilesInEditor } from "./entry-change.svelte";
+  import {
+    EntryChange,
+    type EndedChange,
+    type FilesInEditor,
+    type FolderOfChange,
+  } from "./entry-change.svelte";
   import { kindWords, metaOf } from "./entry-format";
   import EntryIcon from "./EntryIcon.svelte";
   import EntryPanel from "./EntryPanel.svelte";
@@ -19,6 +24,7 @@
   import { placesOf } from "./places";
   import { recallFolders, rememberFolder } from "./recent-folders";
   import { spellFromHome, spellFromSession } from "./spelled-path";
+  import { whyUnchangeable } from "./unchangeable";
 
   interface Props {
     shell: ShellState;
@@ -61,6 +67,7 @@
   let marked = $state<string | undefined>();
   let said = $state("");
   let asked = $state.raw<BrowsedEntry | undefined>();
+  let askedAbout = $state<string | undefined>();
   let pressedOutside = false;
 
   const machine = $derived(shell.targets.find((target) => target.id === shown?.targetId));
@@ -260,17 +267,28 @@
   }
 
   function askForAFolderName() {
-    const { sessionId } = shell;
-    if (shown === undefined || sessionId === undefined) return;
+    const folder = folderToChange();
+    if (folder === undefined) return;
+    marked = askedAbout = undefined;
+    change.askForAFolderName(folder);
+  }
+
+  function askAbout(entry: BrowsedEntry) {
+    const folder = folderToChange();
+    if (folder === undefined) return;
     marked = undefined;
+    askedAbout = childOf(folder.path, entry.name);
+    const shellDirectories = shell.sessions
+      .filter(({ targetId }) => targetId === folder.targetId)
+      .map(({ cwd }) => cwd);
+    change.askAbout(folder, entry, whyUnchangeable(askedAbout, { home, shellDirectories }));
+  }
+
+  function folderToChange(): FolderOfChange | undefined {
+    const { sessionId } = shell;
+    if (shown === undefined || sessionId === undefined) return undefined;
     const { path, entries, showsHidden } = explorer;
-    change.askForAFolderName({
-      targetId: shown.targetId,
-      sessionId,
-      path,
-      entries,
-      showsHidden,
-    });
+    return { targetId: shown.targetId, sessionId, path, entries, showsHidden };
   }
 
   async function showWhatChanged({ folder, says, changedName }: EndedChange) {
@@ -287,8 +305,10 @@
   }
 
   function focusAfterThePanel() {
+    const dots = entries.querySelector<HTMLElement>(".asked-about .more");
     if (marked !== undefined) focusTheMarkedRow();
-    else if (newFolder) newFolder.focus({ preventScroll: true });
+    else if (dots) dots.focus({ preventScroll: true });
+    else if (askedAbout === undefined && newFolder) newFolder.focus({ preventScroll: true });
     else focusTheList();
   }
 
@@ -435,7 +455,12 @@
         {:else}
           {#each listing.rows as entry}
             {const path = $derived(childOf(explorer.path, entry.name))}
-            <li class={["item", { marked: path === marked }]}>
+            <li
+              class={[
+                "item",
+                { marked: path === marked, "asked-about": path === askedAbout, lit: panel },
+              ]}
+            >
               <button
                 type="button"
                 class="entry"
@@ -462,6 +487,16 @@
                   onclick={() => addPath(path)}
                 >
                   {added.has(path) ? "✓" : "+"}
+                </button>
+              {/if}
+              {#if sessionDirectory !== undefined}
+                <button
+                  type="button"
+                  class="more"
+                  aria-label="More for {entry.name}"
+                  onclick={() => askAbout(entry)}
+                >
+                  ⋯
                 </button>
               {/if}
             </li>
@@ -794,6 +829,10 @@
     border-block-end: 1px solid color-mix(in srgb, var(--color-border) 50%, transparent);
   }
 
+  .item.asked-about.lit {
+    background: color-mix(in srgb, var(--color-accent) 12%, var(--color-bg));
+  }
+
   .item.marked {
     box-shadow: inset 3px 0 0 var(--color-accent);
   }
@@ -865,17 +904,27 @@
     color: var(--color-muted);
   }
 
-  .put {
+  .put,
+  .more {
     flex: none;
-    inline-size: 52px;
     border: 0;
     border-inline-start: 1px solid color-mix(in srgb, var(--color-border) 50%, transparent);
     background: none;
-    color: var(--color-accent);
     font-size: 1.25rem;
   }
 
-  .put:focus-visible {
+  .put {
+    inline-size: 52px;
+    color: var(--color-accent);
+  }
+
+  .more {
+    inline-size: var(--size-tap);
+    color: var(--color-muted);
+  }
+
+  .put:focus-visible,
+  .more:focus-visible {
     outline-offset: -2px;
   }
 

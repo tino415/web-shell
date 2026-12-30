@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import type { BrowsedEntry, DirectoryReading, UnopenedReason } from "../../../shared/files";
 import type { BlockEnd } from "../blocks/block-store.svelte";
-import type { OpenFile } from "../text/file-commands";
+import type { OpenFile, WhereNow } from "../text/file-commands";
 import {
   EntryChange,
   type EndedChange,
@@ -46,6 +46,7 @@ class FakeShellOfChanges implements ShellOfChanges {
 let shell: FakeShellOfChanges;
 let openFiles: Record<string, OpenFile[]>;
 let filesInEditor: FilesInEditor;
+let followed: { path: string; whereNow: WhereNow } | undefined;
 let onEnded: Mock<(ended: EndedChange) => Promise<void>>;
 let change: EntryChange;
 
@@ -53,7 +54,14 @@ beforeEach(() => {
   vi.useFakeTimers();
   shell = new FakeShellOfChanges();
   openFiles = {};
-  filesInEditor = { openAt: async (_, path) => openFiles[path] ?? [] };
+  followed = undefined;
+  filesInEditor = {
+    openAt: async (_, path) => openFiles[path] ?? [],
+    whileChanging: async (_, path, change) => {
+      const whereNow = await change();
+      followed = { path, whereNow };
+    },
+  };
   onEnded = vi.fn(async () => undefined);
   change = new EntryChange(shell, filesInEditor, onEnded);
 });
@@ -212,6 +220,136 @@ describe("a new folder", () => {
       ]);
     },
   );
+});
+
+describe("a rename", () => {
+  const notes = entry("notes.md");
+
+  beforeEach(() => {
+    shell.files.add(`${app}/notes.md`);
+    change.askAbout(folder([notes, entry("todo.txt"), entry(".env")]), notes, undefined);
+    change.askForANewName();
+  });
+
+  function moves(to: string): void {
+    shell.files.delete(`${app}/notes.md`);
+    shell.files.add(`${app}/${to}`);
+  }
+
+  it("starts from the old name, which is not a new one", () => {
+    expect(change.typed).toBe("notes.md");
+    expect(change.nameCheck).toEqual({ usable: false, name: "notes.md" });
+  });
+
+  it("is one line with both whole paths, and told about once the disk shows it", async () => {
+    await submit("ideas.md ");
+    expect(shell.lines).toEqual([`mv -nT -- ${app}/notes.md ${app}/ideas.md`]);
+    expect(change.panel).toMatchObject({ shows: "running", doing: "Renaming", name: "notes.md" });
+    moves("ideas.md");
+    shell.exits(0);
+    await settle();
+    expect(onEnded).toHaveBeenCalledWith(
+      expect.objectContaining({
+        says: "Renamed notes.md to ideas.md.",
+        changedName: "ideas.md",
+      }),
+    );
+    expect(change.panel).toBeUndefined();
+  });
+
+  it("takes the open files along, those of a folder too", async () => {
+    const src = entry("src", { kind: "directory" });
+    shell.folders.add(`${app}/src`);
+    change.askAbout(folder([src]), src, undefined);
+    change.askForANewName();
+    await submit("lib");
+    shell.folders.delete(`${app}/src`);
+    shell.folders.add(`${app}/lib`);
+    shell.exits(0);
+    await settle();
+    expect(followed?.path).toBe(`${app}/src`);
+    expect(await followed?.whereNow(`${app}/src`)).toEqual({ path: `${app}/lib` });
+    expect(await followed?.whereNow(`${app}/src/a/b.ts`)).toEqual({ path: `${app}/lib/a/b.ts` });
+  });
+
+  it("failed when the line ended well and the old name is still there", async () => {
+    await submit("ideas.md");
+    shell.exits(0);
+    await settle();
+    expect(shownFailure()).toEqual(["notes.md keeps its name.", "The shell says why."]);
+    expect(change.panel).toMatchObject({ blockId: "b1" });
+    expect(await followed?.whereNow(`${app}/notes.md`)).toEqual({ path: `${app}/notes.md` });
+  });
+
+  it("failed when the name was taken meanwhile, though the line ended well", async () => {
+    await submit("ideas.md");
+    shell.files.add(`${app}/ideas.md`);
+    shell.exits(0);
+    await settle();
+    expect(shownFailure()).toEqual(["“ideas.md” is already here.", "Nothing was renamed."]);
+  });
+
+  it("worked when the disk shows it, though the shell was left", async () => {
+    await submit("ideas.md");
+    moves("ideas.md");
+    shell.end.resolve("lost");
+    await settle();
+    expect(onEnded.mock.calls[0]![0].says).toBe("Renamed notes.md to ideas.md.");
+  });
+
+  it("says so when the entry went away meanwhile", async () => {
+    await submit("ideas.md");
+    shell.files.delete(`${app}/notes.md`);
+    shell.exits(1);
+    await settle();
+    expect(shownFailure()).toEqual([
+      "notes.md is no longer here.",
+      "Files shows what is there now.",
+    ]);
+  });
+
+  it("does not take a name past the 5000 listed, and runs nothing", async () => {
+    shell.files.add(`${app}/zzz.txt`);
+    await submit("zzz.txt");
+    expect(change.nameCheck).toMatchObject({
+      usable: false,
+      why: "“zzz.txt” is already here. Nothing is overwritten.",
+    });
+    expect(shell.lines).toEqual([]);
+  });
+
+  it("does not start while the file is being saved under another name", async () => {
+    openFiles[`${app}/notes.md`] = [{ name: "notes.md", hasUnsavedText: true, isBeingSaved: true }];
+    await submit("ideas.md");
+    expect(shownFailure()).toEqual([
+      "“notes.md” is being saved.",
+      "Answer it in the editor, or try again.",
+    ]);
+    expect(shell.lines).toEqual([]);
+  });
+
+  it("starts though the file has unsaved text", async () => {
+    openFiles[`${app}/notes.md`] = [
+      { name: "notes.md", hasUnsavedText: true, isBeingSaved: false },
+    ];
+    await submit("ideas.md");
+    expect(shell.lines).toHaveLength(1);
+  });
+
+  it("runs nothing once another session is the current one", async () => {
+    shell.sessionId = "s2";
+    await submit("ideas.md");
+    expect(shell.lines).toEqual([]);
+    expect(shownFailure()[0]).toBe("The shell did not take the line.");
+  });
+
+  it("is not offered for an entry that is left to the shell", () => {
+    const why = "Entries right under / are left to the shell.";
+    change.putAway();
+    change.askAbout(folder([notes]), notes, why);
+    change.askForANewName();
+    expect(change.panel).toMatchObject({ shows: "actions", whyNot: why });
+  });
 });
 
 describe("a change whose panel is put away", () => {
