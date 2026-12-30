@@ -11,6 +11,7 @@
     { label: "Buffers", command: "list-buffers" },
     { label: "Keys", command: "describe-bindings" },
     { label: "Messages", command: "view-messages" },
+    { label: "Init file", command: "edit-init-file" },
     { label: "Machines and settings", command: "machines-and-settings" },
     { label: "Log out", command: "log-out" },
   ];

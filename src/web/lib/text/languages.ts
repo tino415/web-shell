@@ -137,8 +137,9 @@ export const languages: readonly Language[] = [
     mode: "lisp-mode",
     label: "Lisp",
     extensions: ["lisp", "el"],
-    load: async () => legacy((await import("@codemirror/legacy-modes/mode/commonlisp")).commonLisp),
+    load: loadLisp,
   },
+  { mode: "init-file-mode", label: "Init file", extensions: [], load: loadLisp },
   { mode: "nix-mode", label: "Nix", extensions: ["nix"] },
   {
     mode: "ruby-mode",
@@ -177,6 +178,10 @@ export function languageOfPath(path: string): Language {
 
 export function languageOfMode(mode: string): Language {
   return languages.find((language) => language.mode === mode) ?? plainText;
+}
+
+async function loadLisp(): Promise<Extension> {
+  return legacy((await import("@codemirror/legacy-modes/mode/commonlisp")).commonLisp);
 }
 
 function legacy(parser: StreamParser<unknown>): Extension {
