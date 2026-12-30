@@ -43,8 +43,8 @@ function showBufferVisiting(editor: Editor, path: string): boolean {
 }
 
 export async function saveBuffer(context: FileContext, target: TextTarget): Promise<void> {
-  await saveInTurn(target, "save", async (sameSaveFailed) =>
-    sameSaveFailed ? "refused" : saveToItsFile(context, target),
+  await saveInTurn(target, "save", async (sameCommandFailed) =>
+    sameCommandFailed ? "refused" : saveToItsFile(context, target),
   );
 }
 
@@ -59,40 +59,48 @@ export async function writeFile(
   );
 }
 
-type SaveOutcome = "wrote" | "unchanged" | "refused";
+type FileOutcome = "wrote" | "reverted" | "unchanged" | "refused";
 
-interface SaveUnderWay {
-  command: "save" | "save as";
-  outcome: Promise<SaveOutcome>;
+interface CommandUnderWay {
+  command: "save" | "save as" | "revert";
+  outcome: Promise<FileOutcome>;
 }
 
-const savesUnderWay = new WeakMap<TextBuffer, SaveUnderWay>();
+const commandsUnderWay = new WeakMap<TextBuffer, CommandUnderWay>();
 
 async function saveInTurn(
   { editor, text }: TextTarget,
-  command: SaveUnderWay["command"],
-  save: (sameSaveFailed: boolean) => Promise<SaveOutcome>,
+  command: "save" | "save as",
+  save: (sameCommandFailed: boolean) => Promise<FileOutcome>,
 ): Promise<void> {
-  const before = savesUnderWay.get(text);
-  const outcome = before
-    ? failed(before).then((hasFailed) => save(hasFailed && before.command === command))
-    : save(false);
-  const saving = { command, outcome };
-  savesUnderWay.set(text, saving);
-  const settled = await outcome.finally(() => {
-    if (savesUnderWay.get(text) === saving) savesUnderWay.delete(text);
-  });
-  if (settled === "wrote") await editor.runHook("after-save-hook");
+  const outcome = await inTurn(text, command, save);
+  if (outcome === "wrote") await editor.runHook("after-save-hook");
 }
 
-function failed({ outcome }: SaveUnderWay): Promise<boolean> {
+async function inTurn(
+  text: TextBuffer,
+  command: CommandUnderWay["command"],
+  run: (sameCommandFailed: boolean) => Promise<FileOutcome>,
+): Promise<FileOutcome> {
+  const before = commandsUnderWay.get(text);
+  const outcome = before
+    ? failed(before).then((hasFailed) => run(hasFailed && before.command === command))
+    : run(false);
+  const running = { command, outcome };
+  commandsUnderWay.set(text, running);
+  return outcome.finally(() => {
+    if (commandsUnderWay.get(text) === running) commandsUnderWay.delete(text);
+  });
+}
+
+function failed({ outcome }: CommandUnderWay): Promise<boolean> {
   return outcome.then(
     (settled) => settled === "refused",
     () => true,
   );
 }
 
-async function saveToItsFile(context: FileContext, target: TextTarget): Promise<SaveOutcome> {
+async function saveToItsFile(context: FileContext, target: TextTarget): Promise<FileOutcome> {
   const { editor, buffer, text } = target;
   if (!buffer.path) {
     const file = await editor.readParameter({
@@ -113,7 +121,7 @@ async function saveToPath(
   context: FileContext,
   target: TextTarget,
   path: string,
-): Promise<SaveOutcome> {
+): Promise<FileOutcome> {
   const { buffer, text } = target;
   const expected = path === buffer.path ? (text.modifiedMs ?? "absent") : "absent";
   const outcome = await writeChecked(context, target, path, expected);
@@ -122,16 +130,24 @@ async function saveToPath(
 }
 
 export async function revertBuffer(context: FileContext, target: TextTarget): Promise<void> {
+  await inTurn(target.text, "revert", async (sameCommandFailed) =>
+    sameCommandFailed ? "refused" : revertToItsFile(context, target),
+  );
+}
+
+async function revertToItsFile(context: FileContext, target: TextTarget): Promise<FileOutcome> {
   const { editor, buffer, text } = target;
   const path = buffer.path;
   if (!path) throw userError("Buffer does not seem to be associated with any file");
-  if (text.modified && !(await confirm(editor, `Revert buffer from file ${path}? `))) return;
   const file = await readFile(context, path);
   if (file === "directory") throw userError(`${path} is a folder`);
   if (!file) throw userError(`File ${path} no longer exists`);
+  if (text.modified && !(await confirm(editor, `Revert buffer from file ${path}? `)))
+    return "refused";
   text.replaceAll(file.text);
   text.markSaved(file.text, file.modifiedMs);
   editor.message(`Reverted ${baseName(path)}`);
+  return "reverted";
 }
 
 export async function scratchBuffer(editor: Editor): Promise<void> {
@@ -174,7 +190,7 @@ async function writeChecked(
   target: TextTarget,
   path: string,
   expected: ExpectedOnDisk,
-): Promise<SaveOutcome> {
+): Promise<FileOutcome> {
   const { editor, text } = target;
   const contents = text.fileText();
   const written = await writeOrAsk(context, path, contents, expected);

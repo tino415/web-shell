@@ -350,6 +350,105 @@ describe("saves of one buffer at the same time", () => {
   });
 });
 
+describe("a revert beside another command of the same buffer", () => {
+  async function editedOnASlowDisk() {
+    const env = setup();
+    const files = new Map([["/p/a.txt", { text: "old", modifiedMs: 1 }]]);
+    const readsReturn = Promise.withResolvers<void>();
+    const writesReturn = Promise.withResolvers<void>();
+    env.server.answer("/api/files/read", async (request) => {
+      const { path } = request as { path: string };
+      const file = files.get(path);
+      if (env.server.calls.length > 1) await readsReturn.promise;
+      return { path, ...file };
+    });
+    env.server.answer("/api/files/write", async (request) => {
+      const { path, text } = request as { path: string; text: string };
+      await writesReturn.promise;
+      files.set(path, { text, modifiedMs: 2 });
+      return { path, modifiedMs: 2 };
+    });
+    const questions: unknown[] = [];
+    env.fake.lispFunctions.set("y-or-n-p", (question) => {
+      questions.push(question);
+      return null;
+    });
+    await findFile(env.context, "/p/a.txt");
+    const target = currentTextTarget(env.fake.editor);
+    return {
+      ...env,
+      target,
+      files,
+      questions,
+      async letWritesReturn() {
+        writesReturn.resolve();
+        await new Promise((resolve) => setTimeout(resolve));
+      },
+      letReadsReturn: readsReturn.resolve,
+    };
+  }
+
+  it("asks before it drops what was typed while it read the file", async () => {
+    const env = await editedOnASlowDisk();
+    const revert = revertBuffer(env.context, env.target);
+    env.target.text.insertAtPoint("typed ");
+    env.letReadsReturn();
+    await revert;
+    expect(env.questions).toEqual(["Revert buffer from file /p/a.txt? "]);
+    expect(env.target.text.text()).toBe("typed old");
+  });
+
+  it("a save during it keeps the text on screen the one on disk", async () => {
+    const env = await editedOnASlowDisk();
+    const revert = revertBuffer(env.context, env.target);
+    env.target.text.insertAtPoint("typed ");
+    const save = saveBuffer(env.context, env.target);
+    await env.letWritesReturn();
+    env.letReadsReturn();
+    await Promise.all([revert, save]);
+    expect(env.target.text.text()).toBe("typed old");
+    expect(env.files.get("/p/a.txt")).toEqual({ text: "typed old", modifiedMs: 2 });
+    expect(env.target.buffer.modified).toBe(false);
+  });
+
+  it("during a Save as it takes the text of the new file", async () => {
+    const env = await editedOnASlowDisk();
+    env.target.text.insertAtPoint("typed ");
+    const saveAs = writeFile(env.context, env.target, "/p/new.txt");
+    const revert = revertBuffer(env.context, env.target);
+    await env.letWritesReturn();
+    env.letReadsReturn();
+    await Promise.all([saveAs, revert]);
+    expect(env.target.buffer.path).toBe("/p/new.txt");
+    expect(env.target.text.text()).toBe("typed old");
+    expect(env.fake.messages).toEqual(["Wrote /p/new.txt", "Reverted new.txt"]);
+  });
+
+  it("asks nothing after the one before it was declined", async () => {
+    const env = await editedOnASlowDisk();
+    env.target.text.insertAtPoint("typed ");
+    env.letReadsReturn();
+    await Promise.all([
+      revertBuffer(env.context, env.target),
+      revertBuffer(env.context, env.target),
+    ]);
+    expect(env.questions).toEqual(["Revert buffer from file /p/a.txt? "]);
+  });
+
+  it("goes on after a save that failed", async () => {
+    const env = setup();
+    env.server.answer("/api/files/read", () => ({ path: "/p/a.txt", text: "old", modifiedMs: 1 }));
+    env.server.answer("/api/files/write", refuse("unreachable", "No connection."));
+    env.fake.lispFunctions.set("y-or-n-p", () => true);
+    await findFile(env.context, "/p/a.txt");
+    const target = currentTextTarget(env.fake.editor);
+    target.text.insertAtPoint("typed ");
+    const failing = expect(saveBuffer(env.context, target)).rejects.toThrow("No connection.");
+    await Promise.all([failing, revertBuffer(env.context, target)]);
+    expect(target.text.text()).toBe("old");
+  });
+});
+
 describe("saving into a folder that does not exist", () => {
   async function newFileIn(
     folder: string,
