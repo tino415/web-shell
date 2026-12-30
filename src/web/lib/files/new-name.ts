@@ -11,9 +11,9 @@ export interface NameCheck {
   why?: string;
 }
 
-export function checkName(typed: string, folder: FolderToNameIn): NameCheck {
+export function checkName(typed: string, folder: FolderToNameIn, oldName?: string): NameCheck {
   const name = typed.trim();
-  if (name === "") return { usable: false, name };
+  if (name === "" || name === oldName || typed === oldName) return { usable: false, name };
   const why = whyNotAName(name) ?? whyTaken(name, folder);
   return why === undefined ? { usable: true, name } : { usable: false, name, why };
 }
@@ -25,6 +25,10 @@ export function alreadyHere(name: string, { showsHidden }: { showsHidden: boolea
 
 export function openWithUnsavedText(name: string): string {
   return `“${name}” is open with unsaved text. Save or close it first.`;
+}
+
+export function nameInAField(name: string): string {
+  return name.replace(/[\r\n]/g, " ");
 }
 
 const longestNameInBytes = 255;

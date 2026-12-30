@@ -1,6 +1,6 @@
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { newFolderLine } from "../../web/lib/files/change-lines";
+import { newFolderLine, renameLine } from "../../web/lib/files/change-lines";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { AgentTarget } from "./agentTarget";
 import { createLocalTarget } from "./local";
@@ -137,6 +137,25 @@ describe("nothing typed or named is run as code", () => {
           expect(await exitCodeOf(newFolderLine(join(folder, name)))).toBe(0);
         }
         expect(readdirSync(folder).sort()).toEqual([...names].sort());
+      });
+    });
+
+    it("rename one entry to any name and back, and overwrite nothing", async () => {
+      await inAFolder(async (folder) => {
+        const plain = join(folder, "plain");
+        for (const name of names) {
+          const named = join(folder, name);
+          writeFileSync(plain, name);
+          await exitCodeOf(renameLine(plain, named));
+          expect(readdirSync(folder)).toEqual([name]);
+          await exitCodeOf(renameLine(named, plain));
+          expect(readFileSync(plain, "utf8")).toBe(name);
+          writeFileSync(named, "kept");
+          await exitCodeOf(renameLine(plain, named));
+          expect(readFileSync(named, "utf8")).toBe("kept");
+          expect(readFileSync(plain, "utf8")).toBe(name);
+          unlinkSync(named);
+        }
       });
     });
   });

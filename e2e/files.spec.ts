@@ -1,4 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { block, composer, expect, output, runLine, screenshot, status, tap, test } from "./support";
 
 test("Files walks folders, runs cd and adds a path to the line", async ({ shell }) => {
@@ -226,6 +228,105 @@ test("a new folder is made by a line in the shell and marked in the list", async
   await tap(files.getByRole("button", { name: "Close files" }));
   await expect(lineOf(shell, `mkdir -- '${folder}/old notes'`)).toBeVisible();
 });
+
+test("a file with unsaved text is renamed, and Save writes only the new name", async ({
+  shell,
+}) => {
+  await inAFolderWith(shell, "notes.md", "todo.txt");
+  const folder = await folderOfTheShell(shell);
+  await writeUnsaved(shell, "notes.md", "unsaved ");
+  const files = await openFiles(shell);
+  await tap(files.getByRole("button", { name: "More for notes.md" }));
+  await screenshot(shell, "files-panel");
+  await tap(files.getByRole("button", { name: "Rename" }));
+  const name = files.getByRole("textbox", { name: "New name" });
+  await expect(name).toBeFocused();
+  await expect(name).toHaveValue("notes.md");
+  await name.fill("todo.txt");
+  await screenshot(shell, "files-rename-taken");
+  await name.fill("ideas.md");
+  await screenshot(shell, "files-rename");
+  await tap(files.getByRole("button", { name: "Rename" }));
+  const renamed = files.getByRole("button", { name: "ideas.md, file", exact: true });
+  await expect(renamed).toBeFocused();
+  await expect(rows(files)).toHaveCount(2);
+  await screenshot(shell, "files-renamed");
+  expect(readFileSync(join(folder, "ideas.md"), "utf8")).toBe("one\n");
+  await tap(files.getByRole("button", { name: "Close files" }));
+
+  await expect(textOf(shell)).toHaveText("unsaved one");
+  await save(shell);
+  await expect(echo(shell)).toHaveText(`Wrote ${folder}/ideas.md`);
+  expect(readFileSync(join(folder, "ideas.md"), "utf8")).toBe("unsaved one\n");
+  expect(readdirSync(folder).sort()).toEqual(["ideas.md", "todo.txt"]);
+});
+
+test("a rename to a hidden name that is there is refused, and both keep their text", async ({
+  shell,
+}) => {
+  await inAFolderWith(shell, "notes.md", ".env");
+  const folder = await folderOfTheShell(shell);
+  await expect(status(await runLine(shell, "echo two > .env")).getByLabel("exit 0")).toBeVisible();
+  const files = await openFiles(shell);
+  await expect(rows(files)).toHaveCount(1);
+  await tap(files.getByRole("button", { name: "More for notes.md" }));
+  await tap(files.getByRole("button", { name: "Rename" }));
+  await files.getByRole("textbox", { name: "New name" }).fill(".env");
+  await expect(
+    files.getByText("“.env” is already here, among the hidden ones. Nothing is overwritten."),
+  ).toBeVisible();
+  await expect(files.getByRole("button", { name: "Rename" })).toBeDisabled();
+  await tap(files.getByRole("button", { name: "Cancel" }));
+  await expect(files.getByRole("button", { name: "More for notes.md" })).toBeFocused();
+  await tap(files.getByRole("button", { name: "Close files" }));
+  expect(readFileSync(join(folder, "notes.md"), "utf8")).toBe("one\n");
+  expect(readFileSync(join(folder, ".env"), "utf8")).toBe("two\n");
+});
+
+test("the new name, its reason and both buttons are in view over a phone's keyboard", async ({
+  shell,
+}) => {
+  await inAFolderWith(shell, "notes.md", "todo.txt");
+  const files = await openFiles(shell);
+  await tap(files.getByRole("button", { name: "More for notes.md" }));
+  await tap(files.getByRole("button", { name: "Rename" }));
+  const name = files.getByRole("textbox", { name: "New name" });
+  await name.fill("todo.txt");
+  await shell.setViewportSize({ width: 740, height: 160 });
+  for (const part of [
+    name,
+    files.getByText("“todo.txt” is already here. Nothing is overwritten."),
+    files.getByRole("button", { name: "Cancel" }),
+    files.getByRole("button", { name: "Rename" }),
+  ]) {
+    await expect(part).toBeInViewport({ ratio: 1 });
+  }
+  await screenshot(shell, "files-rename-low");
+  await tap(files.getByRole("button", { name: "Cancel" }));
+  await tap(files.getByRole("button", { name: "Close files" }));
+});
+
+async function writeUnsaved(page: Page, name: string, text: string): Promise<void> {
+  const files = await openFiles(page);
+  await tap(files.getByRole("button", { name: `${name}, file`, exact: true }));
+  await expect(files).toBeHidden();
+  await textOf(page).click();
+  await page.keyboard.press("Control+p");
+  await page.keyboard.press("Control+a");
+  await page.keyboard.type(text);
+}
+
+async function save(page: Page): Promise<void> {
+  await page.locator('[data-command="save-buffer"]').click();
+}
+
+function textOf(page: Page): Locator {
+  return page.getByTestId("text-view").locator(".cm-content");
+}
+
+function echo(page: Page): Locator {
+  return page.getByTestId("echo-area");
+}
 
 async function folderOfTheShell(page: Page): Promise<string> {
   const label = page.getByRole("banner").getByLabel(/^Directory /);

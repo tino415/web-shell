@@ -15,8 +15,10 @@ import {
   readFile,
   resolvePath,
   showFile,
+  whileChangingOnDisk,
   type FileContext,
   type OpenFile,
+  type WhereNow,
 } from "../text/file-commands";
 import { textContentOf } from "../text/text-buffers";
 import { textBufferKind, type SavedText } from "../text/text-kind";
@@ -26,6 +28,7 @@ export interface FileEditor {
   views: Record<string, BufferView>;
   open(path: string, isStillWanted: () => boolean): Promise<boolean>;
   openFilesAt(path: string): Promise<OpenFile[]>;
+  whileChangingOnDisk(path: string, change: () => Promise<WhereNow>): Promise<void>;
 }
 
 interface Surroundings {
@@ -56,6 +59,10 @@ export async function installFileEditor(
     openFilesAt: async (path) => {
       await filesAreBack;
       return openFilesAt(editor, path);
+    },
+    whileChangingOnDisk: async (path, change) => {
+      await filesAreBack;
+      await whileChangingOnDisk(editor, path, change);
     },
   };
 }

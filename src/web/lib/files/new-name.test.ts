@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BrowsedEntry } from "../../../shared/files";
-import { checkName, openWithUnsavedText, type FolderToNameIn } from "./new-name";
+import { checkName, nameInAField, openWithUnsavedText, type FolderToNameIn } from "./new-name";
 
 function entry(name: string): BrowsedEntry {
   return { name, kind: "file", isLink: false, size: 5, modifiedAt: null };
@@ -51,6 +51,19 @@ describe("a new name", () => {
     expect(whyNot(".env", { ...folder, showsHidden: true })).toBe(
       "“.env” is already here. Nothing is overwritten.",
     );
+  });
+
+  it("differs from the old one by more than a space at its ends", () => {
+    for (const typed of ["todo.txt", " todo.txt "]) {
+      expect(checkName(typed, folder, "todo.txt")).toEqual({ usable: false, name: "todo.txt" });
+    }
+    expect(checkName(" spaced", folder, " spaced").usable).toBe(false);
+    expect(checkName("Todo.txt", folder, "todo.txt").usable).toBe(true);
+  });
+
+  it("starts from the old one with a space for each line break, which is another name", () => {
+    expect(nameInAField("two\nlines.txt")).toBe("two lines.txt");
+    expect(checkName("two lines.txt", folder, "two\nlines.txt").usable).toBe(true);
   });
 
   it("is refused in words when a file there is open with unsaved text", () => {

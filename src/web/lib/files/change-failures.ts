@@ -31,3 +31,15 @@ export function isBeingSaved(name: string): Failure {
 export function wasNotMade(name: string): Failure {
   return { heading: `“${name}” was not made.`, why: shellSaysWhy };
 }
+
+export function wasNotRenamed(name: string): Failure {
+  return { heading: `${name} keeps its name.`, why: shellSaysWhy };
+}
+
+export function wasTakenMeanwhile(name: string): Failure {
+  return { heading: `“${name}” is already here.`, why: "Nothing was renamed." };
+}
+
+export function isGone(name: string): Failure {
+  return { heading: `${name} is no longer here.`, why: listIsFresh };
+}

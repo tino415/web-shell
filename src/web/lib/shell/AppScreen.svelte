@@ -3,7 +3,6 @@
   import type { BlockId } from "../../../shared/protocol";
   import type { AppUpdate } from "../app/app-update.svelte";
   import type { Connection } from "../connection/connection";
-  import type { FilesInEditor } from "../files/entry-change.svelte";
   import FileExplorer from "../files/FileExplorer.svelte";
   import type { FolderToOpen } from "../files/folder-to-open";
   import { keyStrokeOfEvent, type BufferView } from "../kernel";
@@ -18,8 +17,9 @@
   import PrefixSheet from "../screen/PrefixSheet.svelte";
   import type { TerminalLook } from "../terminal/terminal-look";
   import type { TextSize } from "../terminal/text-size";
-  import type { OpenFile } from "../text/file-commands";
+  import type { OpenFile, WhereNow } from "../text/file-commands";
   import ConnectionRows from "./ConnectionRows.svelte";
+  import { filesOnTargets } from "./files-on-targets";
   import Header from "./Header.svelte";
   import MenuDrawer from "./MenuDrawer.svelte";
   import MenuSheet from "./MenuSheet.svelte";
@@ -37,6 +37,7 @@
     views: Record<string, BufferView>;
     openInEditor(path: string, isStillWanted: () => boolean): Promise<boolean>;
     openFilesAt(path: string): Promise<OpenFile[]>;
+    whileChangingOnDisk(path: string, change: () => Promise<WhereNow>): Promise<void>;
     connection: Connection;
     update: AppUpdate;
     buildId: string;
@@ -52,6 +53,7 @@
     views,
     openInEditor,
     openFilesAt,
+    whileChangingOnDisk,
     connection,
     update,
     buildId,
@@ -64,12 +66,11 @@
   const focus = new BlockFocus();
   const echoStaysMs = 6000;
 
-  const filesInEditor: FilesInEditor = {
-    openAt: async (targetId, path) => {
-      const named = namedOnTarget(targetId, path);
-      return named === undefined ? [] : openFilesAt(named);
-    },
-  };
+  const filesInEditor = filesOnTargets({
+    nameOf: namedOnTarget,
+    openFilesAt: (path) => openFilesAt(path),
+    whileChangingOnDisk: (path, change) => whileChangingOnDisk(path, change),
+  });
 
   let shellView: ShellView;
   let host = $state<BufferHost | undefined>(undefined);

@@ -89,7 +89,12 @@ beforeEach(async () => {
     onClose,
     onAddWord,
     onShowBlock,
-    filesInEditor: { openAt: async () => openInEditor },
+    filesInEditor: {
+      openAt: async () => openInEditor,
+      whileChanging: async (_: string, __: string, change: () => Promise<unknown>) => {
+        await change();
+      },
+    },
   });
   openOn = (folder) => rerender({ folder });
   close = () => rerender({ folder: undefined });
@@ -810,6 +815,26 @@ describe("spaces in names", () => {
   });
 });
 
+const gone: DirectoryReading = { opened: false, reason: "missing" };
+const there: DirectoryReading = { opened: true, entries: [], truncated: false };
+
+async function endTheLine(exitCode: number): Promise<void> {
+  const block: BlockSummary = {
+    id: "b1",
+    sessionId: "s1",
+    line: "",
+    cwd: directory,
+    startedAt: 1,
+    size: { cols: 80, rows: 24 },
+    state: { status: "running" },
+  };
+  socket.receive({ type: "blockStarted", requestId: requestIdOf(socket.lastSent()), block });
+  await settle();
+  const state = { status: "exited", exitCode, signal: null, endedAt: 2 } as const;
+  socket.receive({ type: "blockExited", block: { ...block, state } });
+  await settle();
+}
+
 describe("New folder", () => {
   const field = () => screen.getByRole<HTMLInputElement>("textbox", { name: "Name of the folder" });
 
@@ -822,29 +847,8 @@ describe("New folder", () => {
     await fireEvent.input(field(), { target: { value: name } });
     await tap("Make folder");
     await settle();
-    await answer({ opened: false, reason: "missing" });
+    await answer(gone);
   }
-
-  async function endTheLine(exitCode: number, ...entries: BrowsedEntry[]): Promise<void> {
-    const block: BlockSummary = {
-      id: "b1",
-      sessionId: "s1",
-      line: "",
-      cwd: directory,
-      startedAt: 1,
-      size: { cols: 80, rows: 24 },
-      state: { status: "running" },
-    };
-    socket.receive({ type: "blockStarted", requestId: requestIdOf(socket.lastSent()), block });
-    await settle();
-    const state = { status: "exited", exitCode, signal: null, endedAt: 2 } as const;
-    socket.receive({ type: "blockExited", block: { ...block, state } });
-    await settle();
-    await answer(exitCode === 0 ? { opened: true, entries: [], truncated: false } : gone);
-    await answerWith(...entries);
-  }
-
-  const gone: DirectoryReading = { opened: false, reason: "missing" };
 
   it("waits for the folder to be read", async () => {
     expect(isOff("New folder")).toBe(true);
@@ -864,7 +868,9 @@ describe("New folder", () => {
     await askForAFolder(entry("todo.txt"));
     await submitName("notes");
     expect(socket.lastSent()).toMatchObject({ type: "run", line: `mkdir -- ${directory}/notes` });
-    await endTheLine(0, entry("todo.txt"), entry("notes", "directory"));
+    await endTheLine(0);
+    await answer(there);
+    await answerWith(entry("todo.txt"), entry("notes", "directory"));
     expect(rowNames()).toEqual(["notes, folder", "todo.txt, file"]);
     const row = screen.getByRole("button", { name: "notes, folder" });
     expect(row.closest(".marked")).not.toBeNull();
@@ -880,7 +886,9 @@ describe("New folder", () => {
     await tap("Close");
     await tap("Filter by name");
     await fireEvent.input(screen.getByRole("searchbox"), { target: { value: "rep" } });
-    await endTheLine(0, entry("report.md"), entry("todo.txt"), entry("notes", "directory"));
+    await endTheLine(0);
+    await answer(there);
+    await answerWith(entry("report.md"), entry("todo.txt"), entry("notes", "directory"));
     expect(rowNames()).toEqual(["report.md, file"]);
     expect(screen.getByRole("status").textContent).toBe("Made notes.");
   });
@@ -888,7 +896,9 @@ describe("New folder", () => {
   it("shows hidden names and all files again when they would hide the new row", async () => {
     await askForAFolder(entry("a.md"), entry("b.ts"));
     await submitName(".cache");
-    await endTheLine(0, entry("a.md"), entry("b.ts"), entry(".cache", "directory"));
+    await endTheLine(0);
+    await answer(there);
+    await answerWith(entry("a.md"), entry("b.ts"), entry(".cache", "directory"));
     expect(rowNames()).toContain(".cache, folder");
   });
 
@@ -896,6 +906,8 @@ describe("New folder", () => {
     await askForAFolder();
     await submitName("notes");
     await endTheLine(1);
+    await answer(gone);
+    await answerWith();
     expect(screen.getByRole("group", { name: "“notes” was not made." })).toBeTruthy();
     await tap("Show it");
     expect(onShowBlock).toHaveBeenCalledWith("b1");
@@ -907,6 +919,112 @@ describe("New folder", () => {
     expect(rowNames()).toEqual(["todo.txt, file"]);
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "New folder" }));
     expect(await goBackByGesture()).toEqual({ closes: true });
+  });
+});
+
+describe("the dots on a row", () => {
+  const panel = (name: string) => screen.getByRole("group", { name });
+
+  it("name the entry, say what it is and offer to rename it", async () => {
+    await answerWith(entry("notes.md"));
+    await tap("More for notes.md");
+    expect(panel("notes.md").textContent).toContain("file · 5 B");
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Rename" }));
+    expect(isOff("Rename")).toBe(false);
+  });
+
+  it("offer nothing for a folder that a shell is in, and say why", async () => {
+    await answerWith();
+    await tap("Up one folder");
+    await answerWith(entry("web-shell", "directory"));
+    await tap("More for web-shell");
+    expect(panel("web-shell").textContent).toContain(
+      "A shell is in this folder. Leave it with cd first.",
+    );
+    expect(isOff("Rename")).toBe(true);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Close" }));
+  });
+
+  it("are not held back by a shell on another machine", async () => {
+    socket.receive({
+      type: "sessionChanged",
+      session: { ...onTheOther, cwd: `${directory}/docs` },
+    });
+    await answerWith(entry("docs", "directory"));
+    await tap("More for docs");
+    expect(isOff("Rename")).toBe(false);
+  });
+
+  it("have the focus again once the panel is closed", async () => {
+    await answerWith(entry("a.md"), entry("notes.md"));
+    await tap("More for notes.md");
+    await tap("Close");
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "More for notes.md" }));
+  });
+});
+
+describe("Rename", () => {
+  const field = () => screen.getByRole<HTMLInputElement>("textbox", { name: "New name" });
+
+  async function askToRename(name: string, kind: EntryKind = "file"): Promise<void> {
+    await answerWith(entry(name, kind), entry("todo.txt"));
+    await tap(`More for ${name}`);
+    await tap("Rename");
+  }
+
+  it("starts with the old name, the part before its ending selected", async () => {
+    await askToRename("notes.md");
+    expect(document.activeElement).toBe(field());
+    expect(field().value).toBe("notes.md");
+    expect([field().selectionStart, field().selectionEnd]).toEqual([0, "notes".length]);
+    expect(isOff("Rename")).toBe(true);
+  });
+
+  it("starts with the whole name of a folder selected", async () => {
+    await askToRename("release-1.2", "directory");
+    expect([field().selectionStart, field().selectionEnd]).toEqual([0, "release-1.2".length]);
+  });
+
+  it("says why a name is refused, next to the field", async () => {
+    await askToRename("notes.md");
+    await fireEvent.input(field(), { target: { value: "todo.txt" } });
+    const why = document.getElementById(field().getAttribute("aria-describedby")!);
+    expect(why?.textContent).toBe("“todo.txt” is already here. Nothing is overwritten.");
+    expect(isOff("Rename")).toBe(true);
+  });
+
+  it("tells of a line break that the field cannot show", async () => {
+    await askToRename("two\nlines.txt");
+    expect(field().value).toBe("two lines.txt");
+    expect(screen.getByRole("group").textContent).toContain(
+      "A line break in the old name shows as a space here. Rename drops it.",
+    );
+  });
+
+  it("runs the line, reads the folder again and marks the row", async () => {
+    await askToRename("notes.md");
+    await fireEvent.input(field(), { target: { value: "ideas.md" } });
+    await tap("Rename");
+    await settle();
+    await answer(gone);
+    expect(socket.lastSent()).toMatchObject({
+      type: "run",
+      line: `mv -nT -- ${directory}/notes.md ${directory}/ideas.md`,
+    });
+    await endTheLine(0);
+    await answer(gone);
+    await answer({ opened: false, reason: "notADirectory" });
+    await answerWith(entry("ideas.md"), entry("todo.txt"));
+    const row = screen.getByRole("button", { name: "ideas.md, file" });
+    expect(row.closest(".marked")).not.toBeNull();
+    expect(document.activeElement).toBe(row);
+    expect(screen.getByRole("status").textContent).toBe("Renamed notes.md to ideas.md.");
+  });
+
+  it("gives the focus back to the dots when it is cancelled", async () => {
+    await askToRename("notes.md");
+    await tap("Cancel");
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "More for notes.md" }));
   });
 });
 
@@ -1011,6 +1129,7 @@ describe("a folder opened with no shell on its machine", () => {
     expect(rowNames()).toEqual(["logs, folder", "a.xml, file"]);
     expect(screen.queryByRole("button", { name: /^Add/ })).toBeNull();
     expect(screen.queryByRole("button", { name: "cd here" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^(More for|New folder)/ })).toBeNull();
     await tap("a.xml, file");
     await answerWithText("one");
     expect(shownText()).toBe("one");
