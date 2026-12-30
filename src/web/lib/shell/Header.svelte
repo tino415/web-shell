@@ -154,7 +154,9 @@
   }
 
   .machine-state {
-    flex: 0 0 auto;
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     color: var(--color-warn);
     font-weight: 400;
     font-size: 0.8125rem;
@@ -179,7 +181,9 @@
   }
 
   .mode {
-    flex: 0 0 auto;
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .cwd {
@@ -190,6 +194,10 @@
     font-family: var(--font-mono);
     text-align: left;
     text-overflow: ellipsis;
+  }
+
+  .name:has(.machine-state) ~ .cwd {
+    min-inline-size: 0;
   }
 
   .busy {
@@ -279,20 +287,21 @@
   }
 
   .dot {
-    inline-size: 0.5rem;
-    block-size: 0.5rem;
+    inline-size: 0.625rem;
+    block-size: 0.625rem;
+    border: 2px solid var(--color-warn);
     border-radius: 50%;
-    background: var(--color-warn);
   }
 
   [data-state="open"] .dot {
+    border-color: var(--color-ok);
     background: var(--color-ok);
   }
 
   [data-state="waiting"] .dot,
   [data-state="loggedOut"] .dot,
   [data-state="stopped"] .dot {
-    background: var(--color-fail);
+    border-color: var(--color-fail);
   }
 
   .label {

@@ -104,6 +104,7 @@ export class KernelEditor implements Editor, ReaderEditor {
       modeEntries: mode?.touchRow ?? [],
       variableEntries: touchRowEntriesOf(this.touchRowValue),
       keymaps: this.activeKeymaps(),
+      globalMap: this.globalMap,
       labelOfCommand: (name) => this.labelOfCommand(name),
     });
   }

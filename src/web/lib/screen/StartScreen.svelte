@@ -43,7 +43,7 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    justify-content: center;
+    justify-content: safe center;
     gap: var(--space-4);
     padding: var(--space-4);
     overflow: auto;
