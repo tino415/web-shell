@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   block,
+  chooseFromTheMenu,
   closeEverySession,
   closeSettings,
   composer,
@@ -358,12 +359,6 @@ function selectedText(page: Page): Promise<string> {
 
 function textOf(page: Page): Locator {
   return page.getByTestId("text-view").locator(".cm-content");
-}
-
-async function chooseFromTheMenu(page: Page, row: string): Promise<void> {
-  const menu = await openMenu(page);
-  await menu.getByRole("button", { name: row, exact: true }).click();
-  await expect(menu).toBeHidden();
 }
 
 function machineInHeader(page: Page): Locator {

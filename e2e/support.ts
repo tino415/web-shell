@@ -92,6 +92,12 @@ export async function openMenu(page: Page): Promise<Locator> {
   return menu;
 }
 
+export async function chooseFromTheMenu(page: Page, row: string): Promise<void> {
+  const menu = await openMenu(page);
+  await menu.getByRole("button", { name: row, exact: true }).click();
+  await expect(menu).toBeHidden();
+}
+
 export function composer(page: Page): Locator {
   return page.getByRole("region", { name: "Command composer" });
 }
