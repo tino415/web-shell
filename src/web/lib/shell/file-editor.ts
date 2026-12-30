@@ -3,7 +3,13 @@ import { LispError } from "../lisp/contract";
 import { MachineError, type MachineClient } from "../machine/client";
 import { socketMachine, type MachinesOverSocket } from "../machine/socket-machine";
 import { textFeature } from "../text";
-import { openInBuffer, readFile, resolvePath, type FileContext } from "../text/file-commands";
+import {
+  openInBuffer,
+  readFile,
+  resolvePath,
+  showFile,
+  type FileContext,
+} from "../text/file-commands";
 import { textContentOf } from "../text/text-buffers";
 import { textBufferKind, type SavedText } from "../text/text-kind";
 import { serverIsUnreachable } from "./shell-feature";
@@ -74,11 +80,10 @@ async function openExisting(
   const { editor } = context;
   try {
     const absolute = await resolvePath(context, path);
-    const open = editor.bufferVisiting(absolute);
-    const buffer = open ?? (await bufferOfExisting(context, absolute, isStillWanted));
+    const buffer =
+      editor.bufferVisiting(absolute) ?? (await bufferOfExisting(context, absolute, isStillWanted));
     if (!buffer || !isStillWanted()) return false;
-    editor.show(buffer);
-    if (!open) await editor.runHook("find-file-hook");
+    await showFile(editor, buffer);
     return true;
   } catch (error) {
     if (!isRefusal(error)) editor.report(error);

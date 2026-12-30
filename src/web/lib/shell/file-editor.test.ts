@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { TextReading } from "../../../shared/text-files";
 import type { SessionStore } from "../kernel";
 import { TextBuffer } from "../text";
@@ -150,6 +150,47 @@ describe("the editor of files", () => {
     expect(await opening).toBe(true);
     expect(fake.editor.current).toBe(draft);
     expect(fake.editor.buffers.filter(({ path }) => path === "/x")).toHaveLength(1);
+  });
+});
+
+describe("the hooks of a file", () => {
+  const lisp = (source: string) => fake.editor.lisp.evaluateSource(source, "test");
+  const read: TextReading = { done: true, text: "one", modifiedMs: 5 };
+
+  it("find-file-hook runs once when C-x C-f and Files open one file during a slow read", async () => {
+    await lisp("(defvar runs 0) (add-hook 'find-file-hook (lambda () (setq runs (1+ runs))))");
+    const byName = fake.editor.runCommand("find-file", ["/x"]);
+    await fake.settle();
+    const first = fake.asked("readTextFile");
+    const fromFiles = files.open("/x", () => true);
+    await fake.settle();
+    const second = fake.asked("readTextFile");
+    for (const { requestId } of [first, second]) {
+      await fake.receive({ type: "textFileRead", requestId, reading: read });
+    }
+    await Promise.all([byName, fromFiles]);
+    expect(await lisp("runs")).toBe(1);
+  });
+
+  it("find-file-hook runs once for a file whose first open was given up", async () => {
+    await lisp("(defvar runs 0) (add-hook 'find-file-hook (lambda () (setq runs (1+ runs))))");
+    const create = textBuffers.createTextBuffer;
+    const languageLoads = Promise.withResolvers<void>();
+    const slowLanguage = vi.spyOn(textBuffers, "createTextBuffer");
+    onTestFinished(() => slowLanguage.mockRestore());
+    slowLanguage.mockImplementation(async (editor, spec) => {
+      const buffer = await create(editor, spec);
+      await languageLoads.promise;
+      return buffer;
+    });
+    let wanted = true;
+    const givenUp = files.open("/x", () => wanted);
+    await answerRead(read);
+    wanted = false;
+    expect(await files.open("/x", () => true)).toBe(true);
+    languageLoads.resolve();
+    expect(await givenUp).toBe(false);
+    expect(await lisp("runs")).toBe(1);
   });
 });
 

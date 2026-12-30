@@ -19,35 +19,39 @@ export const scratchName = "*scratch*";
 export async function findFile(context: FileContext, path: string): Promise<void> {
   const { editor } = context;
   const absolute = await resolvePath(context, path);
-  if (showBufferVisiting(editor, absolute)) return;
+  const open = editor.bufferVisiting(absolute);
+  if (open) return showFile(editor, open);
   const file = await readFile(context, absolute);
   if (file === "directory") {
     await openDirectory(editor, absolute);
     return;
   }
-  if (showBufferVisiting(editor, absolute)) return;
+  const openedMeanwhile = editor.bufferVisiting(absolute);
+  if (openedMeanwhile) return showFile(editor, openedMeanwhile);
   const buffer = await openInBuffer(editor, {
     path: absolute,
     text: file?.text ?? "",
     modifiedMs: file?.modifiedMs,
   });
-  editor.show(buffer);
   if (!file) editor.message("(New file)");
-  await editor.runHook("find-file-hook");
+  await showFile(editor, buffer);
 }
 
-function showBufferVisiting(editor: Editor, path: string): boolean {
-  const open = editor.bufferVisiting(path);
-  if (open) editor.show(open);
-  return open !== undefined;
-}
+const openedButNotShown = new WeakSet<Buffer>();
 
 export async function openInBuffer(
   editor: Editor,
   file: TextBufferSpec & { path: string },
 ): Promise<Buffer> {
-  const opened = await createTextBuffer(editor, file);
+  const opening = createTextBuffer(editor, file);
+  openedButNotShown.add(editor.bufferVisiting(file.path)!);
+  const opened = await opening;
   return editor.bufferVisiting(file.path) ?? opened;
+}
+
+export async function showFile(editor: Editor, buffer: Buffer): Promise<void> {
+  editor.show(buffer);
+  if (openedButNotShown.delete(buffer)) await editor.runHook("find-file-hook");
 }
 
 export async function saveBuffer(context: FileContext, target: TextTarget): Promise<void> {
