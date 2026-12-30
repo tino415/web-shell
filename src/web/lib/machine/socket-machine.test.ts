@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { UnopenedReason } from "../../../shared/files";
 import type { MachineFacts, TargetSummary } from "../../../shared/machine";
 import type { ClientMessage, ServerMessage } from "../../../shared/protocol";
 import type { FileFailure } from "../../../shared/text-files";
@@ -77,6 +78,39 @@ describe("the machine a path names", () => {
       message: "There is no machine named tape.",
     });
     expect(socket.sent).toEqual([]);
+  });
+});
+
+describe("the names in a folder", () => {
+  const entries = [
+    { name: "volume1", kind: "directory", isLink: false, size: null, modifiedAt: null },
+  ] as const;
+
+  it("come from the machine in front of the path", async () => {
+    const list = machine.call("/api/files/list", { path: "/nas:/etc" });
+    expect(asked("browse")).toMatchObject({ targetId: "ssh:nas", path: "/etc" });
+    answer<"browsed">({
+      type: "browsed",
+      reading: { opened: true, entries: [...entries], truncated: true },
+    });
+    expect(await list).toEqual({ path: "/nas:/etc", entries });
+  });
+
+  const refusals: [UnopenedReason, string, string][] = [
+    ["missing", "not-found", "Not read: /nas:/d does not exist"],
+    ["denied", "permission-denied", "Not read: permission denied for /nas:/d"],
+    ["notADirectory", "invalid-path", "Not read: /nas:/d is not a folder"],
+    [
+      "notConnected",
+      "not-connected",
+      "Not read: nas is not connected; open a shell on it and try again",
+    ],
+  ];
+
+  it.each(refusals)("refused as %s fail with the code %s", async (reason, code, message) => {
+    const list = machine.call("/api/files/list", { path: "/nas:/d" });
+    answer<"browsed">({ type: "browsed", reading: { opened: false, reason } });
+    await expect(list).rejects.toMatchObject({ code, message });
   });
 });
 

@@ -1,11 +1,20 @@
 import { LispError } from "../lisp/contract";
 import { splitMachine, withMachine } from "../machine/machine-path";
-import { expandHome, joinPath } from "../machine/paths";
+import { abbreviateHome, asDirectory, expandHome, joinPath } from "../machine/paths";
 
 export function expandFileName(name: string, directory: string, home: string): string {
   const withHome = expandHome(name, home);
   if (withHome.startsWith("/")) return normalized(withHome);
   return normalized(joinPath(expandHome(directory, home), withHome));
+}
+
+export function folderForMinibuffer(folder: string, home: string | undefined): string {
+  return asDirectory(home === undefined ? folder : abbreviateHome(folder, home));
+}
+
+export function splitAtLastSegment(input: string): { folderPart: string; segment: string } {
+  const lastSlash = input.lastIndexOf("/");
+  return { folderPart: input.slice(0, lastSlash + 1), segment: input.slice(lastSlash + 1) };
 }
 
 function normalized(absolutePath: string): string {

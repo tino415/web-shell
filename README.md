@@ -51,10 +51,16 @@ reads, so it works the same on a remote one.
 
 The editor holds a file as a text buffer with the Emacs keys. It opens UTF-8
 text up to 200 kB, by a tap in Files or by name with `C-x C-f`, which opens a
-folder in Files, and `C-x C-s` saves it. A name such as `/nas:/etc/hosts` is a
-file on the machine `nas` of Machines and settings; one with no machine in front
-is on the machine the server runs on. A save asks first when the file changed on
-disk, and replaces it in one step. Text not saved yet is kept in the browser's
+folder in Files, and `C-x C-s` saves it. The question for a name starts in the
+folder of the buffer on screen, or in home with none, and lists the names there,
+folders first. A tap on a folder goes into it and a tap on a file opens it. The
+list narrows as you type, `Tab` completes, and names that start with a dot show
+once you type the dot. Of a folder with over 5000 names the first 5000 are
+listed, and any path can be typed. A name such as `/nas:/etc/hosts` is a file on
+the machine `nas` of Machines and settings; one with no machine in front is on
+the machine the server runs on. A machine's names are listed while it is
+connected. A save asks first when the file changed on disk, and replaces it in
+one step. Text not saved yet is kept in the browser's
 storage and comes back after a reload; Log out asks about it and then removes
 it.
 

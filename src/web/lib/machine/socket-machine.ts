@@ -27,6 +27,7 @@ type Routes = {
 export function socketMachine(machines: MachinesOverSocket): MachineClient {
   const routes: Routes = {
     "/api/machine": () => localMachine(machines),
+    "/api/files/list": ({ path }) => listFolder(machines, path),
     "/api/files/stat": ({ path }) => statFile(machines, path),
     "/api/files/read": ({ path }) => readFile(machines, path),
     "/api/files/write": (request) => writeFile(machines, request),
@@ -35,12 +36,49 @@ export function socketMachine(machines: MachinesOverSocket): MachineClient {
   return { call: (path, request) => routes[path](request) };
 }
 
+export interface AnnouncedMachines extends MachinesOverSocket {
+  connection: Pick<Connection, "request" | "currentStatus" | "onMessage">;
+}
+
+export function onceItsMachinesAreNamed(
+  machine: MachineClient,
+  machines: AnnouncedMachines,
+): MachineClient {
+  return {
+    call: async (path, request) => {
+      await untilNamed(machines);
+      return machine.call(path, request);
+    },
+  };
+}
+
+async function untilNamed({ connection, targets }: AnnouncedMachines): Promise<void> {
+  if (connection.currentStatus.kind === "open" && targets().length > 0) return;
+  await new Promise<void>((resolve) => {
+    const stopListening = connection.onMessage(({ type }) => {
+      if (type !== "ready") return;
+      stopListening();
+      resolve();
+    });
+  });
+}
+
 async function localMachine(machines: MachinesOverSocket): Promise<Machine> {
   const { id, facts } = localTarget(machines);
   if (!facts) await ask(machines, { type: "connectTarget", targetId: id });
   const found = facts ?? localTarget(machines).facts;
   if (!found) throw new MachineError("failed", "The home folder is not known.");
   return { home: found.home, user: found.user, host: found.hostname };
+}
+
+async function listFolder(machines: MachinesOverSocket, path: string) {
+  const { reading } = await ask(machines, { type: "browse", ...placeOf(machines, path) });
+  if (reading.opened) return { path, entries: reading.entries };
+  const { reason } = reading;
+  if (reason === "notADirectory") {
+    throw new MachineError("invalid-path", `Not read: ${path} is not a folder`);
+  }
+  throw refusalOf({ done: false, failure: reason }, path, "Not read");
 }
 
 async function statFile(machines: MachinesOverSocket, path: string) {

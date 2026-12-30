@@ -1,3 +1,5 @@
+import { splitMachine } from "./machine-path";
+
 export function joinPath(directory: string, name: string): string {
   return asDirectory(directory) + name.replace(/^\/+/, "");
 }
@@ -19,6 +21,12 @@ export function extensionOf(path: string): string {
   return lastDot <= 0 ? "" : name.slice(lastDot + 1).toLowerCase();
 }
 
+export function abbreviateHome(path: string, home: string): string {
+  const namesAMachine = splitMachine(path).machine !== undefined;
+  if (namesAMachine || !isInside(path, home)) return path;
+  return "~" + path.slice(withoutTrailingSlashes(home).length);
+}
+
 export function expandHome(path: string, home: string): string {
   if (path === "~") return withoutTrailingSlashes(home) || "/";
   if (path.startsWith("~/")) return joinPath(home, path.slice(2));
@@ -27,6 +35,10 @@ export function expandHome(path: string, home: string): string {
 
 export function asDirectory(path: string): string {
   return withoutTrailingSlashes(path) + "/";
+}
+
+export function isInside(path: string, directory: string): boolean {
+  return asDirectory(path).startsWith(asDirectory(directory));
 }
 
 function withoutTrailingSlashes(path: string): string {

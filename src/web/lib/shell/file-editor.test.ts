@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import type { DirectoryReading } from "../../../shared/files";
 import type { TextReading } from "../../../shared/text-files";
 import type { SessionStore } from "../kernel";
 import { TextBuffer } from "../text";
@@ -12,9 +13,13 @@ let files: FileEditor;
 
 beforeEach(() => startWith());
 
-async function startWith(session?: SessionStore, filesAreBack = Promise.resolve()) {
+async function startWith(
+  session?: SessionStore,
+  filesAreBack = Promise.resolve(),
+  shell = sessionOn(box, "s1"),
+) {
   fake?.stop();
-  fake = await FakeShell.with([sessionOn(box, "s1")], { session });
+  fake = await FakeShell.with([shell], { session });
   files = await installFileEditor(fake.editor, {
     machines: { connection: fake.connection, targets: () => [box, far] },
     filesAreBack,
@@ -27,6 +32,13 @@ async function answerRead(reading: TextReading): Promise<void> {
   await fake.settle();
   const { requestId } = fake.asked("readTextFile");
   await fake.receive({ type: "textFileRead", requestId, reading });
+}
+
+async function answerBrowse(): Promise<void> {
+  const { requestId } = fake.asked("browse");
+  const notes = { name: "notes", kind: "file", isLink: false, size: 1, modifiedAt: 1 } as const;
+  const reading: DirectoryReading = { opened: true, entries: [notes], truncated: false };
+  await fake.receive({ type: "browsed", requestId, reading });
 }
 
 describe("the editor of files", () => {
@@ -92,6 +104,39 @@ describe("the editor of files", () => {
       await fake.settle();
       expect(fake.editor.minibuffer.active?.prompt).toBe("Find file: ");
     });
+  });
+
+  it("lists the folder of the shell on screen, on that shell's machine, for a file's name", async () => {
+    await startWith(undefined, Promise.resolve(), sessionOn(far, "s1", { cwd: "/srv" }));
+    void fake.editor.runCommand("find-file");
+    await fake.settle();
+    expect(fake.editor.minibuffer.active?.input).toBe("/far:/srv/");
+    const { targetId, path } = fake.asked("browse");
+    expect({ targetId, path }).toEqual({ targetId: "ssh:far", path: "/srv" });
+    await answerBrowse();
+    fake.editor.minibuffer.pick(fake.editor.minibuffer.active!.candidates[0]!);
+    await fake.settle();
+    expect(fake.asked("readTextFile")).toMatchObject({ targetId: "ssh:far", path: "/srv/notes" });
+  });
+
+  it.each(["write-file", "save-buffer"])("lists the names for %s of a new buffer", async (save) => {
+    await fake.editor.runCommand("scratch-buffer");
+    void fake.editor.runCommand(save);
+    await fake.settle();
+    await answerBrowse();
+    expect(fake.editor.minibuffer.active?.candidates).toMatchObject([{ label: "notes" }]);
+    fake.editor.minibuffer.quit();
+  });
+
+  it("lists the names once the server is reached, with no letter typed", async () => {
+    fake.loseTheServer();
+    await fake.settle();
+    void fake.editor.runCommand("find-file");
+    await fake.settle();
+    expect(() => fake.asked("browse")).toThrow();
+    await fake.reachTheServerAgain();
+    await answerBrowse();
+    expect(fake.editor.minibuffer.active?.candidates).toMatchObject([{ label: "notes" }]);
   });
 
   it("opens a file of another machine under that machine's name", async () => {
