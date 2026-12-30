@@ -28,6 +28,7 @@ export interface Editor {
   pressTouchButton(button: TouchButton): void;
 
   readonly busy: boolean;
+  readonly loading: boolean;
   runCommand(name: string, args?: readonly LispValue[]): Promise<void>;
   registerParameterReader(kind: ParameterKind, reader: ParameterReader): void;
   readParameter(parameter: Parameter): Promise<LispValue>;
@@ -43,9 +44,14 @@ export interface Editor {
   readonly killRing: KillRing;
   runHook(name: string, ...args: LispValue[]): Promise<void>;
 
-  load(source: string, origin: string): Promise<void>;
+  load(source: string, origin: string): Promise<LoadFailure | undefined>;
   restoreSession(): Promise<void>;
   keepSession(): void;
+}
+
+export interface LoadFailure {
+  text: string;
+  line?: number;
 }
 
 export interface Buffer {
