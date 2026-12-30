@@ -444,7 +444,7 @@ agent_close_session() {
 }
 
 agent_signal_block() {
-  local block=$1 signal=$2 launcher group
+  local block=$1 signal=$2 launcher
   if ! [[ $block =~ ^[0-9a-f]{1,64}$ && $signal =~ ^(INT|TERM|HUP|KILL|QUIT)$ ]]; then
     printf 'invalid block signal\n' >&2
     return 1
@@ -455,20 +455,36 @@ agent_signal_block() {
     printf 'the block is not running\n' >&2
     return 3
   fi
-  group=$(agent_terminal_foreground_group "$launcher")
-  agent_signal_foreground_job "$signal" "$group" "$launcher" || return
-  [[ $signal != INT ]] || agent_stop_rest_of_block "$launcher"
+  if [[ $signal == INT ]]; then
+    agent_interrupt_whole_line "$launcher"
+  else
+    agent_signal_foreground_job "$signal" "$launcher"
+  fi
+}
+
+agent_interrupt_whole_line() {
+  trap "agent_stop_rest_of_paused_line $1" EXIT
+  trap 'trap "" TERM; exit 143' TERM
+  agent_signal_launcher STOP "$1"
+  agent_signal_foreground_job INT "$1"
+}
+
+agent_stop_rest_of_paused_line() {
+  trap '' TERM
+  agent_signal_launcher URG "$1"
+  agent_signal_launcher CONT "$1"
 }
 
 agent_signal_foreground_job() {
-  local signal=$1 group=$2 launcher=$3
+  local signal=$1 launcher=$2 group
+  group=$(agent_terminal_foreground_group "$launcher")
   kill -s "$signal" -- "-${group:-$launcher}" 2>/dev/null ||
     kill -s "$signal" -- "-$launcher" 2>/dev/null ||
     kill -s "$signal" -- "$launcher"
 }
 
-agent_stop_rest_of_block() {
-  kill -s URG -- "$1" 2>/dev/null || true
+agent_signal_launcher() {
+  kill -s "$1" -- "$2" 2>/dev/null || true
 }
 
 agent_terminal_foreground_group() {

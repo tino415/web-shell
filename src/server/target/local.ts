@@ -46,10 +46,17 @@ export function spawnLocalBlock(
   const terminal = openTerminal(argv, size, env);
   return new TerminalBlock(terminal, {
     deliverSignal: (signal) => {
-      signalForegroundJob(terminal.pid, `SIG${signal}`);
-      if (signal === "INT") stopRestOfBlock(terminal.pid);
+      if (signal === "INT") interruptWholeLine(terminal.pid);
+      else signalForegroundJob(terminal.pid, `SIG${signal}`);
     },
   });
+}
+
+function interruptWholeLine(launcher: number): void {
+  signalLauncher(launcher, "SIGSTOP");
+  signalForegroundJob(launcher, "SIGINT");
+  signalLauncher(launcher, "SIGURG");
+  signalLauncher(launcher, "SIGCONT");
 }
 
 function signalForegroundJob(terminalLeader: number, signal: NodeJS.Signals): void {
@@ -64,9 +71,9 @@ function signalForegroundJob(terminalLeader: number, signal: NodeJS.Signals): vo
   }
 }
 
-function stopRestOfBlock(launcher: number): void {
+function signalLauncher(launcher: number, signal: NodeJS.Signals): void {
   try {
-    process.kill(launcher, "SIGURG");
+    process.kill(launcher, signal);
   } catch {
     return;
   }
