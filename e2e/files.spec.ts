@@ -553,6 +553,7 @@ async function inAFolderWith(page: Page, ...names: string[]): Promise<void> {
   const made = quoted.map((name) => `mkdir -p "$(dirname ${name})" && echo one > ${name}`);
   const ran = await runLine(page, ['cd "$(mktemp -d)"', ...made].join(" && "));
   await expect(status(ran).getByLabel("exit 0")).toBeVisible();
+  await expect(page.getByRole("banner").getByLabel(/^Directory \/tmp\/tmp\./)).toBeVisible();
 }
 
 async function keepFromTheEditor(page: Page, ...names: string[]): Promise<void> {
