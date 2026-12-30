@@ -717,6 +717,89 @@ describe("notifications", () => {
   });
 });
 
+describe("a command of 30 seconds or more", () => {
+  const phone = new FakeDevice("phone");
+  let client: TestClient;
+  let shell: SessionSummary;
+
+  beforeEach(async () => {
+    client = await connect();
+    shell = await createSession(client);
+    client.send({
+      type: "turnOnNotifications",
+      requestId: "on",
+      subscription: phone.subscription,
+      sayHello: false,
+    });
+    await client.waitFor("ok", (message) => message.requestId === "on");
+  });
+
+  async function runALongCommand(): Promise<void> {
+    const ran = server.target.blocks.length;
+    client.send({ type: "run", requestId: "run", sessionId: shell.id, line: "make release", size });
+    await vi.waitFor(() => expect(server.target.blocks).toHaveLength(ran + 1));
+    server.clock.advance(252_000);
+  }
+
+  async function watch(watcher: TestClient, sessionId: string | null): Promise<void> {
+    watcher.send({ type: "watchSession", sessionId });
+    watcher.send({ type: "notificationKey", requestId: `after ${sessionId}` });
+    await watcher.waitFor(
+      "notificationKey",
+      (message) => message.requestId === `after ${sessionId}`,
+    );
+  }
+
+  test("is told to the device when no screen shows its shell", async () => {
+    await runALongCommand();
+    server.target.lastBlock().exit({ exitCode: 1, signal: null });
+
+    const [post] = await vi.waitFor(() => {
+      expect(server.pushService.posts).toHaveLength(1);
+      return server.pushService.posts;
+    });
+    expect(phone.read(post!)).toEqual({
+      title: "make release",
+      body: "Exit 1 after 4m 12s\n/home/owner on local",
+      tag: expect.any(String),
+      sessionId: shell.id,
+    });
+  });
+
+  test("is not told while any client shows its shell, and is again once none does", async () => {
+    const other = await connect();
+    await watch(other, shell.id);
+    await runALongCommand();
+    server.target.lastBlock().exit();
+
+    await watch(other, null);
+    expect(server.pushService.posts).toEqual([]);
+    await runALongCommand();
+    server.target.lastBlock().exit();
+    await vi.waitFor(() => expect(server.pushService.posts).toHaveLength(1));
+  });
+
+  test("is told once the client that showed its shell is gone", async () => {
+    const other = await connect();
+    await watch(other, shell.id);
+    other.close();
+    await other.waitForClose();
+    await runALongCommand();
+    server.target.lastBlock().exit();
+
+    await vi.waitFor(() => expect(server.pushService.posts).toHaveLength(1));
+  });
+
+  test("is not told when the server closes and ends it", async () => {
+    await runALongCommand();
+    const block = server.target.lastBlock();
+    server.target.disconnect = async () => block.exit({ exitCode: null, signal: "SIGHUP" });
+    await server.close();
+
+    expect(server.pushService.posts).toEqual([]);
+  });
+});
+
 describe("failures and validation", () => {
   test("a request that fails answers a short message", async () => {
     const client = await connect();

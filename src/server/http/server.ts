@@ -6,6 +6,7 @@ import type { Duplex } from "node:stream";
 import { websocketPath } from "../../shared/protocol";
 import type { Completer } from "../completion/completer";
 import { preparePrivateHome, type Config } from "../config";
+import { tellOfLongCommands } from "../notifications/long-commands";
 import { Notifications } from "../notifications/notifications";
 import { subjectOf } from "../notifications/push-request";
 import { HistoryFile, historyPath, type History } from "../session/history";
@@ -82,6 +83,12 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   });
   const cookie = loginCookieFor(config.secureCookies);
   const knownHosts = new KnownHosts(config.origin);
+  const stopTellingOfLongCommands = tellOfLongCommands({
+    sessions,
+    isOnScreen: (sessionId) => hub.isOnScreen(sessionId),
+    tell: (notification, isStillWanted) =>
+      notifications.tellEveryDevice(notification, isStillWanted),
+  });
   const app = createApp({
     origin: config.origin,
     knownHosts,
@@ -120,6 +127,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   return {
     port,
     async close() {
+      stopTellingOfLongCommands();
       notifications.close();
       await hub.close();
       await new Promise<void>((resolve) => {

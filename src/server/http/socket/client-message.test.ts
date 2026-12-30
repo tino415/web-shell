@@ -48,6 +48,8 @@ const validMessages: ClientMessage[] = [
   { type: "turnOnNotifications", requestId: "r", subscription, sayHello: true },
   { type: "turnOnNotifications", requestId: "r", subscription, sayHello: false },
   { type: "turnOffNotifications", requestId: "r" },
+  { type: "watchSession", sessionId: "s" },
+  { type: "watchSession", sessionId: null },
 ];
 
 describe("valid messages", () => {

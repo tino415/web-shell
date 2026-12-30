@@ -97,7 +97,8 @@ export type ClientMessage =
       subscription: DeviceSubscription;
       sayHello: boolean;
     }
-  | { type: "turnOffNotifications"; requestId: RequestId };
+  | { type: "turnOffNotifications"; requestId: RequestId }
+  | { type: "watchSession"; sessionId: SessionId | null };
 
 export type ServerMessage =
   | { type: "ready"; user: string; targets: TargetSummary[]; sessions: SessionSummary[] }

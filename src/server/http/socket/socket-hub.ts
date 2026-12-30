@@ -36,6 +36,7 @@ interface Client {
   socket: WebSocket;
   loginId: string;
   attachedSession: SessionId | undefined;
+  watchedSession: SessionId | null;
   alive: boolean;
 }
 
@@ -83,6 +84,10 @@ export class SocketHub {
     }
   }
 
+  isOnScreen(sessionId: SessionId): boolean {
+    return [...this.clients].some((client) => client.watchedSession === sessionId);
+  }
+
   async close(): Promise<void> {
     clearInterval(this.pingTimer);
     clearInterval(this.loginTimer);
@@ -100,7 +105,13 @@ export class SocketHub {
   }
 
   private connect(socket: WebSocket, loginId: string): void {
-    const client: Client = { socket, loginId, attachedSession: undefined, alive: true };
+    const client: Client = {
+      socket,
+      loginId,
+      attachedSession: undefined,
+      watchedSession: null,
+      alive: true,
+    };
     this.clients.add(client);
     socket.on("pong", () => (client.alive = true));
     socket.on("close", () => this.clients.delete(client));
@@ -214,6 +225,9 @@ export class SocketHub {
         if (!this.options.isLoginCurrent(client.loginId)) return closeAsLoggedOut(client);
         await notifications.turnOff(client.loginId);
         return this.ok(client, message.requestId);
+      case "watchSession":
+        client.watchedSession = message.sessionId;
+        return;
     }
   }
 
