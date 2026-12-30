@@ -8,6 +8,7 @@ const origin = `http://localhost:${port}`;
 const testMachineConfig = "/test-ssh/config";
 
 process.env.WEB_SHELL_E2E_HOME ??= mkdtempSync(join(tmpdir(), "web-shell-e2e-"));
+process.env.WEB_SHELL_E2E_ACCOUNT_HOME ??= mkdtempSync(join(tmpdir(), "web-shell-account-"));
 process.env.WEB_SHELL_E2E_ORIGIN = origin;
 
 export default defineConfig({
@@ -32,6 +33,7 @@ export default defineConfig({
     reuseExistingServer: false,
     gracefulShutdown: { signal: "SIGTERM", timeout: 10_000 },
     env: {
+      HOME: process.env.WEB_SHELL_E2E_ACCOUNT_HOME,
       WEB_SHELL_LISTEN: `127.0.0.1:${port}`,
       WEB_SHELL_ORIGIN: origin,
       WEB_SHELL_HOME: process.env.WEB_SHELL_E2E_HOME,

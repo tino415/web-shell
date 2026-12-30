@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import {
   block,
@@ -10,6 +10,7 @@ import {
   composer,
   connectionStatus,
   expect,
+  homeOfTheAccount,
   openSettings,
   output,
   runLine,
@@ -49,7 +50,7 @@ test("The start screen opens a file, a folder, a shell and scratch", async ({ sh
 });
 
 test("Open a file lists the names in the home folder", async ({ shell }) => {
-  const folder = mkdtempSync(join(homedir(), "web-shell-start-"));
+  const folder = mkdtempSync(join(homeOfTheAccount(), "web-shell-start-"));
   writeFileSync(join(folder, "near.txt"), "close by\n");
   await closeEverySession(shell);
 
@@ -105,7 +106,7 @@ test("Closing the last shell shows the start screen, and no shell starts", async
 });
 
 test("Open a folder walks folders and opens a file with no shell open", async ({ shell }) => {
-  const folder = mkdtempSync(join(homedir(), "web-shell-start-"));
+  const folder = mkdtempSync(join(homeOfTheAccount(), "web-shell-start-"));
   mkdirSync(join(folder, "inner"));
   writeFileSync(join(folder, "inner", "deep.txt"), "found it\n");
   await closeEverySession(shell);

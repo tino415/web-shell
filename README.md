@@ -108,6 +108,25 @@ A new version of the app never loads by itself. A toast over the row offers
 Reload, and its ✕ moves the offer to the top of the menu, whose button then
 wears a dot.
 
+## Your own commands
+
+Menu, Init file opens `~/.config/web-shell/init.lisp` in the home of the account
+the server runs as. While there is no such file it opens an example. Load, the
+first button of the row, saves the file and runs it, and the app runs it at every
+start. A mistake is said with its line, and the app works on with what the file
+defined above it. A missing bracket or quote is found first, so then nothing of the
+file runs. A file that did not finish is skipped at the next start until Load runs
+it.
+
+`(shell-run "grep -rn --" text)` runs a line in the shell used last, as if you had
+typed it there, and quotes the words behind the line. `shell-insert` puts the line
+on the command line instead. While the file loads both are refused, so a line
+belongs inside a `defcommand`.
+
+The Lisp runs in the browser and can do what you can do in the app. It is read from
+this one file on disk and from what you type at `M-:`. Opening a file never runs
+it.
+
 ## Layout
 
 | Path                     | What                                                                                      |
