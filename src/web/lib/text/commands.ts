@@ -271,7 +271,7 @@ function textCommands({ machine, editor, search }: CommandContext): TextCommand[
     {
       name: "save-buffer",
       label: "Save",
-      doc: "Save the buffer in its file.",
+      doc: "Save the buffer in its file, then call each function of after-save-hook with the buffer.",
       category: "Files",
       run: (target) => saveBuffer(files, target),
     },
