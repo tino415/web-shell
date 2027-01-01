@@ -103,6 +103,10 @@ export class FakeShellOnDisk implements ShellOfFiles {
     return this.sessions.find(({ id }) => id === this.sessionId);
   }
 
+  async openSession(sessionId: string): Promise<void> {
+    this.sessionId = sessionId;
+  }
+
   async newSession(targetId: string): Promise<void> {
     const id = `s${this.sessions.length + 1}`;
     this.sessions = [...this.sessions, { id, targetId, cwd: "/home/dev", createdAt: 1 }];

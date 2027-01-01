@@ -1,9 +1,18 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import {
   block,
+  chooseFromTheMenu,
   closeSessionsWith,
   closeSettings,
   composer,
@@ -82,6 +91,39 @@ test.describe("a remote machine over ssh", () => {
     await expect(status(deleted).getByLabel("exit 0")).toBeVisible();
     expect(readFileSync(join(folder, "build", "here.txt"), "utf8")).toBe("here");
 
+    await removeSessionFolder(shell);
+    await closeSessionsOn(shell, "remote");
+    rmSync(folder, { recursive: true });
+  });
+
+  test("two entries move there, and the ones with the same paths here stay", async ({ shell }) => {
+    const folder = mkdtempSync(join(tmpdir(), "files-far-"));
+    for (const name of ["app/build", "docs"]) mkdirSync(join(folder, name), { recursive: true });
+    writeFileSync(join(folder, "app", "notes.txt"), "here");
+    await newSessionOn(shell, "remote");
+    const made = await runLine(
+      shell,
+      `mkdir -p ${folder}/app/build ${folder}/docs && echo far > ${folder}/app/notes.txt && cd ${folder}/app`,
+    );
+    await expect(status(made).getByLabel("exit 0")).toBeVisible();
+
+    await chooseFromTheMenu(shell, "Manage files");
+    const files = shell.getByRole("region", { name: "Files", exact: true });
+    await tap(files.getByRole("checkbox", { name: "Mark build" }));
+    await tap(files.getByRole("checkbox", { name: "Mark notes.txt" }));
+    await tap(files.getByRole("button", { name: "Move", exact: true }));
+    await tap(files.getByRole("button", { name: "Up one folder" }));
+    await tap(files.getByRole("button", { name: "docs, folder" }));
+    await tap(files.getByRole("button", { name: "Move here" }));
+    await expect(files.getByRole("status")).toHaveText(`Moved 2 entries to ${folder}/docs.`);
+
+    await chooseFromTheMenu(shell, "Close this buffer");
+    const listed = await runLine(shell, "ls . ../docs");
+    await expect(output(listed)).toHaveText(/^\s*\.:\s*\.\.\/docs:\s*build\s+notes\.txt\s*$/);
+    expect(readdirSync(join(folder, "app"))).toEqual(["build", "notes.txt"]);
+    expect(readdirSync(join(folder, "docs"))).toEqual([]);
+
+    await runLine(shell, "cd ..");
     await removeSessionFolder(shell);
     await closeSessionsOn(shell, "remote");
     rmSync(folder, { recursive: true });

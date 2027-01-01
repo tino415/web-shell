@@ -56,6 +56,8 @@
     if (document.activeElement === document.body) focus();
   });
 
+  $effect(() => files.useAShellWhenNoneIsInUse());
+
   function focusWhatArrived() {
     const row = entries.querySelector<HTMLElement>(".marked .entry");
     if (row) row.focus();
@@ -419,7 +421,8 @@
   }
 
   .said:empty {
-    display: none;
+    padding: 0;
+    border: 0;
   }
 
   .trail {

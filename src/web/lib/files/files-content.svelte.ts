@@ -1,6 +1,7 @@
 import type { BrowsedEntry } from "../../../shared/files";
 import type { BlockId } from "../../../shared/protocol";
 import { pathOnOneOf } from "../machine/machine-path";
+import { oldestFirst } from "../shell/session-names";
 import type { ShellState } from "../shell/shell-state.svelte";
 import { whyNotHere } from "./carrying";
 import type { ArrivedEntries } from "./change-outcome";
@@ -26,7 +27,14 @@ import type { Carrying } from "./what-happened";
 export type ShellOfFiles = ShellOfChanges &
   Pick<
     ShellState,
-    "targets" | "session" | "sessions" | "status" | "startingOn" | "readFile" | "newSession"
+    | "targets"
+    | "session"
+    | "sessions"
+    | "status"
+    | "startingOn"
+    | "readFile"
+    | "openSession"
+    | "newSession"
   >;
 
 export interface PartsOfFiles {
@@ -290,6 +298,15 @@ export class FilesContent {
   showBlock(blockId: BlockId): void {
     this.change.putAway();
     this.parts.showBlock(blockId);
+  }
+
+  useAShellWhenNoneIsInUse(): void {
+    const { sessionId, sessions } = this.parts.shell;
+    if (sessionId !== undefined || this.isStartingAShell) return;
+    const newest = oldestFirst(sessions.filter(({ targetId }) => targetId === this.targetId)).at(
+      -1,
+    );
+    if (newest) void this.parts.shell.openSession(newest.id);
   }
 
   startAShell(): void {

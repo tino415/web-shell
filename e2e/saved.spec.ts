@@ -1,7 +1,18 @@
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
-import { composer, expect, output, runLine, screenshot, status, test } from "./support";
+import {
+  chooseFromTheMenu,
+  composer,
+  connectionStatus,
+  expect,
+  output,
+  runLine,
+  screenshot,
+  status,
+  tap,
+  test,
+} from "./support";
 
 test.describe("saved commands", () => {
   test.skip(({ isMobile }) => !isMobile, "the empty line's groups are the phone's");
@@ -46,6 +57,27 @@ test.describe("saved commands", () => {
     await expect(suggestions(shell).getByRole("region", { name: /^Saved/ })).toBeHidden();
     await expect.poll(savedLinesOnTheServer).toEqual([]);
   });
+});
+
+test("the Files buffer comes back from a reload on its folder, with nothing marked", async ({
+  shell,
+}) => {
+  const ran = await runLine(shell, 'cd "$(mktemp -d)" && mkdir kept && touch kept/a kept/b && pwd');
+  await expect(status(ran).getByLabel("exit 0")).toBeVisible();
+  const folder = ((await output(ran).textContent()) ?? "").trim();
+  await chooseFromTheMenu(shell, "Manage files");
+  const files = shell.getByRole("region", { name: "Files", exact: true });
+  await tap(files.getByRole("button", { name: "kept, folder" }));
+  await tap(files.getByRole("checkbox", { name: "Mark a" }));
+  await tap(files.getByRole("checkbox", { name: "Mark b" }));
+  await expect(files.getByText("2 marked")).toBeVisible();
+
+  await shell.reload();
+  await expect(connectionStatus(shell)).toHaveText("Connected");
+  await expect(files.locator("[aria-current=true]")).toHaveText("kept");
+  await expect(files.getByRole("checkbox")).toHaveCount(2);
+  await expect(files.getByRole("checkbox", { checked: true })).toHaveCount(0);
+  rmSync(folder, { recursive: true });
 });
 
 function savedLinesOnTheServer(): string[] {
