@@ -73,7 +73,8 @@ describe("the diagram commands", () => {
   it("stand under a category of their own", () => {
     const { lisp } = drawn("").editor;
     const commands = lisp.describeFunctions().filter(({ name }) => name.startsWith("diagram-"));
-    expect(commands).toHaveLength(12);
+    expect(commands).toHaveLength(11);
+    expect(commands.find(({ name }) => name === "diagram-add")?.label).toBe("Add");
     expect(new Set(commands.map(({ category }) => category))).toEqual(new Set(["Diagram"]));
   });
 

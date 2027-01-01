@@ -18,8 +18,8 @@ export function addDefinition(tree: SyntaxTree, formText: string): TextPatch[] {
   return [insertion(source.length, `${separator}${formText}\n`)];
 }
 
-export function newCommandText(name: string, doc: string): string {
-  return `(defcommand ${name} ()\n  ${printValue(doc)})`;
+export function newCommandText(name: string, label: string): string {
+  return `(defcommand ${name} ()\n  :label ${printValue(label)})`;
 }
 
 export function renameDefinition(

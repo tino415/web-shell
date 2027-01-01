@@ -9,6 +9,7 @@ import {
   nameInHeader,
   openInitFile,
   ownButtons,
+  pressInTheStatusLine,
   question,
   reload,
   removeTheInitFile,
@@ -37,16 +38,13 @@ test("The menu's example becomes a command of your own", async ({ shell }) => {
   await screenshot(shell, "init-file-menu");
   await menu.getByRole("button", { name: "Init file" }).click();
   await expect(nameInHeader(shell)).toHaveText("init.lisp");
-  await expect(textOf(shell)).toContainText("defcommand disk-space");
-  await expect(echo(shell)).toHaveText("An example, not saved yet. Load saves and runs it.");
+  await shell.getByTestId("start-from-example").click();
+  await expect(shell.locator('[data-definition="disk-space"]')).toBeVisible();
   await screenshot(shell, "init-file-example");
 
-  await expect(ownButtons(shell).first()).toHaveText(/Load/);
-  await load(shell);
-  await expect(question(shell)).toContainText("Make missing folder");
-  await shell.getByTestId("minibuffer-input").fill("y");
-  await shell.getByTestId("minibuffer-accept").click();
+  await pressInTheStatusLine(shell, "Save and load");
   await expect(echo(shell)).toHaveText("Init file loaded");
+  await expect(question(shell)).toHaveCount(0);
   expect(readFileSync(initFile, "utf8")).toContain("disk-space");
 
   await keyRow(shell).getByRole("button", { name: "Command" }).click();
@@ -72,6 +70,10 @@ test("A mistake is said with its line, and the menu leads to it", async ({ shell
 
   await openInitFile(shell);
   await expect(echo(shell)).toHaveText(mistake);
+  await expect(shell.getByTestId("diagram").locator('[aria-pressed="true"]')).toHaveText(
+    /define-kye/,
+  );
+  await keyRow(shell).locator('[data-command="diagram-show-text"]').click();
   await expect(textOf(shell).locator(".cm-activeLine")).toContainText("define-kye");
   await screenshot(shell, "init-file-mistake");
   await textOf(shell).focus();

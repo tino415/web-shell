@@ -45,7 +45,9 @@ export async function installFileEditor(
 ): Promise<FileEditor> {
   const machine = socketMachine(machines);
   const feature = textFeature({ machine });
-  const diagram = diagramFeature();
+  const diagram = diagramFeature({
+    firstSteps: ["shell-run", "shell-insert", "shell-lines"],
+  });
   await feature.install(editor);
   await diagram.install(editor);
   const { loadAtStart } = installInitFile({ editor, machine });

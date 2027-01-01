@@ -41,7 +41,7 @@ export class TextBuffer implements TextContent {
   version = $state(0);
   modified = $state(false);
   markActive = $state(false);
-  modifiedMs: number | undefined;
+  modifiedMs = $state<number>();
   lastAction: LastAction | undefined;
 
   private detachedState: EditorState;

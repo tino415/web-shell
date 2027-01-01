@@ -154,20 +154,23 @@ calls no push service.
 
 ## Your own commands
 
-Menu, Init file opens `~/.config/web-shell/init.lisp` in the home of the account
-the server runs as. While there is no such file it opens an example. Load, the
-first button of the row, saves the file and runs it, and the app runs it at every
+Menu, Init file opens `~/.config/web-shell/init.lisp`, in the home of the account
+the server runs as, as a diagram: one card for each command with its steps. While
+there is no such file the diagram is empty, and Start from the example fills it.
+The line above the bar says whether the file is saved and loaded. Save and load,
+at the end of that line, saves the file and runs it, and the app runs it at every
 start. A mistake is said with its line, and the app works on with what the file
 defined above it. A missing bracket or quote is found first, so then nothing of the
 file runs. A file that did not finish is skipped at the next start until Load runs
 it.
 
-Diagram, in the row of the init file and of every Lisp file, shows the file as
-cards, one for each command with its steps, and Text leads back. A tap selects a
-command or a step, and the bar under the diagram holds what can be done with it.
-A step is picked from a list. Style draws the same file as blocks or as a tree.
-A part that does not read is shown with its line and can be repaired there.
-Showing or changing a file as a diagram runs nothing of it.
+A tap selects a command or a step, and the bar under the diagram holds what can
+be done with it. Add opens one list: a new command, or a step for the selected
+command. Put on key row puts a command into the row of keys. Text shows the file
+as text, where Load is the first button of the row, and Diagram leads back, as in
+every Lisp file. Style draws the same file as blocks or as a tree. A part that
+does not read is shown with its line and can be repaired there. Showing or
+changing a file as a diagram runs nothing of it.
 
 `(shell-run "grep -rn --" text)` runs a line in the shell used last, as if you had
 typed it there, and quotes the words behind the line. `shell-insert` puts the line

@@ -60,9 +60,17 @@ export async function showFile(editor: Editor, buffer: Buffer): Promise<void> {
 }
 
 export async function saveBuffer(context: FileContext, target: TextTarget): Promise<void> {
-  await saveInTurn(target, "save", async (sameCommandFailed) =>
+  await savedUnlessRefused(context, target);
+}
+
+export async function savedUnlessRefused(
+  context: FileContext,
+  target: TextTarget,
+): Promise<boolean> {
+  const outcome = await saveInTurn(target, "save", async (sameCommandFailed) =>
     sameCommandFailed ? "refused" : saveToItsFile(context, target),
   );
+  return outcome !== "refused";
 }
 
 export async function writeFile(
@@ -89,9 +97,10 @@ async function saveInTurn(
   target: TextTarget,
   command: "save" | "save as",
   save: (sameCommandFailed: boolean) => Promise<FileOutcome>,
-): Promise<void> {
+): Promise<FileOutcome> {
   const outcome = await inTurn(target.text, command, save);
   if (hasWritten(outcome)) await target.editor.runHook("after-save-hook", target.buffer);
+  return outcome;
 }
 
 function hasWritten(outcome: FileOutcome): boolean {

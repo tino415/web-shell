@@ -412,6 +412,11 @@
     white-space: nowrap;
   }
 
+  .value:not(:last-child) {
+    flex: none;
+    max-inline-size: 75%;
+  }
+
   .detail {
     flex: 0 1 auto;
     color: var(--color-muted);

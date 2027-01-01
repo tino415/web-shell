@@ -4,6 +4,7 @@ import type { ApiRoutes } from "../../../shared/protocol";
 import { diagramFeature } from "../diagram";
 import { diagramController } from "../diagram/diagram-controller.svelte";
 import { startEditor, type Editor } from "../kernel";
+import { answer } from "../kernel/test-support";
 import { intern } from "../lisp";
 import { textFeature } from "../text";
 import { createFakeMachine, refuse, type FakeMachine } from "../text/fake-machine";
@@ -25,6 +26,7 @@ class Disk {
   readonly server: FakeMachine = createFakeMachine();
   whileReading: () => void | Promise<void> = () => {};
   whileWriting: () => void = () => {};
+  whileMakingAFolder: () => void | Promise<void> = () => {};
   private clock = 0;
 
   constructor() {
@@ -36,7 +38,8 @@ class Disk {
       if (!this.folders.has((request as { path: string }).path)) this.refuseAsMissing();
       return {};
     });
-    server.answer("/api/files/make-directory", (request) => {
+    server.answer("/api/files/make-directory", async (request) => {
+      await this.whileMakingAFolder();
       this.folders.add((request as { path: string }).path);
       return {};
     });
@@ -90,30 +93,61 @@ function shownText(): TextBuffer {
   return editor.current!.content as TextBuffer;
 }
 
+const diagram = () => diagramController(editor, editor.current!);
+const lineOfTheDiagram = () => diagram().fileStatus?.words;
+const wordsOfTheButton = () => diagram().fileStatus?.button?.label;
+
+async function startFromTheExample(): Promise<void> {
+  await editor.runCommand("edit-init-file");
+  diagram().startFrom(diagram().example!.text);
+}
+
 function lineOfTheCursor(): number {
   const { state, point } = shownText();
   return state.doc.lineAt(point).number;
 }
 
 describe("the menu's row for the init file", () => {
-  it("opens an example while there is no file, unmodified and not on disk", async () => {
+  it("opens an empty diagram while there is no file, with the example as an offer", async () => {
     await editor.runCommand("edit-init-file");
-    expect(editor.current).toMatchObject({ path, mode: "init-file-mode", modified: false });
-    expect(shownText().text()).toBe(example);
-    expect(editor.echo).toBe("An example, not saved yet. Load saves and runs it.");
+    expect(editor.current).toMatchObject({
+      path,
+      view: "diagram",
+      mode: "init-diagram-mode",
+      modified: false,
+    });
+    expect(shownText().text()).toBe("");
+    expect(editor.messages).toEqual([]);
     expect(disk.files.size).toBe(0);
+    expect(lineOfTheDiagram()).toBe("No init file yet");
+    expect(diagram().example).toEqual({ button: "Start from the example", text: example });
   });
 
-  it("opens the file that is there, an empty one without the example", async () => {
+  it("opens the file that is there as a diagram, an empty one as saved", async () => {
     disk.put(path, "");
     await editor.runCommand("edit-init-file");
-    expect(editor.current).toMatchObject({ path, mode: "init-file-mode" });
+    expect(editor.current).toMatchObject({ path, view: "diagram", mode: "init-diagram-mode" });
     expect(shownText().text()).toBe("");
     expect(editor.echo).toBe("");
+    expect(lineOfTheDiagram()).toBe("Saved · not loaded");
   });
 
-  it("has Load as the first button of the row", async () => {
+  it("opens a file with nothing selected, so Add adds to the file", async () => {
+    disk.put(path, '(defcommand mine ()\n  (message "hi"))\n');
     await editor.runCommand("edit-init-file");
+    expect(diagram().selection).toBeUndefined();
+  });
+
+  it("opens a file that is no Lisp yet as a diagram too, with its broken part", async () => {
+    disk.put(path, "(defcommand mine (\n");
+    await editor.runCommand("edit-init-file");
+    expect(editor.current).toMatchObject({ view: "diagram", mode: "init-diagram-mode" });
+    expect(diagram().projection.diagram.items.map(({ type }) => type)).toEqual(["unreadable"]);
+  });
+
+  it("has Load as the first button of the text's row", async () => {
+    await editor.runCommand("edit-init-file");
+    await editor.runCommand("diagram-show-text");
     expect(editor.touchRow[0]).toMatchObject({ label: "Load" });
   });
 
@@ -143,7 +177,7 @@ describe("the menu's row for the init file", () => {
 
 describe("Load", () => {
   it("saves the example and runs it without a message of its own", async () => {
-    await editor.runCommand("edit-init-file");
+    await startFromTheExample();
     await editor.runCommand("load-init-file");
     expect(disk.textOf(path)).toBe(example);
     expect(editor.messages.slice(-2)).toEqual([`Wrote ${path}`, "Init file loaded"]);
@@ -158,26 +192,116 @@ describe("Load", () => {
     expect(editor.touchRow.map(({ label }) => label)).toContain("Disk");
   });
 
-  it("asks once to make the missing folder", async () => {
+  it("makes the missing folder of its file without a question", async () => {
     disk.folders.clear();
-    await editor.runCommand("edit-init-file");
-    const loading = editor.runCommand("load-init-file");
-    await settle();
-    expect(editor.minibuffer.active?.prompt).toContain(`Make missing folder ${folder}?`);
-    editor.minibuffer.pick({ value: "y" });
-    await loading;
+    await startFromTheExample();
+    await editor.runCommand("load-init-file");
+    expect([...disk.folders]).toEqual([folder]);
     expect(disk.textOf(path)).toBe(example);
     expect(editor.echo).toBe("Init file loaded");
   });
 
-  it("runs nothing when the save is refused", async () => {
+  it("leaves the question about a missing folder to the Save key", async () => {
     disk.folders.clear();
+    await startFromTheExample();
+    const saving = editor.runCommand("save-buffer");
+    await settle();
+    expect(editor.minibuffer.active?.prompt).toContain(`Make missing folder ${folder}?`);
+    editor.minibuffer.pick({ value: "n" });
+    await saving;
+    expect(editor.echo).toBe("Not saved");
+    expect(disk.files.size).toBe(0);
+  });
+
+  it("runs nothing when the save is refused", async () => {
+    await startFromTheExample();
+    disk.whileWriting = refuse("permission-denied", "Not written: permission denied");
+    await editor.runCommand("load-init-file");
+    expect(editor.echo).toContain("permission denied");
+    expect(editor.lisp.functionNamed("disk-space")).toBeUndefined();
+    expect(lineOfTheDiagram()).toBe("Not saved · not loaded");
+  });
+
+  it("starts from the key row as it stood before the file first ran", async () => {
+    const line = (name: string) => `(add-to-list 'touch-row '${name})\n`;
+    const command = (name: string) => `(defcommand ${name} () nil)\n`;
+    const row = () => editor.touchRow.map(({ label }) => label);
+    disk.put(path, command("one") + line("one"));
+    await loadAtStart();
+    const before = row();
+    expect(before).toContain("one");
+    disk.put(path, command("two") + line("two"));
+    await editor.runCommand("load-init-file");
+    expect(row()).toEqual(before.map((label) => (label === "one" ? "two" : label)));
+    disk.put(path, command("two"));
+    await editor.runCommand("load-init-file");
+    await editor.runCommand("load-init-file");
+    expect(row()).toEqual(before.filter((label) => label !== "one"));
+  });
+
+  it("keeps the key row of the last load when the file does not read", async () => {
+    const row = () => editor.touchRow.map(({ label }) => label);
+    disk.put(path, "(defvar half");
+    await loadAtStart();
+    disk.put(path, example);
+    await editor.runCommand("load-init-file");
+    const before = row();
+    expect(before).toContain("Disk");
+    disk.put(path, `${example}(defvar half`);
+    await editor.runCommand("load-init-file");
+    expect(editor.echo).toContain("Missing )");
+    expect(row()).toEqual(before);
+  });
+
+  it("makes no file of an empty text", async () => {
     await editor.runCommand("edit-init-file");
+    await editor.runCommand("load-init-file");
+    expect(editor.echo).toBe("There is no init file yet. Menu, Init file starts one.");
+    expect(disk.files.size).toBe(0);
+  });
+
+  it("runs nothing of a text that changed before it was written", async () => {
+    await startFromTheExample();
+    const makeFolder = Promise.withResolvers<void>();
+    disk.whileMakingAFolder = () => makeFolder.promise;
     const loading = editor.runCommand("load-init-file");
     await settle();
+    shownText().insertAtPoint("(defvar later t)\n");
+    makeFolder.resolve();
+    await loading;
+    expect(editor.echo).toBe("The buffer changed, try again");
+    expect(disk.files.size).toBe(0);
+    expect(editor.lisp.isBound("later")).toBe(false);
+  });
+
+  it("runs nothing when the overwrite is declined, though Undo made the text clean", async () => {
+    disk.put(path, "(defvar mine t)");
+    await editor.runCommand("edit-init-file");
+    shownText().insertAtPoint("; draft\n");
+    disk.whileWriting = refuse("changed-on-disk", "changed");
+    const loading = editor.runCommand("load-init-file");
+    await settle();
+    expect(editor.minibuffer.active?.prompt).toContain("changed on disk; save anyway?");
+    shownText().undo();
+    expect(shownText().modified).toBe(false);
     editor.minibuffer.pick({ value: "n" });
     await loading;
     expect(editor.echo).toBe("Not saved");
+    expect(editor.lisp.isBound("mine")).toBe(false);
+  });
+
+  it("runs nothing when Save as moved the buffer to another file meanwhile", async () => {
+    await startFromTheExample();
+    const copy = `${folder}/copy.lisp`;
+    const { current: buffer } = editor;
+    const makeFolder = Promise.withResolvers<void>();
+    disk.whileMakingAFolder = () => makeFolder.promise;
+    const loading = editor.runCommand("load-init-file");
+    await settle();
+    await writeFile(context, { editor, buffer: buffer!, text: shownText() }, copy);
+    makeFolder.resolve();
+    await loading;
+    expect(buffer!.path).toBe(copy);
     expect(editor.lisp.functionNamed("disk-space")).toBeUndefined();
   });
 
@@ -296,7 +420,7 @@ describe("Load", () => {
 
   it("says that there is no file yet", async () => {
     await editor.runCommand("load-init-file");
-    expect(editor.echo).toBe("There is no init file yet. Menu, Init file opens an example.");
+    expect(editor.echo).toBe("There is no init file yet. Menu, Init file starts one.");
   });
 
   it("forgets the mistake of a file that was deleted since", async () => {
@@ -304,9 +428,9 @@ describe("Load", () => {
     await editor.runCommand("load-init-file");
     disk.files.clear();
     await editor.runCommand("edit-init-file");
-    expect(shownText().text()).toBe(example);
-    expect(editor.echo).toBe("An example, not saved yet. Load saves and runs it.");
-    expect(lineOfTheCursor()).toBe(1);
+    expect(shownText().text()).toBe("");
+    expect(editor.echo).toBe("");
+    expect(lineOfTheDiagram()).toBe("No init file yet");
   });
 
   it("runs nothing when a file is only opened or saved", async () => {
@@ -468,7 +592,6 @@ describe("the init file as a diagram", () => {
   async function openAsDiagram(text: string): Promise<void> {
     disk.put(path, text);
     await editor.runCommand("edit-init-file");
-    await editor.runCommand("diagram-show");
   }
 
   it("stays one when the menu's row opens it again", async () => {
@@ -477,9 +600,18 @@ describe("the init file as a diagram", () => {
     expect(editor.current).toMatchObject({ path, view: "diagram", mode: "init-diagram-mode" });
   });
 
-  it("has Load first in both rows, and the way to the other one after it", async () => {
+  it("keeps its text on screen when the menu's row opens it again as text", async () => {
     await openAsDiagram("(one)");
-    expect(editor.touchRow.slice(0, 2).map(({ label }) => label)).toEqual(["Load", "Text"]);
+    await editor.runCommand("diagram-show-text");
+    await editor.runCommand("edit-init-file");
+    expect(editor.current).toMatchObject({ path, view: "text", mode: "init-file-mode" });
+  });
+
+  it("leaves Load to its text's row, and both rows lead to the other one", async () => {
+    await openAsDiagram("(one)");
+    const row = editor.touchRow.map(({ label }) => label);
+    expect(row[0]).toBe("Text");
+    expect(row).not.toContain("Load");
     await editor.runCommand("diagram-show-text");
     expect(editor.touchRow.slice(0, 3).map(({ label }) => label)).toEqual([
       "Load",
@@ -497,12 +629,129 @@ describe("the init file as a diagram", () => {
     expect(editor.current).toMatchObject({ view: "diagram", mode: "init-diagram-mode" });
   });
 
+  it("says where the file stands from the first command to a load", async () => {
+    await editor.runCommand("edit-init-file");
+    expect([lineOfTheDiagram(), wordsOfTheButton()]).toEqual(["No init file yet", undefined]);
+    diagram().startFrom("(defvar mine t)\n");
+    expect([lineOfTheDiagram(), wordsOfTheButton()]).toEqual([
+      "Not saved · not loaded",
+      "Save and load",
+    ]);
+    await editor.runCommand("save-buffer");
+    expect([lineOfTheDiagram(), wordsOfTheButton()]).toEqual(["Saved · not loaded", "Load"]);
+    await diagram().fileStatus!.button!.run();
+    expect([lineOfTheDiagram(), wordsOfTheButton()]).toEqual([
+      "Loaded · runs at every start",
+      undefined,
+    ]);
+    diagram().deletePart(diagram().projection.diagram.definitions[0] ?? diagram().steps[0]!);
+    expect(lineOfTheDiagram()).toBe("Not saved · not loaded");
+  });
+
+  it("says that the file runs while it does", async () => {
+    await openAsDiagram("(while t)");
+    const loading = editor.runCommand("load-init-file");
+    await vi.waitFor(() => expect(editor.loading).toBe(true));
+    expect([lineOfTheDiagram(), wordsOfTheButton()]).toEqual(["Loading…", undefined]);
+    await editor.runCommand("keyboard-quit");
+    await loading;
+    expect(lineOfTheDiagram()).toBe("Stopped at line 1: Quit");
+  });
+
+  it("is loaded after a start that ran it, and skipped after one that did not finish", async () => {
+    disk.put(path, "(defvar mine t)");
+    localStorage.setItem("web-shell.init-file-loading", "true");
+    await loadAtStart();
+    await editor.runCommand("edit-init-file");
+    expect([lineOfTheDiagram(), wordsOfTheButton()]).toEqual([
+      "Skipped at start: it did not finish",
+      "Load",
+    ]);
+    await diagram().fileStatus!.button!.run();
+    expect(lineOfTheDiagram()).toBe("Loaded · runs at every start");
+  });
+
+  it("has nothing loaded once a later load stopped, though its first text is back", async () => {
+    await openAsDiagram("(defvar mine t)");
+    await editor.runCommand("load-init-file");
+    shownText().replace(0, shownText().text().length, "(nowhere)");
+    await editor.runCommand("load-init-file");
+    shownText().replace(0, shownText().text().length, "(defvar mine t)");
+    await editor.runCommand("save-buffer");
+    expect(lineOfTheDiagram()).toBe("Saved · not loaded");
+  });
+
+  it("leads from the words of a stopped load to the step on its line", async () => {
+    await openAsDiagram(mistake);
+    await editor.runCommand("load-init-file");
+    const { words, tone, button, reveal } = diagram().fileStatus!;
+    expect([words, tone, button?.label]).toEqual([
+      "Stopped at line 3: Symbol's function definition is void: define-kye",
+      "bad",
+      "Load again",
+    ]);
+    diagram().select(undefined);
+    editor.clearEcho();
+    reveal!();
+    expect(editor.echo).toBe("init.lisp:3: Symbol's function definition is void: define-kye");
+    expect(diagram().selectedStep?.head).toBe("define-kye");
+  });
+
+  it("shows nothing selected after a load without a fault", async () => {
+    await openAsDiagram("(defvar mine t)");
+    diagram().select(diagram().steps[0]);
+    await editor.runCommand("load-init-file");
+    expect(diagram().selection).toBeUndefined();
+  });
+
+  it("runs nothing until Save and load", async () => {
+    const load = vi.spyOn(editor, "load");
+    disk.folders.clear();
+    await editor.runCommand("edit-init-file");
+    diagram().startFrom(diagram().example!.text);
+    shownText().undo();
+    const adding = diagram().add();
+    await answer(editor, "New command");
+    await settle();
+    await answer(editor, "Free memory");
+    await adding;
+    const command = () => diagram().projection.diagram.definitions[0]!;
+    diagram().toggleKeyRow(command());
+    const renaming = diagram().rename(command());
+    await answer(editor, "Memory");
+    await renaming;
+    await editor.runCommand("diagram-show-text");
+    await editor.runCommand("diagram-show");
+    expect(load).toHaveBeenCalledTimes(0);
+    expect(editor.lisp.functionNamed("free-memory")).toBeUndefined();
+    await diagram().fileStatus!.button!.run();
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(editor.touchRow.map(({ label }) => label)).toContain("Memory");
+    expect(disk.textOf(path)).toBe(
+      "(defcommand free-memory ()\n  :label \"Memory\")\n\n(add-to-list 'touch-row 'free-memory)\n",
+    );
+  });
+
+  it("refuses a new command with the name of one the app has", async () => {
+    await editor.runCommand("edit-init-file");
+    const adding = editor.runCommand("diagram-add");
+    await settle();
+    editor.minibuffer.pick({ value: "defcommand" });
+    await settle();
+    editor.minibuffer.pick({ value: "Undo" });
+    await adding;
+    expect(editor.echo).toBe("undo is already a command of the app");
+    expect(shownText().text()).toBe("");
+  });
+
   it("is not loaded from a copy of it", async () => {
     await openAsDiagram("(defvar mine t)");
     disk.folders.add("/srv");
     const target = { editor, buffer: editor.current!, text: shownText() };
     await writeFile(context, target, "/srv/init.lisp");
     expect(editor.current).toMatchObject({ view: "diagram", mode: "init-diagram-mode" });
+    expect(diagram().fileStatus).toBeUndefined();
+    expect(diagram().example).toBeUndefined();
     await editor.runCommand("load-init-file");
     expect(editor.echo).toBe(`Load runs ${path}, not this copy of it.`);
     expect(editor.lisp.isBound("mine")).toBe(false);

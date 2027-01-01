@@ -111,7 +111,7 @@ describe("the blocks style", () => {
     const fake = setUp("(defun f ()\n  (a)\n  (b))\n");
     fake.answers.push("c");
     await select("a");
-    await fireEvent.click(screen.getByTestId("step-add-below"));
+    await fireEvent.click(screen.getByTestId("add"));
     await waitFor(() => expect(fake.text.text()).toBe("(defun f ()\n  (a)\n  (c)\n  (b))\n"));
     expect(fake.reported).toEqual([]);
   });

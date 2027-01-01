@@ -21,6 +21,9 @@
     <span class="kind">{definition.head} {definition.name.text}</span>
   </button>
 </h2>
+{#if controller.isOnTheKeyRow(definition)}
+  <span class="on-key-row" data-testid="on-key-row">On the key row</span>
+{/if}
 {#if definition.doc}
   <p class="doc">{definition.doc.text}</p>
 {/if}
@@ -77,6 +80,18 @@
     font-family: var(--font-mono);
     font-size: 0.8rem;
     font-weight: normal;
+  }
+
+  .on-key-row {
+    align-self: flex-start;
+    display: inline-flex;
+    align-items: center;
+    min-block-size: 1.75rem;
+    padding: 0 var(--space-3);
+    border: 1px solid var(--color-accent);
+    border-radius: 999px;
+    color: var(--color-accent);
+    font-size: 0.8125rem;
   }
 
   .doc {

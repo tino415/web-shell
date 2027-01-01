@@ -30,6 +30,18 @@ export async function load(page: Page): Promise<void> {
   await keyRow(page).locator('[data-command="load-init-file"]').click();
 }
 
+export function fileStatus(page: Page): Locator {
+  return page.getByTestId("file-status");
+}
+
+export function wordsOfTheStatus(page: Page): Locator {
+  return fileStatus(page).locator(".words");
+}
+
+export async function pressInTheStatusLine(page: Page, label: string): Promise<void> {
+  await fileStatus(page).getByRole("button", { name: label, exact: true }).click();
+}
+
 export function question(page: Page): Locator {
   return page.getByTestId("minibuffer");
 }

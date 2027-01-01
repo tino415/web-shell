@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { intern, type FunctionDescription } from "../lisp";
-import { palette, paletteCandidates } from "./palette";
+import { palette, paletteCandidates, type ThingsToAdd } from "./palette";
 import { slotTextFor } from "./slot-text";
 import { callTemplate } from "./template";
 
@@ -26,6 +26,12 @@ const DESCRIPTIONS = [
   described("rename-here", "command", { category: "Strings" }),
 ];
 
+const OUTSIDE: ThingsToAdd = { place: "outside", described: DESCRIPTIONS };
+
+function valuesFor(query: string): string[] {
+  return paletteCandidates(OUTSIDE, query).map(({ value }) => value);
+}
+
 describe("the palette", () => {
   it("groups by category with the commands first", () => {
     expect(
@@ -40,31 +46,105 @@ describe("the palette", () => {
   });
 
   it("searches the name, the label and the doc", () => {
-    expect(paletteCandidates(DESCRIPTIONS, "open").map((candidate) => candidate.value)).toEqual([
-      "find-file",
+    expect(valuesFor("open")).toEqual(["find-file"]);
+    expect(valuesFor("join")).toEqual(["concat"]);
+    expect(paletteCandidates(OUTSIDE, "upc")).toEqual([
+      { value: "upcase", label: "upcase", detail: "Strings" },
     ]);
-    expect(paletteCandidates(DESCRIPTIONS, "join").map((candidate) => candidate.value)).toEqual([
-      "concat",
-    ]);
-    expect(paletteCandidates(DESCRIPTIONS, "upc")[0]).toEqual({
-      value: "upcase",
-      label: "upcase",
-      detail: "Strings",
-    });
   });
 
   it("says This file before the doc of what the file defines", () => {
     const own = described("greet", "command", { label: "Greet", doc: "Say hello.\nLoudly." });
-    expect(paletteCandidates(DESCRIPTIONS, "greet", [own])).toEqual([
+    expect(paletteCandidates({ ...OUTSIDE, ofTheFile: [own] }, "greet")).toEqual([
       { value: "greet", label: "Greet", detail: "This file · Say hello." },
     ]);
   });
 
   it("lists a name once that the app describes too", () => {
     const own = described("upcase", "function", { doc: "Mine." });
-    expect(paletteCandidates(DESCRIPTIONS, "upcase", [own])).toEqual([
+    expect(paletteCandidates({ ...OUTSIDE, ofTheFile: [own] }, "upcase")).toEqual([
       { value: "upcase", label: "upcase", detail: "This file · Mine." },
     ]);
+  });
+});
+
+describe("the rows that are no function", () => {
+  const AS_THE_LIST = [
+    "find-file",
+    "save-buffer",
+    "buffer-file",
+    "rename-here",
+    "concat",
+    "upcase",
+  ];
+
+  it("have words of their own", () => {
+    const inside = paletteCandidates({ ...OUTSIDE, place: "inside" }, "");
+    expect(inside.slice(0, 3)).toEqual([
+      {
+        value: "when",
+        label: "Only when…",
+        detail: "when · Steps that run only when a condition holds",
+      },
+      {
+        value: "if",
+        label: "Either… or…",
+        detail: "if · Steps for when it holds, and steps for when not",
+      },
+      {
+        value: "defcommand",
+        label: "New command",
+        detail: "A command of your own, with a name and steps",
+      },
+    ]);
+  });
+
+  it.each(["condition", "name", "steps"])("are not found by %j in what they say", (query) => {
+    const inside = paletteCandidates({ ...OUTSIDE, place: "inside" }, query);
+    expect(inside.map(({ value }) => value)).not.toContain("when");
+    expect(inside.map(({ value }) => value)).not.toContain("if");
+    expect(inside.map(({ value }) => value)).not.toContain("defcommand");
+  });
+
+  it("start the list outside with New command alone", () => {
+    expect(valuesFor("")).toEqual(["defcommand", ...AS_THE_LIST]);
+  });
+
+  it("follow the first steps inside, which the list does not repeat", () => {
+    const things: ThingsToAdd = {
+      ...OUTSIDE,
+      place: "inside",
+      firstSteps: ["upcase", "unknown", "save-buffer"],
+    };
+    expect(paletteCandidates(things, "").map(({ value }) => value)).toEqual([
+      "upcase",
+      "save-buffer",
+      "when",
+      "if",
+      "defcommand",
+      "find-file",
+      "buffer-file",
+      "rename-here",
+      "concat",
+    ]);
+  });
+
+  it("are all there is where no step fits", () => {
+    const things: ThingsToAdd = { ...OUTSIDE, place: "no step fits" };
+    expect(paletteCandidates(things, "").map(({ value }) => value)).toEqual(["defcommand"]);
+    expect(paletteCandidates(things, "upcase")).toEqual([]);
+  });
+
+  it.each([
+    ["only when", "when"],
+    ["Only when...", "when"],
+    ["either or", "if"],
+    ["either… or", "if"],
+    ["new com", "defcommand"],
+    ["defcommand", "defcommand"],
+  ])("are found by %j", (query, value) => {
+    const [first] = paletteCandidates({ ...OUTSIDE, place: "inside" }, query);
+    expect(first?.value).toBe(value);
   });
 });
 

@@ -8,6 +8,7 @@ import {
   openDiagram,
   type DiagramController,
 } from "./diagram-controller.svelte";
+import { defineFirstStepsVariable } from "./first-steps-variable.svelte";
 import { isDiagram, showAsText } from "./modes";
 import { nextStyle } from "./style";
 import type { StyleStore } from "./style-store";
@@ -15,8 +16,13 @@ import { defineStyleVariable, STYLE_VARIABLE, styleIn } from "./style-variable.s
 
 type Command = Omit<NativeFunction, "parameters" | "interactive" | "category">;
 
-export function defineDiagramCommands(editor: Editor, styles: StyleStore): void {
+export function defineDiagramCommands(
+  editor: Editor,
+  styles: StyleStore,
+  firstSteps: readonly string[] = [],
+): void {
   defineStyleVariable(editor, styles);
+  defineFirstStepsVariable(editor, firstSteps);
   for (const command of diagramCommands(editor, styles)) {
     editor.lisp.defineFunction({
       ...command,
@@ -68,10 +74,10 @@ function diagramCommands(editor: Editor, styles: StyleStore): Command[] {
       run: inDiagram((controller) => controller.selectNext(-1)),
     },
     {
-      name: "diagram-add-step",
-      label: "Add step",
-      doc: "Add a step below the selected one, or at the end of the selected command.",
-      run: inDiagram((controller) => controller.addStepToTheSelection()),
+      name: "diagram-add",
+      label: "Add",
+      doc: "Add a command, or a step below the selected one or at the end of the selected command.",
+      run: inDiagram((controller) => controller.add()),
     },
     {
       name: "diagram-edit-step",
@@ -105,12 +111,6 @@ function diagramCommands(editor: Editor, styles: StyleStore): Command[] {
         if (controller.style !== "tree") throw userError("Only the tree folds");
         controller.toggleFold(spanKey(step));
       }),
-    },
-    {
-      name: "diagram-new-command",
-      label: "New command",
-      doc: "Add a new command at the end of the file.",
-      run: inDiagram((controller) => controller.newCommand()),
     },
   ];
 }

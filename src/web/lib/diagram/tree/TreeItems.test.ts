@@ -43,6 +43,13 @@ async function tapText(row: HTMLElement): Promise<void> {
 describe("the tree", () => {
   afterEach(cleanup);
 
+  it("shows the words on a command's button behind its name", () => {
+    setUp('(defcommand disk-space ()\n  :label "Disk")\n');
+    expect(screen.getByTestId("definition-heading").textContent?.replace(/\s+/g, " ").trim()).toBe(
+      'defcommand disk-space "Disk"',
+    );
+  });
+
   it("draws the whole program as an outline", () => {
     setUp();
     expect(screen.getByTestId("diagram").dataset.style).toBe("tree");
@@ -113,7 +120,7 @@ describe("the tree", () => {
     const fake = setUp();
     fake.answers.push("ding");
     await tapText(step("save-buffer"));
-    await fireEvent.click(screen.getByTestId("step-add-below"));
+    await fireEvent.click(screen.getByTestId("add"));
     await waitFor(() => expect(heads()).toEqual(["save-buffer", "ding", "when", "say"]));
     expect(fake.text.text()).toBe(`(defcommand greet ()
   "Say hello."

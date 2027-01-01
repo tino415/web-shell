@@ -4,8 +4,10 @@
   import ActionBar from "./ActionBar.svelte";
   import BlocksItems from "./blocks/BlocksItems.svelte";
   import DefinitionCard from "./DefinitionCard.svelte";
+  import { act } from "./act";
   import { spanKey, spanOf } from "./diagram";
   import { diagramController } from "./diagram-controller.svelte";
+  import FileStatusLine from "./FileStatusLine.svelte";
   import StepCard from "./StepCard.svelte";
   import TreeItems from "./tree/TreeItems.svelte";
   import UnreadableCard from "./UnreadableCard.svelte";
@@ -16,6 +18,8 @@
   untrack(() => controller.refresh());
 
   const items = $derived(controller.projection.diagram.items);
+  const status = $derived(controller.fileStatus);
+  const example = $derived(controller.example);
   let root: HTMLDivElement | undefined = $state();
 
   export function focus(): void {
@@ -44,7 +48,17 @@
     data-style={controller.style}
   >
     {#if items.length === 0}
-      <p class="hint">Nothing here yet. Start with New command.</p>
+      <p class="hint">No commands yet. Start with Add.</p>
+      {#if example}
+        <button
+          type="button"
+          class="example"
+          data-testid="start-from-example"
+          onclick={() => act(editor, () => controller.startFrom(example.text))}
+        >
+          {example.button}
+        </button>
+      {/if}
     {:else if controller.style === "blocks"}
       <BlocksItems {controller} {items} />
     {:else if controller.style === "tree"}
@@ -61,6 +75,9 @@
       {/each}
     {/if}
   </div>
+  {#if status}
+    <FileStatusLine {controller} {status} />
+  {/if}
   <ActionBar {controller} />
 </div>
 
@@ -103,6 +120,17 @@
   .hint {
     margin: 0;
     color: var(--color-muted);
+  }
+
+  .example {
+    align-self: flex-start;
+    min-block-size: var(--size-tap);
+    padding: 0 var(--space-3);
+    border: 1px dashed var(--color-border);
+    border-radius: var(--radius);
+    background: transparent;
+    color: var(--color-muted);
+    font: inherit;
   }
 
   .loose {

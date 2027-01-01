@@ -12,6 +12,7 @@ import {
   type SyntaxNode,
   type UnreadablePart,
 } from "../lisp";
+import { baseName } from "../machine/paths";
 import type { TextPatch } from "../text/contract";
 import { requireWritable, userError } from "../text/target";
 import type { TextBuffer } from "../text/text-buffer.svelte";
@@ -38,10 +39,19 @@ import {
   type Step,
   type UnreadableText,
 } from "./diagram";
+import { descriptionOf, type FileStatus } from "./file-status";
+import { firstStepsIn } from "./first-steps-variable.svelte";
+import { keyRowLinesOf, namesOnTheKeyRow, putOnTheKeyRow, takeOffTheKeyRow } from "./key-row-lines";
 import { showAsDiagram, showAsText } from "./modes";
-import { linesNaming, oneName } from "./names";
+import { linesNaming, nameFromWords, oneName } from "./names";
 import { isOneLineOfText, readFromOneLine, writtenOnOneLine } from "./one-line";
-import { paletteCandidates } from "./palette";
+import {
+  EITHER_OR,
+  NEW_COMMAND,
+  ONLY_WHEN,
+  paletteCandidates,
+  type PlaceOfTheNew,
+} from "./palette";
 import { applyPatches } from "./patches";
 import { projectSource, type Projection } from "./project-source";
 import { textKind } from "./projection";
@@ -51,6 +61,8 @@ import { slotTextFor } from "./slot-text";
 import {
   canMove,
   deleteStep,
+  EMPTY_IF,
+  EMPTY_WHEN,
   emptied,
   insertStep,
   movedStepStart,
@@ -60,15 +72,23 @@ import {
 import type { DiagramStyle } from "./style";
 import { styleIn } from "./style-variable.svelte";
 import { requiredParameters } from "./template";
-import { lineNumberAt, removal } from "./text-layout";
+import { lineNumberAt, removal, removalOfAll } from "./text-layout";
 import { canAddTo } from "./tree/tree-rows";
-import { bodiesOf } from "./walk";
+import { bodiesOf, definitionAround, stepsInOrder } from "./walk";
 import { keepingWordsApart } from "./words-apart";
 
 export type Selection =
   | { kind: "step"; step: Step }
   | { kind: "definition"; definition: Definition }
   | { kind: "unreadable"; part: UnreadableText };
+
+interface PlaceToAdd {
+  prompt: string;
+  takes: PlaceOfTheNew;
+  put(formText: string): TextPatch[];
+}
+
+const ADD_TO_THE_FILE = "Add to the file: ";
 
 const PARAMETER_KINDS: ParameterKind[] = [
   "string",
@@ -86,8 +106,6 @@ const PARAMETER_KINDS: ParameterKind[] = [
 ];
 
 const SYMBOL_KINDS = new Set<ParameterKind>(["command", "function", "variable"]);
-
-const NEW_COMMAND_DOC = "Describe what this command does.";
 
 const controllers = new WeakMap<Buffer, DiagramController>();
 
@@ -117,6 +135,10 @@ export function selectWhatHoldsTheCursor(editor: Editor, buffer: Buffer): void {
   diagramController(editor, buffer).selectWhatHoldsTheCursor();
 }
 
+export function letGoOfTheSelection(editor: Editor, buffer: Buffer): void {
+  diagramController(editor, buffer).select(undefined);
+}
+
 export class DiagramController {
   selected = $state<string | undefined>(undefined);
   opened = $state<Record<string, boolean>>({});
@@ -134,10 +156,20 @@ export class DiagramController {
     return projectSource(this.content.text(), (name) => this.describeUnlessOfThisFile(name));
   });
 
+  private readonly onTheKeyRow: Set<string> = $derived(namesOnTheKeyRow(this.tree));
+
   constructor(
     readonly editor: Editor,
     readonly buffer: Buffer,
   ) {}
+
+  get fileStatus(): FileStatus | undefined {
+    return descriptionOf(this.editor, this.buffer)?.status(this.buffer);
+  }
+
+  get example(): { button: string; text: string } | undefined {
+    return descriptionOf(this.editor, this.buffer)?.example(this.buffer);
+  }
 
   get style(): DiagramStyle {
     return styleIn(this.editor);
@@ -243,48 +275,141 @@ export class DiagramController {
 
   deletePart(part: Step | Definition | UnreadableText): void {
     const wasSelected = this.isSelected(part);
-    this.apply("place" in part ? this.deletionOf(part) : [removal(this.tree, part)]);
+    this.apply(this.deletionOf(part));
     if (wasSelected) this.select(undefined);
   }
 
-  private deletionOf(step: Step): TextPatch[] {
-    return this.bodyHolding(step) ? deleteStep(this.tree, step) : [emptied(step)];
+  private deletionOf(part: Step | Definition | UnreadableText): TextPatch[] {
+    if ("place" in part)
+      return this.bodyHolding(part) ? deleteStep(this.tree, part) : [emptied(part)];
+    const goingWithIt =
+      "head" in part && this.canStandOnTheKeyRow(part) ? this.keyRowLinesOnlyOf(part) : [];
+    return removalOfAll(this.tree, [part, ...goingWithIt]);
   }
 
-  addStepToTheSelection(): Promise<void> {
-    switch (this.selection?.kind) {
+  private keyRowLinesOnlyOf({ name: { text }, start }: Definition): Span[] {
+    const isDefinedAgain = this.projection.diagram.definitions.some(
+      (other) => other.name.text === text && other.start !== start,
+    );
+    return isDefinedAgain ? [] : keyRowLinesOf(this.tree, text);
+  }
+
+  canStandOnTheKeyRow({ head }: Definition): boolean {
+    return head === "defcommand" && this.fileStatus !== undefined;
+  }
+
+  isOnTheKeyRow(definition: Definition): boolean {
+    return this.canStandOnTheKeyRow(definition) && this.onTheKeyRow.has(definition.name.text);
+  }
+
+  toggleKeyRow(definition: Definition): void {
+    const toggle = this.isOnTheKeyRow(definition) ? takeOffTheKeyRow : putOnTheKeyRow;
+    this.apply(toggle(this.tree, definition.name.text));
+  }
+
+  startFrom(text: string): void {
+    this.apply([{ from: 0, to: this.content.text().length, insert: text }]);
+  }
+
+  add(): Promise<void> {
+    const { selection } = this;
+    switch (selection?.kind) {
       case "step":
-        return this.addStepBelow(this.selection.step);
+        return this.addBelow(selection.step);
       case "definition":
-        return this.addStepTo(this.selection.definition);
+        return this.addStepAt(selection.definition.body, selection.definition.body.steps.length);
       default:
-        throw userError("Select a command or a step first");
+        return this.addAt({
+          prompt: ADD_TO_THE_FILE,
+          takes: "outside",
+          put: (formText) => addDefinition(this.tree, formText),
+        });
     }
   }
 
-  addStepTo({ body }: Definition): Promise<void> {
-    return this.addStepAt(body, body.steps.length);
-  }
-
-  canAddBelow(step: Step): boolean {
+  private addBelow(step: Step): Promise<void> {
     const body = this.bodyHolding(step);
-    return body !== undefined && canAddTo(body);
+    if (!body || !canAddTo(body))
+      return this.addAt({ prompt: ADD_TO_THE_FILE, takes: "no step fits", put: () => [] });
+    return this.addAt({
+      prompt: `Add below ${onOneLine(step.title)}: `,
+      takes: this.placeAt(step.start),
+      put: (formText) => insertStep(this.tree, body, step.place.index - body.first + 1, formText),
+    });
   }
 
-  addStepBelow(step: Step): Promise<void> {
-    const body = this.bodyHolding(step);
-    if (!body || !canAddTo(body)) throw userError("No step fits below this one");
-    return this.addStepAt(body, step.place.index - body.first + 1);
+  addStepAt(body: Body, index: number): Promise<void> {
+    return this.addAt({
+      prompt: `Add to ${onOneLine(this.titleOfWhatHolds(body))}: `,
+      takes: this.placeAt(body.container!.start),
+      put: (formText) => insertStep(this.tree, body, index, formText),
+    });
   }
 
-  async addStepAt(body: Body, index: number): Promise<void> {
-    const formText = await this.askOverUnchangedText(() => this.readNewStep("Add step: "));
-    this.insert(insertStep(this.tree, body, index, formText));
+  private placeAt(position: number): PlaceOfTheNew {
+    return definitionAround(this.projection.diagram, position) ? "inside" : "outside";
   }
 
-  async addLine(): Promise<void> {
-    const formText = await this.askOverUnchangedText(() => this.readNewStep("Add line: "));
-    this.addAtTheEnd(formText);
+  private titleOfWhatHolds({ container }: Body): string {
+    const { start, end } = container!;
+    const { diagram } = this.projection;
+    const definition = diagram.definitions.find((each) => each.node === container);
+    if (definition) return definition.label?.text ?? definition.name.text;
+    const calls = (slots: Slot[]) => slots.flatMap(({ call }) => call ?? []);
+    return stepsInOrder(diagram, calls).findLast((step) => step.start <= start && end <= step.end)!
+      .title;
+  }
+
+  private async addAt({ prompt, takes, put }: PlaceToAdd): Promise<void> {
+    const patches = await this.askOverUnchangedText(async () => {
+      const picked = await this.pickWhatToAdd(prompt, takes);
+      const formText = await this.textOfTheNew(picked);
+      return () =>
+        picked === NEW_COMMAND.value ? addDefinition(this.tree, formText) : put(formText);
+    });
+    this.insert(patches());
+  }
+
+  private pickWhatToAdd(prompt: string, place: PlaceOfTheNew): Promise<string> {
+    const things = {
+      place,
+      described: this.editor.lisp.describeFunctions(),
+      ofTheFile: this.ofThisFile,
+      firstSteps: firstStepsIn(this.editor),
+    };
+    return this.editor.minibuffer.read({
+      prompt,
+      requireMatch: true,
+      completion: (input) => paletteCandidates(things, input),
+    });
+  }
+
+  private async textOfTheNew(picked: string): Promise<string> {
+    switch (picked) {
+      case NEW_COMMAND.value:
+        return this.readNewCommand();
+      case ONLY_WHEN.value:
+        return EMPTY_WHEN;
+      case EITHER_OR.value:
+        return EMPTY_IF;
+      default:
+        return this.readNewStep(picked);
+    }
+  }
+
+  private async readNewCommand(): Promise<string> {
+    const words = (await this.editor.minibuffer.read({ prompt: "Name: " })).trim();
+    const name = nameFromWords(words);
+    this.refuseATakenName(name);
+    return newCommandText(name, words);
+  }
+
+  private refuseATakenName(name: string): void {
+    if (this.descriptionInThisFile(name)) throw userError(`This file already has ${name}`);
+    const known = this.editor.lisp.describeFunction(name);
+    const { path } = this.buffer;
+    const isFromThisFile = path !== undefined && known?.definedAt?.origin === baseName(path);
+    if (known && !isFromThisFile) throw userError(`${name} is already a command of the app`);
   }
 
   async editStep(step: Step): Promise<void> {
@@ -320,12 +445,19 @@ export class DiagramController {
     this.selectWhatStartsAt(step.start);
   }
 
-  async newCommand(): Promise<void> {
-    const name = oneName(await this.ask("New command: "), "A command name is one word");
-    this.addAtTheEnd(newCommandText(name, NEW_COMMAND_DOC));
+  rename(definition: Definition): Promise<void> {
+    return definition.head === "defcommand"
+      ? this.renameItsButton(definition)
+      : this.renameInTheFile(definition);
   }
 
-  async rename(definition: Definition): Promise<void> {
+  private async renameItsButton(definition: Definition): Promise<void> {
+    const before = definition.label?.text ?? definition.name.text;
+    const label = (await this.askWords("Rename to: ", before)).trim();
+    if (label !== before) this.apply(setOption(this.tree, definition, "label", label));
+  }
+
+  private async renameInTheFile(definition: Definition): Promise<void> {
     const before = definition.name.text;
     const name = oneName(await this.ask("Rename to: ", before), "A name is one word");
     this.apply(renameDefinition(this.tree, definition, name));
@@ -334,13 +466,8 @@ export class DiagramController {
       this.editor.message(`${before} still stands on line ${lines.join(", ")}`);
   }
 
-  async editLabel(definition: Definition): Promise<void> {
-    const label = await this.askWords("Label: ", definition.label?.text);
-    this.apply(setOption(this.tree, definition, "label", label));
-  }
-
   async editDoc(definition: Definition): Promise<void> {
-    const doc = await this.askWords("Doc: ", definition.doc?.text);
+    const doc = await this.askWords("Description: ", definition.doc?.text);
     this.apply(setDoc(this.tree, definition, doc));
   }
 
@@ -351,10 +478,6 @@ export class DiagramController {
 
   removeParameter(definition: Definition, parameter: DefinitionParameter): void {
     this.apply(removeParameter(this.tree, definition, parameter));
-  }
-
-  private addAtTheEnd(formText: string): void {
-    this.insert(addDefinition(this.tree, formText));
   }
 
   private brokenPartTakingIn(patches: TextPatch[]): UnreadablePart | undefined {
@@ -399,7 +522,7 @@ export class DiagramController {
 
   private async readParameterOf(definition: Definition): Promise<NewParameter> {
     const { minibuffer } = this.editor;
-    const answer = await minibuffer.read({ prompt: "Parameter name: " });
+    const answer = await minibuffer.read({ prompt: "Ask for: " });
     const name = oneName(answer, "A parameter name is one word");
     if (definition.head !== "defcommand") return { name, kind: "expression" };
     const kind = (await minibuffer.read({
@@ -411,7 +534,7 @@ export class DiagramController {
         })),
     })) as ParameterKind;
     const usual = promptOf({ name, kind });
-    const prompt = await minibuffer.read({ prompt: "Prompt: ", initial: usual });
+    const prompt = await minibuffer.read({ prompt: "Question: ", initial: usual });
     if (kind === "choice")
       return { name, kind, prompt: prompt || usual, choices: await this.readChoices() };
     return { name, kind, ...(prompt ? { prompt } : {}) };
@@ -424,13 +547,7 @@ export class DiagramController {
     return choices;
   }
 
-  private async readNewStep(prompt: string): Promise<string> {
-    const described = this.editor.lisp.describeFunctions();
-    const name = await this.editor.minibuffer.read({
-      prompt,
-      requireMatch: true,
-      completion: (input) => paletteCandidates(described, input, this.ofThisFile),
-    });
+  private async readNewStep(name: string): Promise<string> {
     const slots: string[] = [];
     for (const parameter of requiredParameters(this.describe(name)!)) {
       const value = await this.editor.readParameter(parameter);
@@ -543,4 +660,8 @@ function oneForm(text: string): string {
   const [form, ...others] = readSource(text).forms;
   if (!form || others.length > 0) throw userError("Write one expression");
   return text.slice(form.start, form.end);
+}
+
+function onOneLine(title: string): string {
+  return title.replace(/\s+/g, " ");
 }

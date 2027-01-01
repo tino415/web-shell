@@ -35,12 +35,35 @@ export function afterTrailingComment(tree: SyntaxTree, position: number): number
 }
 
 export function removal(tree: SyntaxTree, span: Span): TextPatch {
-  const { from, to } = removalRange(tree, span);
-  const wouldJoin = !isDelimiter(tree.source[from - 1]) && !isDelimiter(tree.source[to]);
+  return withoutJoining(tree.source, removalRange(tree, span));
+}
+
+export function removalOfAll(tree: SyntaxTree, spans: readonly Span[]): TextPatch[] {
+  const ranges = spans.map((span) => removalRange(tree, span)).sort((a, b) => a.from - b.from);
+  return joined(ranges)
+    .map(({ from, to }) => ({ from, to: from === 0 ? whitespaceEndAfter(tree.source, to) : to }))
+    .map((range) => withoutJoining(tree.source, range));
+}
+
+interface Range {
+  from: number;
+  to: number;
+}
+
+function joined(sorted: readonly Range[]): Range[] {
+  return sorted.reduce<Range[]>((ranges, range) => {
+    const last = ranges.at(-1);
+    if (!last || range.from > last.to) return [...ranges, range];
+    return [...ranges.slice(0, -1), { from: last.from, to: Math.max(last.to, range.to) }];
+  }, []);
+}
+
+function withoutJoining(source: string, { from, to }: Range): TextPatch {
+  const wouldJoin = !isDelimiter(source[from - 1]) && !isDelimiter(source[to]);
   return { from, to, insert: wouldJoin ? " " : "" };
 }
 
-function removalRange(tree: SyntaxTree, span: Span): { from: number; to: number } {
+function removalRange(tree: SyntaxTree, span: Span): Range {
   const source = tree.source;
   const to = startsLine(source, span.start) ? afterTrailingComment(tree, span.end) : span.end;
   const from = whitespaceStartBefore(source, span.start);
