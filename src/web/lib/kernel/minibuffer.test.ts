@@ -22,6 +22,7 @@ describe("the minibuffer", () => {
       input: "draft",
       candidates: [],
       selected: -1,
+      takesOnlyAListedName: false,
     });
     minibuffer.setInput("final");
     minibuffer.accept();
@@ -202,13 +203,15 @@ describe("the minibuffer keys", () => {
     await settle();
     expect(editor.minibuffer.active?.input).toBe("banana");
     editor.minibuffer.setInput("ap");
-    editor.keys.pressFromKeyboard("<down>");
+    editor.keys.pressFromKeyboard("<up>");
     await settle();
+    expect(editor.minibuffer.active?.selected).toBe(0);
     editor.keys.pressFromKeyboard("C-n");
     await settle();
     editor.keys.pressFromKeyboard("C-p");
     await settle();
-    editor.keys.pressFromKeyboard("<up>");
+    expect(editor.minibuffer.active?.selected).toBe(0);
+    editor.keys.pressFromKeyboard("<down>");
     await settle();
     expect(editor.minibuffer.active?.selected).toBe(1);
     expect(editor.keys.pressFromKeyboard("x")).toBe("unhandled");

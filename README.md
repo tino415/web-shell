@@ -86,6 +86,15 @@ away. A tap on a key types into the filter, and the choice of list or keys
 is kept on the device. The hide key at the end of its bottom row folds the
 composer to one line, and a tap on that line brings the keyboard back.
 
+The sheet that asks for a name lists the names above its field, the best one
+nearest to it; the up arrow goes to the next one. Where it takes only a listed
+name, as `M-x` and `C-x b` do, it has the small keyboard too, shown unasked on a
+touch screen at least 560 pixels high. A swipe spells the name or the words of
+its row and fills the field, erase takes that back, and OK runs it. The hide key
+puts the keyboard away for that question, and Swipe beside the field until it is
+tapped again, apart from the choice made in the shell. A question for a path or
+for free text keeps the phone's own keyboard.
+
 Around the shell is a small frame in the manner of Emacs. Each session is a
 buffer named `*shell* <machine>`, and lists such as the buffers, the keys and
 the messages are buffers too. The row under the composer holds Ctrl, Alt, ESC,

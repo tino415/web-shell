@@ -158,6 +158,7 @@ export interface ActiveMinibuffer {
   readonly input: string;
   readonly candidates: readonly Candidate[];
   readonly selected: number;
+  readonly takesOnlyAListedName: boolean;
 }
 
 export interface Candidate {

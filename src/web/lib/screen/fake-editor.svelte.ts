@@ -249,8 +249,14 @@ export class FakeMinibuffer implements Minibuffer {
   quitted = 0;
   completed = 0;
 
-  open(prompt: string, candidates: Candidate[] = [], selected = 0, input = ""): void {
-    this.active = { prompt, input, candidates, selected };
+  open(
+    prompt: string,
+    candidates: Candidate[] = [],
+    selected = 0,
+    input = "",
+    takesOnlyAListedName = false,
+  ): void {
+    this.active = { prompt, input, candidates, selected, takesOnlyAListedName };
   }
 
   close(): void {
@@ -258,7 +264,8 @@ export class FakeMinibuffer implements Minibuffer {
   }
 
   read(request: MinibufferRequest): Promise<string> {
-    this.open(request.prompt, [], 0, request.initial ?? "");
+    const takesOnlyAListedName = request.requireMatch === true && request.completion !== undefined;
+    this.open(request.prompt, [], 0, request.initial ?? "", takesOnlyAListedName);
     return new Promise(() => undefined);
   }
 
