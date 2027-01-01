@@ -95,6 +95,7 @@ export interface Interpreter {
   evaluateSource(source: string, origin: string): Promise<LispValue>;
   call(callee: LispFunction | string, args: readonly LispValue[]): Promise<LispValue>;
   requestQuit(): void;
+  waitOrQuit<T>(wait: Promise<T>): Promise<T>;
 
   onTrace(listener: (event: TraceEvent) => void): () => void;
   onDefinitionsChanged(listener: () => void): () => void;

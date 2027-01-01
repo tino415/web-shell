@@ -92,6 +92,10 @@ class LispInterpreter implements Interpreter {
     this.evaluator.requestQuit();
   }
 
+  waitOrQuit<T>(wait: Promise<T>): Promise<T> {
+    return this.evaluator.waitOrQuit(wait);
+  }
+
   onTrace(listener: (event: TraceEvent) => void): () => void {
     return this.evaluator.traces.add(listener);
   }

@@ -348,6 +348,10 @@ export class FakeInterpreter implements Interpreter {
 
   requestQuit(): void {}
 
+  waitOrQuit<T>(wait: Promise<T>): Promise<T> {
+    return wait;
+  }
+
   onTrace(): () => void {
     return () => undefined;
   }
