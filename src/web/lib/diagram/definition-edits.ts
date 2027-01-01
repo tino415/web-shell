@@ -62,6 +62,7 @@ export interface NewParameter {
   name: string;
   kind: ParameterKind;
   prompt?: string;
+  choices?: readonly string[];
 }
 
 export function addParameter(
@@ -69,15 +70,22 @@ export function addParameter(
   definition: Definition,
   parameter: NewParameter,
 ): TextPatch[] {
-  const prompt = parameter.prompt ? ` ${printValue(parameter.prompt)}` : "";
-  const text =
-    definition.head === "defcommand"
-      ? `(${parameter.name} ${parameter.kind}${prompt})`
-      : parameter.name;
+  const text = definition.head === "defcommand" ? prompted(parameter) : parameter.name;
   const list = definition.parameterList;
   if (list.kind !== "list") return [{ from: list.start, to: list.end, insert: `(${text})` }];
+  const marker = list.children.find(isMarker);
+  if (marker) return [insertion(marker.start, `${text} `)];
   const last = list.children.at(-1);
   return [last ? insertion(last.end, ` ${text}`) : insertion(list.end - 1, text)];
+}
+
+function prompted({ name, kind, prompt, choices = [] }: NewParameter): string {
+  const words = [...(prompt ? [prompt] : []), ...choices];
+  return `(${[name, kind, ...words.map(printValue)].join(" ")})`;
+}
+
+function isMarker(node: SyntaxNode | undefined): boolean {
+  return node?.kind === "symbol" && (node.name === "&optional" || node.name === "&rest");
 }
 
 export function removeParameter(
@@ -90,10 +98,13 @@ export function removeParameter(
   const index = list.children.findIndex((child) => child.start === parameter.start);
   const child = list.children[index];
   if (!child) return [];
-  const previous = list.children[index - 1];
   const next = list.children[index + 1];
+  const markerHoldsNothingElse = isMarker(list.children[index - 1]) && (!next || isMarker(next));
+  const first = markerHoldsNothingElse ? index - 1 : index;
+  const previous = list.children[first - 1];
   if (previous) return [{ from: previous.end, to: child.end, insert: "" }];
-  return [{ from: child.start, to: next ? next.start : child.end, insert: "" }];
+  const { start } = list.children[first] as SyntaxNode;
+  return [{ from: start, to: next ? next.start : child.end, insert: "" }];
 }
 
 function replaceOrRemove(

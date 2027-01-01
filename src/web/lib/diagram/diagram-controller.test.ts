@@ -489,3 +489,149 @@ describe("a command", () => {
     expect(refusal.message).toBe("A command name is one word");
   });
 });
+
+describe("a text of several lines", () => {
+  const SPREAD = "(defun f ()\n  (when t\n    (a)))";
+
+  it("is no answer for a prompt of one line", async () => {
+    draw(SPREAD);
+    await expect(controller.editStep(stepNamed("when"))).rejects.toThrow(
+      "This has more than one line, change it in the text",
+    );
+    expect(fake.editor.minibuffer.read).not.toHaveBeenCalled();
+  });
+
+  it("keeps its lines when it is the value of a slot", async () => {
+    draw('(say "one\ntwo \\\\ three")');
+    fake.answers.push("one\\ntwo \\\\ four");
+    await controller.editSlot(stepNamed("say").slots[0]!);
+    expect(fake.editor.minibuffer.read).toHaveBeenCalledWith({
+      prompt: "Text: ",
+      initial: "one\\ntwo \\\\ three",
+    });
+    expect(fake.text.text()).toBe('(say "one\ntwo \\\\ four")');
+  });
+
+  it("keeps its lines when it is a doc", async () => {
+    draw('(defun f ()\n  "Switch.\nAsks first."\n  (a))');
+    fake.answers.push("Switch now.\\nAsks first.");
+    await controller.editDoc(definitionNamed("f"));
+    expect(definitionNamed("f").doc?.text).toBe("Switch now.\nAsks first.");
+  });
+});
+
+describe("an expression in a slot", () => {
+  it.each([
+    ["(say name)", "name"],
+    ["(say (upcase name))", "(upcase name)"],
+  ])("is asked as it is written in %s", async (source, written) => {
+    draw(source);
+    fake.answers.push("(downcase name)");
+    await controller.editSlot(stepNamed("say").slots[0]!);
+    expect(fake.editor.minibuffer.read).toHaveBeenCalledWith({
+      prompt: "Text: ",
+      initial: written,
+    });
+    expect(fake.text.text()).toBe("(say (downcase name))");
+  });
+
+  it("is asked by its kind where nil stands for no value", async () => {
+    draw("(say nil)");
+    fake.values.push("hi");
+    await controller.editSlot(stepNamed("say").slots[0]!);
+    expect(fake.text.text()).toBe('(say "hi")');
+  });
+
+  it("leaves nil when it is deleted", () => {
+    draw("(say (a))\n(setq x (b))");
+    controller.deletePart(stepNamed("a"));
+    controller.deletePart(stepNamed("b"));
+    expect(fake.text.text()).toBe("(say nil)\n(setq x nil)");
+  });
+});
+
+describe("what stands close together", () => {
+  it("is not joined by a new value", async () => {
+    draw("(if(ready)1 2)");
+    fake.answers.push("t");
+    await controller.editSlot(stepNamed("if").sections[0]!.slots[0]!);
+    expect(fake.text.text()).toBe("(if t 1 2)");
+  });
+
+  it("is not joined by a move", () => {
+    draw("(progn(a)b)");
+    controller.moveStep(stepNamed("a"), 1);
+    expect(fake.text.text()).toBe("(progn b (a))");
+  });
+});
+
+describe("a name", () => {
+  it.each(["12", "nil", "t", ":key", "&rest", "a,b", "a`b", "[a]", "'a", "two words", ""])(
+    "is not %j",
+    async (name) => {
+      draw(PROGRAM);
+      fake.answers.push(name, name, name);
+      await expect(controller.newCommand()).rejects.toThrow("A command name is one word");
+      const greet = definitionNamed("greet");
+      await expect(controller.rename(greet)).rejects.toThrow("A name is one word");
+      await expect(controller.addParameter(greet)).rejects.toThrow("A parameter name is one word");
+      expect(fake.text.text()).toBe(PROGRAM);
+    },
+  );
+});
+
+describe("a renamed command", () => {
+  it("is named with the lines that still hold its old name", async () => {
+    draw(`${PROGRAM}(greet)\n(add-to-list 'touch-row 'greet)\n(say "greet")\n`);
+    fake.answers.push("wave");
+    await controller.rename(definitionNamed("greet"));
+    expect(fake.messages).toEqual(["greet still stands on line 5, 6"]);
+  });
+
+  it("is renamed without a word when nothing else names it", async () => {
+    draw(PROGRAM);
+    fake.answers.push("wave");
+    await controller.rename(definitionNamed("greet"));
+    expect(fake.messages).toEqual([]);
+  });
+});
+
+describe("a parameter that offers choices", () => {
+  it("asks for them", async () => {
+    draw("(defcommand f ()\n  (a))");
+    fake.answers.push("color", "choice", "", "red, dark blue,");
+    await controller.addParameter(definitionNamed("f"));
+    expect(fake.text.text()).toBe(
+      '(defcommand f ((color choice "Color: " "red" "dark blue"))\n  (a))',
+    );
+  });
+
+  it("is not written without one", async () => {
+    draw("(defcommand f ()\n  (a))");
+    fake.answers.push("color", "choice", "Color: ", " , ");
+    await expect(controller.addParameter(definitionNamed("f"))).rejects.toThrow(
+      "Write at least one choice",
+    );
+  });
+});
+
+describe("a name defined twice", () => {
+  it("is asked with the parameters of the last definition", async () => {
+    draw("(defun twice (one two) nil)\n(defun twice (only) nil)\n");
+    fake.answers.push("twice");
+    fake.values.push("1");
+    await controller.addLine();
+    expect(fake.text.text()).toMatch(/\n\(twice 1\)\n$/);
+  });
+});
+
+describe("a fold", () => {
+  it("moves with its step", () => {
+    draw("(defun f ()\n  (let () (a))\n  (when t (b))\n  (c))", "tree");
+    controller.toggleFold(spanKey(stepNamed("let")));
+    controller.moveStep(stepNamed("let"), 1);
+    expect(controller.folded).toEqual({ [spanKey(stepNamed("let"))]: true });
+    controller.moveStep(stepNamed("let"), -1);
+    expect(controller.folded).toEqual({ [spanKey(stepNamed("let"))]: true });
+  });
+});

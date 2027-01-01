@@ -1,5 +1,6 @@
-import { isDelimiter, type Span, type SyntaxTree } from "../lisp";
+import { isDelimiter, type Span, type SyntaxNode, type SyntaxTree } from "../lisp";
 import type { TextPatch } from "../text/contract";
+import { nodesWithin } from "./nodes";
 
 export function lineStart(source: string, position: number): number {
   return source.lastIndexOf("\n", position - 1) + 1;
@@ -44,7 +45,7 @@ function removalRange(tree: SyntaxTree, span: Span): { from: number; to: number 
   const to = startsLine(source, span.start) ? afterTrailingComment(tree, span.end) : span.end;
   const from = whitespaceStartBefore(source, span.start);
   if (from === 0) return { from, to: whitespaceEndAfter(source, to) };
-  const commentBefore = tree.comments.find((comment) => comment.end === from);
+  const commentBefore = tree.comments.find(({ start, end }) => start < from && from <= end);
   if (commentBefore) return { from: source.indexOf("\n", from) + 1, to };
   return { from, to };
 }
@@ -61,6 +62,11 @@ function whitespaceEndAfter(source: string, position: number): number {
   return to;
 }
 
-export function reindent(text: string, extraColumns: number): string {
-  return text.replaceAll("\n", `\n${indentation(extraColumns)}`);
+export function reindent(source: string, node: SyntaxNode, extraColumns: number): string {
+  const strings = nodesWithin(node).filter(({ kind }) => kind === "string");
+  return source.slice(node.start, node.end).replaceAll("\n", (newline, offset: number) => {
+    const position = node.start + offset;
+    const isInAString = strings.some(({ start, end }) => start < position && position < end);
+    return isInAString ? newline : newline + indentation(extraColumns);
+  });
 }

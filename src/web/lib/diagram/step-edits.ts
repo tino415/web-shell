@@ -1,4 +1,4 @@
-import { formatForm, type SyntaxNode, type SyntaxTree } from "../lisp";
+import { formatForm, type Span, type SyntaxNode, type SyntaxTree } from "../lisp";
 import type { TextPatch } from "../text/contract";
 import type { Body, Step } from "./diagram";
 import { insertion } from "./patches";
@@ -25,10 +25,11 @@ export function insertStep(
     throw new Error(`This part holds ${body.limit} step`);
   }
   const position = body.first + Math.max(0, Math.min(index, body.steps.length));
-  const previous = body.elements[position - 1];
+  const missing = body.container ? Math.max(0, position - body.elements.length) : 0;
+  const previous = body.elements[position - missing - 1];
   const next = position < body.end ? body.elements[position] : undefined;
   const column = bodyColumn(tree.source, body);
-  const form = formatForm(formText, column);
+  const form = "nil ".repeat(missing) + formatForm(formText, column);
   if (!previous) return [insertion(next?.start ?? tree.source.length, `${form}\n\n`)];
   if (fitsInline(tree.source, body, previous, form)) {
     return [insertion(previous.end, ` ${form}`)];
@@ -47,7 +48,9 @@ export function insertAfter(
 ): TextPatch {
   const newLine = `${separator}${indentation(column)}`;
   if (next && !startsLine(tree.source, next.start)) {
-    return { from: previous.end, to: next.start, insert: `${newLine}${text}${newLine}` };
+    const isBlankBetween = tree.source.slice(previous.end, next.start).trim() === "";
+    const to = isBlankBetween ? next.start : previous.end;
+    return { from: previous.end, to, insert: `${newLine}${text}${newLine}` };
   }
   return insertion(afterTrailingComment(tree, previous.end), `${newLine}${text}`);
 }
@@ -66,7 +69,13 @@ function fitsInline(source: string, body: Body, previous: SyntaxNode, form: stri
 }
 
 export function deleteStep(tree: SyntaxTree, step: Step): TextPatch[] {
-  return [removal(tree, step)];
+  const { elements, end } = step.place;
+  const nextPartMovesUp = end < elements.length;
+  return nextPartMovesUp ? [emptied(step)] : [removal(tree, step)];
+}
+
+export function emptied({ start, end }: Span): TextPatch {
+  return { from: start, to: end, insert: "nil" };
 }
 
 export function canMove(step: Step, direction: -1 | 1): boolean {
@@ -93,7 +102,7 @@ export function movedStepStart(tree: SyntaxTree, step: Step, direction: -1 | 1):
 
 export function wrapInWhen(tree: SyntaxTree, step: Step, condition = "t"): TextPatch[] {
   const column = columnOf(tree.source, step.start);
-  const inner = reindent(step.text, 2);
+  const inner = reindent(tree.source, step.node, 2);
   return [
     {
       from: step.start,

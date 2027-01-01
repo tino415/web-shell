@@ -126,6 +126,23 @@ describe("the diagram view", () => {
     await waitFor(() => expect(slot()).toBe("words 1"));
   });
 
+  it("names the slots of a function defined while the diagram was off screen", async () => {
+    const fake = setUp("(shout 1)");
+    cleanup();
+    await fake.editor.lisp.evaluateSource("(defun shout (words) words)", "test");
+    render(DiagramView, { editor: fake.editor, buffer: fake.buffer });
+    const slot = () => screen.getByTestId("slot").textContent?.trim();
+    expect(slot()).toBe("words 1");
+    await fake.editor.lisp.evaluateSource("(defun shout (louder) louder)", "test");
+    await waitFor(() => expect(slot()).toBe("louder 1"));
+  });
+
+  it("leaves Enter to its buttons", () => {
+    setUp();
+    expect(screen.getAllByTestId("add-step")[0]!.closest("[data-buttons-take-enter]")).toBeTruthy();
+    expect(screen.getByTestId("new-command").closest("[data-buttons-take-enter]")).toBeTruthy();
+  });
+
   it("says how to start an empty file, and starts it", async () => {
     const fake = setUp("");
     expect(screen.getByText("Nothing here yet. Start with New command.")).toBeTruthy();
