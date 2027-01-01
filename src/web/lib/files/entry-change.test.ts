@@ -59,7 +59,7 @@ class FakeShellOfChanges implements ShellOfChanges {
 let shell: FakeShellOfChanges;
 let openFiles: Record<string, OpenFile[]>;
 let filesInEditor: FilesInEditor;
-let followed: { path: string; whereNow: WhereNow } | undefined;
+let followed: { paths: readonly string[]; whereNow: WhereNow } | undefined;
 let onEnded: Mock<(ended: EndedChange) => Promise<void>>;
 let change: EntryChange;
 
@@ -70,9 +70,9 @@ beforeEach(() => {
   followed = undefined;
   filesInEditor = {
     openAt: async (_, path) => openFiles[path] ?? [],
-    whileChanging: async (_, path, change) => {
+    whileChanging: async (_, paths, change) => {
       const whereNow = await change();
-      followed = { path, whereNow };
+      followed = { paths, whereNow };
     },
   };
   onEnded = vi.fn(async () => undefined);
@@ -300,7 +300,7 @@ describe("a rename", () => {
     shell.folders.add(`${app}/lib`);
     shell.exits(0);
     await settle();
-    expect(followed?.path).toBe(`${app}/src`);
+    expect(followed?.paths).toEqual([`${app}/src`]);
     expect(await followed?.whereNow(`${app}/src`)).toEqual({ path: `${app}/lib` });
     expect(await followed?.whereNow(`${app}/src/a/b.ts`)).toEqual({ path: `${app}/lib/a/b.ts` });
   });

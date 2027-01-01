@@ -3,10 +3,11 @@
   import type { BlockId, SessionId } from "../../../shared/protocol";
   import type { AppUpdate } from "../app/app-update.svelte";
   import type { Connection } from "../connection/connection";
+  import type { FilesInEditor } from "../files/entry-change.svelte";
   import FileExplorer from "../files/FileExplorer.svelte";
   import type { FolderToOpen } from "../files/folder-to-open";
   import { keyStrokeOfEvent, type BufferView } from "../kernel";
-  import { pathOnTarget } from "../machine/machine-path";
+  import { pathOnOneOf } from "../machine/machine-path";
   import { BlockFocus } from "../keys/block-focus.svelte";
   import type { DeviceNotifications } from "../notifications/device-notifications.svelte";
   import type { SlideList } from "../picker/slide-list";
@@ -18,9 +19,7 @@
   import PrefixSheet from "../screen/PrefixSheet.svelte";
   import type { TerminalLook } from "../terminal/terminal-look";
   import type { TextSize } from "../terminal/text-size";
-  import type { OpenFile, WhereNow } from "../text/file-commands";
   import ConnectionRows from "./ConnectionRows.svelte";
-  import { filesOnTargets } from "./files-on-targets";
   import Header from "./Header.svelte";
   import MenuDrawer from "./MenuDrawer.svelte";
   import MenuSheet from "./MenuSheet.svelte";
@@ -37,8 +36,7 @@
     awaited: "shell" | "file" | undefined;
     views: Record<string, BufferView>;
     openInEditor(path: string, isStillWanted: () => boolean): Promise<boolean>;
-    openFilesAt(path: string): Promise<OpenFile[]>;
-    whileChangingOnDisk(path: string, change: () => Promise<WhereNow>): Promise<void>;
+    filesInEditor: FilesInEditor;
     connection: Connection;
     update: AppUpdate;
     buildId: string;
@@ -54,8 +52,7 @@
     awaited,
     views,
     openInEditor,
-    openFilesAt,
-    whileChangingOnDisk,
+    filesInEditor,
     connection,
     update,
     buildId,
@@ -68,12 +65,6 @@
   const { editor } = untrack(() => buffers);
   const focus = new BlockFocus();
   const echoStaysMs = 6000;
-
-  const filesInEditor = filesOnTargets({
-    nameOf: namedOnTarget,
-    openFilesAt: (path) => openFilesAt(path),
-    whileChangingOnDisk: (path, change) => whileChangingOnDisk(path, change),
-  });
 
   let shellView: ShellView;
   let host = $state<BufferHost | undefined>(undefined);
@@ -257,17 +248,12 @@
   }
 
   async function openFromFiles(path: string, isStillWanted: () => boolean): Promise<boolean> {
-    const named = folder && namedOnTarget(folder.targetId, path);
+    const named = folder && pathOnOneOf(shell.targets, folder.targetId, path);
     if (named === undefined || !(await openInEditor(named, isStillWanted))) return false;
     folder = undefined;
     await tick();
     host?.focus();
     return true;
-  }
-
-  function namedOnTarget(targetId: string, path: string): string | undefined {
-    const target = shell.targets.find(({ id }) => id === targetId);
-    return target && pathOnTarget(target, path);
   }
 
   function showBlockOfFiles(blockId: BlockId) {

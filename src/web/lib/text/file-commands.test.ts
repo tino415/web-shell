@@ -846,7 +846,7 @@ describe("open files whose path changes on disk", () => {
     const { editor } = fake;
     const b = editor.bufferVisiting("/p/app/src/b.md")!;
     textContentOf(b)!.replaceAll("edited");
-    await whileChangingOnDisk(editor, "/p/app", async () => movedTo("/p/app", "/p/lib"));
+    await whileChangingOnDisk(editor, ["/p/app"], async () => movedTo("/p/app", "/p/lib"));
     expect(openPaths(editor)).toEqual(["/p/app2/c.txt", "/p/lib/a.ts", "/p/lib/src/b.md"]);
     expect(b).toMatchObject({ directory: "/p/lib/src", name: "b.md", modified: true });
     expect(textContentOf(b)!.text()).toBe("edited");
@@ -856,7 +856,9 @@ describe("open files whose path changes on disk", () => {
   it("take the mode of their new name", async () => {
     const { fake } = await withOpenFiles("/p/a.txt");
     const buffer = fake.editor.bufferVisiting("/p/a.txt")!;
-    await whileChangingOnDisk(fake.editor, "/p/a.txt", async () => movedTo("/p/a.txt", "/p/a.md"));
+    await whileChangingOnDisk(fake.editor, ["/p/a.txt"], async () =>
+      movedTo("/p/a.txt", "/p/a.md"),
+    );
     expect(buffer).toMatchObject({ name: "a.md", mode: languageOfPath("/p/a.md").mode });
   });
 
@@ -864,7 +866,7 @@ describe("open files whose path changes on disk", () => {
     const { fake } = await withOpenFiles("/p/app/a.txt");
     const buffer = fake.editor.bufferVisiting("/p/app/a.txt")!;
     buffer.mode = "chosen-mode";
-    await whileChangingOnDisk(fake.editor, "/p/app", async () => movedTo("/p/app", "/p/lib"));
+    await whileChangingOnDisk(fake.editor, ["/p/app"], async () => movedTo("/p/app", "/p/lib"));
     expect(buffer).toMatchObject({ path: "/p/lib/a.txt", mode: "chosen-mode" });
   });
 
@@ -872,7 +874,7 @@ describe("open files whose path changes on disk", () => {
     const { fake } = await withOpenFiles("/p/a.txt");
     const buffer = fake.editor.bufferVisiting("/p/a.txt")!;
     buffer.mode = "chosen-mode";
-    await whileChangingOnDisk(fake.editor, "/p", async () => async (path) => ({ path }));
+    await whileChangingOnDisk(fake.editor, ["/p"], async () => async (path) => ({ path }));
     expect(buffer).toMatchObject({ path: "/p/a.txt", mode: "chosen-mode" });
   });
 
@@ -882,7 +884,7 @@ describe("open files whose path changes on disk", () => {
     const target = currentTextTarget(fake.editor);
     target.text.replaceAll("edited");
     const moved = Promise.withResolvers<WhereNow>();
-    const changing = whileChangingOnDisk(fake.editor, "/p/a.txt", () => moved.promise);
+    const changing = whileChangingOnDisk(fake.editor, ["/p/a.txt"], () => moved.promise);
     const saving = saveBuffer(context, target);
     await new Promise((resolve) => setTimeout(resolve));
     const writes = () => server.calls.filter(({ path }) => path === "/api/files/write");
@@ -896,24 +898,39 @@ describe("open files whose path changes on disk", () => {
 
   it("follow it when they were opened during the change", async () => {
     const { fake, context } = await withOpenFiles();
-    await whileChangingOnDisk(fake.editor, "/p/a.txt", async () => {
+    await whileChangingOnDisk(fake.editor, ["/p/a.txt"], async () => {
       await findFile(context, "/p/a.txt");
       return movedTo("/p/a.txt", "/p/b.txt");
     });
     expect(openPaths(fake.editor)).toEqual(["/p/b.txt"]);
   });
 
+  it("are each held once and asked for on their own when several paths change", async () => {
+    const { fake } = await withOpenFiles("/p/a.txt", "/p/app/b.ts", "/p/app/c.ts", "/p/d.txt");
+    const asked: string[] = [];
+    await whileChangingOnDisk(fake.editor, ["/p/a.txt", "/p/app", "/p/app/b.ts"], async () => {
+      return async (path) => {
+        asked.push(path);
+        return path === "/p/app/c.ts" ? { path } : { path: `/q${path.slice(2)}` };
+      };
+    });
+    expect(asked.sort()).toEqual(["/p/a.txt", "/p/app/b.ts", "/p/app/c.ts"]);
+    expect(openPaths(fake.editor)).toEqual(["/p/app/c.ts", "/p/d.txt", "/q/a.txt", "/q/app/b.ts"]);
+  });
+
   it("take the place of a file still open there with nothing unsaved", async () => {
     const { fake } = await withOpenFiles("/p/a.txt", "/p/b.txt");
     const moved = fake.editor.bufferVisiting("/p/a.txt")!;
-    await whileChangingOnDisk(fake.editor, "/p/a.txt", async () => movedTo("/p/a.txt", "/p/b.txt"));
+    await whileChangingOnDisk(fake.editor, ["/p/a.txt"], async () =>
+      movedTo("/p/a.txt", "/p/b.txt"),
+    );
     expect(fake.editor.buffers).toEqual([moved]);
     expect(moved.name).toBe("b.txt");
   });
 
   it("can be saved again after a change that failed", async () => {
     const { fake, server, context } = await withOpenFiles("/p/a.txt");
-    const failing = whileChangingOnDisk(fake.editor, "/p/a.txt", () => {
+    const failing = whileChangingOnDisk(fake.editor, ["/p/a.txt"], () => {
       throw new Error("no line ran");
     });
     await expect(failing).rejects.toThrow("no line ran");
@@ -930,7 +947,7 @@ describe("open files whose file is deleted", () => {
 
   it("close when nothing in them is unsaved", async () => {
     const { fake } = await withOpenFiles("/p/app/a.ts", "/p/b.txt", "/p/app/c.ts");
-    await whileChangingOnDisk(fake.editor, "/p/app", deleted);
+    await whileChangingOnDisk(fake.editor, ["/p/app"], deleted);
     expect(fake.editor.buffers.map(({ path }) => path)).toEqual(["/p/b.txt"]);
     expect(fake.editor.current?.path).toBe("/p/b.txt");
   });
@@ -940,7 +957,7 @@ describe("open files whose file is deleted", () => {
     server.answer("/api/files/write", () => ({ path: "/p/a.txt", modifiedMs: 2 }));
     const target = currentTextTarget(fake.editor);
     target.text.replaceAll("edited");
-    await whileChangingOnDisk(fake.editor, "/p/a.txt", deleted);
+    await whileChangingOnDisk(fake.editor, ["/p/a.txt"], deleted);
     expect(target.buffer).toMatchObject({ path: "/p/a.txt", modified: true });
     await saveBuffer(context, target);
     expect(server.calls.at(-1)).toMatchObject({
@@ -954,7 +971,7 @@ describe("open files whose file is deleted", () => {
     const { buffer, text } = currentTextTarget(fake.editor);
     const asOnDisk = text.text();
     text.replaceAll("edited");
-    await whileChangingOnDisk(fake.editor, "/p/a.txt", deleted);
+    await whileChangingOnDisk(fake.editor, ["/p/a.txt"], deleted);
     text.replaceAll(asOnDisk);
     expect(buffer.modified).toBe(true);
 
@@ -973,7 +990,7 @@ describe("open files whose file is deleted", () => {
     const target = currentTextTarget(fake.editor);
     target.text.replaceAll("edited");
     const gone = Promise.withResolvers<WhereNow>();
-    const deleting = whileChangingOnDisk(fake.editor, "/p/a.txt", () => gone.promise);
+    const deleting = whileChangingOnDisk(fake.editor, ["/p/a.txt"], () => gone.promise);
     const saving = writeFile(context, target, "/p/b.txt");
     await new Promise((resolve) => setTimeout(resolve));
     const writes = () => server.calls.filter(({ path }) => path === "/api/files/write");

@@ -7,11 +7,14 @@ const moved: WhereNow = async (path) => ({ path: path.replace("/srv/old", "/srv/
 function setup() {
   let followed: WhereNow | undefined;
   const openFilesAt = vi.fn(async () => []);
-  const whileChangingOnDisk = vi.fn(async (_: string, change: () => Promise<WhereNow>) => {
-    followed = await change();
-  });
+  const whileChangingOnDisk = vi.fn(
+    async (_: readonly string[], change: () => Promise<WhereNow>) => {
+      followed = await change();
+    },
+  );
   const files = filesOnTargets({
-    nameOf: (targetId, path) => (targetId === "gone" ? undefined : `/${targetId}:${path}`),
+    nameOf: (targetId, path) =>
+      targetId === "gone" || path === "/nameless" ? undefined : `/${targetId}:${path}`,
     openFilesAt,
     whileChangingOnDisk,
   });
@@ -27,14 +30,20 @@ describe("the open files of a machine", () => {
 
   it("move on the machine they are on", async () => {
     const { files, whileChangingOnDisk, whereNow } = setup();
-    await files.whileChanging("far", "/srv/old", async () => moved);
-    expect(whileChangingOnDisk.mock.calls[0]![0]).toBe("/far:/srv/old");
+    await files.whileChanging("far", ["/srv/old"], async () => moved);
+    expect(whileChangingOnDisk.mock.calls[0]![0]).toEqual(["/far:/srv/old"]);
     expect(await whereNow("/far:/srv/old/a.txt")).toEqual({ path: "/far:/srv/new/a.txt" });
+  });
+
+  it("are held for every path that the editor has a name for", async () => {
+    const { files, whileChangingOnDisk } = setup();
+    await files.whileChanging("far", ["/srv/old", "/nameless", "/srv/b"], async () => moved);
+    expect(whileChangingOnDisk.mock.calls[0]![0]).toEqual(["/far:/srv/old", "/far:/srv/b"]);
   });
 
   it("go when the change took their file", async () => {
     const { files, whereNow } = setup();
-    await files.whileChanging("far", "/srv/old", async () => async () => "gone");
+    await files.whileChanging("far", ["/srv/old"], async () => async () => "gone");
     expect(await whereNow("/far:/srv/old/a.txt")).toBe("gone");
   });
 
@@ -42,7 +51,7 @@ describe("the open files of a machine", () => {
     const { files, openFilesAt, whileChangingOnDisk } = setup();
     const change = vi.fn(async () => moved);
     expect(await files.openAt("gone", "/srv/old")).toEqual([]);
-    await files.whileChanging("gone", "/srv/old", change);
+    await files.whileChanging("gone", ["/srv/old"], change);
     expect(change).toHaveBeenCalledTimes(1);
     expect(openFilesAt).not.toHaveBeenCalled();
     expect(whileChangingOnDisk).not.toHaveBeenCalled();
