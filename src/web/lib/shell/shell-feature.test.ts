@@ -484,7 +484,7 @@ describe.each([
   it("asks first when it is not known yet what runs in it", async () => {
     await closeWith(close);
     expect(fake.editor.minibuffer.active?.prompt).toBe(
-      "The session is still loading; close it anyway? (y or n) ",
+      "*shell* box is still loading; close it anyway? (y or n) ",
     );
     expect(() => fake.asked("closeSession")).toThrow();
   });
@@ -492,7 +492,7 @@ describe.each([
   it("asks first when a program runs in it, and closes it on yes", async () => {
     await startProgram();
     await closeWith(close);
-    expect(fake.editor.minibuffer.active?.prompt).toBe(programRuns);
+    expect(fake.editor.minibuffer.active?.prompt).toBe(programRunsIn("*shell* box"));
     expect(() => fake.asked("closeSession")).toThrow();
     fake.editor.minibuffer.pick({ value: "y" });
     await fake.settle();
@@ -503,7 +503,7 @@ describe.each([
     await startProgram();
     fake.editor.current!.modified = true;
     await closeWith(close);
-    expect(fake.editor.minibuffer.active?.prompt).toBe(programRuns);
+    expect(fake.editor.minibuffer.active?.prompt).toBe(programRunsIn("*shell* box"));
   });
 
   it("asks about a program that started while the server was out of reach", async () => {
@@ -512,7 +512,7 @@ describe.each([
     await fake.reachTheServerAgain();
     await fake.receive({ type: "busySessions", sessionIds: ["s1"] });
     await closeWith(close);
-    expect(fake.editor.minibuffer.active?.prompt).toBe(programRuns);
+    expect(fake.editor.minibuffer.active?.prompt).toBe(programRunsIn("*shell* box"));
   });
 
   it("leaves the program running on no", async () => {
@@ -549,20 +549,21 @@ describe("kill-buffer of a shell that is not on screen", () => {
   it("asks first when a program runs in it", async () => {
     await fake.receive({ type: "busySessions", sessionIds: ["s1", "s2"] });
     await killTheOther();
-    expect(fake.editor.minibuffer.active?.prompt).toBe(programRuns);
+    expect(fake.editor.minibuffer.active?.prompt).toBe(programRunsIn("*shell* far"));
     expect(() => fake.asked("closeSession")).toThrow();
   });
 
   it("asks first when it is not known yet what runs in it", async () => {
     await killTheOther();
     expect(fake.editor.minibuffer.active?.prompt).toBe(
-      "The session is still loading; close it anyway? (y or n) ",
+      "*shell* far is still loading; close it anyway? (y or n) ",
     );
     expect(() => fake.asked("closeSession")).toThrow();
   });
 });
 
-const programRuns = "A program is running; close the session anyway? (y or n) ";
+const programRunsIn = (name: string) =>
+  `A program is running in ${name}; close it anyway? (y or n) `;
 
 async function closeWith(close: () => void) {
   close();

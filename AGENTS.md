@@ -32,10 +32,11 @@ gate does not build the nix package: after a change to the lock file or to
 `src/web/lib/shell/` joins the shell to it: `shell-feature.ts` its commands,
 `shell.lisp` its mode and keys, `session-buffers.ts` its sessions,
 `file-editor.ts` the text buffers, loaded after the shell is on screen,
-`AppScreen.svelte` the screen. `Header.svelte` is the bar on top of every
-buffer, `MenuSheet.svelte` the menu of commands and `MenuDrawer.svelte` the
-drawer of machines and settings. The key row hides on a low screen in a shell,
-and in the other buffers only where it would leave no room for a line.
+`AppScreen.svelte` the screen. `Header.svelte` is the bar of every buffer, at
+the bottom of a phone's screen and on top of a wide one, `MenuSheet.svelte` the
+menu of commands and `MenuDrawer.svelte` the drawer of machines and settings.
+The key row hides on a low screen in a shell, and in the other buffers only
+where it would leave no room for a line.
 
 ## What this app is not
 

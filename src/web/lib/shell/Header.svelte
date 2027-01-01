@@ -46,7 +46,7 @@
   const machineState = $derived(target ? machineStatus(target) : undefined);
 </script>
 
-<header class="header">
+<header class="header" data-keeps-its-touches>
   <div class="where" title={otherBuffer ? undefined : cwd}>
     <h1 class="name">
       <button type="button" class="buffers" onpointerdown={keepFocus} onclick={onBuffers}>
@@ -319,6 +319,14 @@
       inline-size: auto;
       block-size: auto;
       clip-path: none;
+    }
+  }
+
+  @media (width < 720px) {
+    .header {
+      padding-block: 0 calc(var(--space-1) + env(safe-area-inset-bottom));
+      border-block-end: 0;
+      border-block-start: 1px solid var(--color-border);
     }
   }
 </style>

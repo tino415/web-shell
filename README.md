@@ -37,7 +37,7 @@ server still has. With neither it opens on the start screen, which offers a
 file, a folder, a new shell, scratch, a command, and the open buffers when there
 are any. No shell starts by itself.
 
-The folder button in the header opens Files, as `C-x d` does: a sheet that walks
+The folder button in the bar opens Files, as `C-x d` does: a sheet that walks
 a machine's folders from the one of the shell or the file on screen, and from
 home with neither. It needs no shell. A tap on a folder enters it. While the
 last shell used runs on that machine "cd here" runs a `cd` to it. There the
@@ -83,7 +83,8 @@ Swipe in the head of the suggestions swaps the list for a small keyboard. A
 swipe across its letters picks the offered word they spell, or the one that
 starts with them, and adds it to the line; the other matches stay one tap
 away. A tap on a key types into the filter, and the choice of list or keys
-is kept on the device.
+is kept on the device. The hide key at the end of its bottom row folds the
+composer to one line, and a tap on that line brings the keyboard back.
 
 Around the shell is a small frame in the manner of Emacs. Each session is a
 buffer named `*shell* <machine>`, and lists such as the buffers, the keys and
@@ -92,22 +93,24 @@ the messages are buffers too. The row under the composer holds Ctrl, Alt, ESC,
 typed. The same chords work on a physical keyboard, and every plain key goes
 into the command line. `C-x` therefore opens the frame's keys in the command
 line too, and Shift-Delete cuts there. `C-x k` closes the buffer on screen,
-whether a session, a file or a list. It asks first when a program runs in the
-session or the file has changes not saved. `C-x t` opens a new session. The row
-hides while a running program has the keys, and in a shell on a screen too low
-for it. A file and a list keep it with the keyboard up, unless no line of text
-would fit beside it.
+whether a session, a file or a list, and so does Close this buffer in the menu.
+It asks first when a program runs in the session or the file has changes not
+saved. `C-x t` opens a new session. The row hides while a running program has
+the keys, and in a shell on a screen too low for it. A file and a list keep it
+with the keyboard up, unless no line of text would fit beside it.
 
-The bar on top is one line. It names the buffer, with a dot while a file has
-text not saved yet, and then its mode, or the folder of a shell, cut at its left
-end when the screen is narrow. A ring turns while a command works. A tap on the
-name lists the buffers. Menu at the right end opens the commands with their
-keys, so `M-x` reaches every one of them. Its row Machines and settings opens
-the drawer with the machines, their sessions, the notifications of this device,
-the text size and the build.
+The bar is one line, at the bottom of a phone's screen, where the thumb is, and
+on top of a wide one. It is hidden on a phone while a program takes the whole
+screen. The bar names the buffer, with a dot while a file has text
+not saved yet, and then its mode, or the folder of a shell, cut at its left end
+when the screen is narrow. A ring turns while a command works. A tap on the name
+lists the buffers. Menu at the right end opens the commands with their keys,
+upward from the bar on a phone, so `M-x` reaches every one of them. Its row
+Machines and settings opens the drawer with the machines, their sessions, the
+notifications of this device, the text size and the build.
 
 A new version of the app never loads by itself. A toast over the row offers
-Reload, and its ✕ moves the offer to the top of the menu, whose button then
+Reload, and its ✕ moves the offer to the first row of the menu, whose button then
 wears a dot.
 
 ### Notifications

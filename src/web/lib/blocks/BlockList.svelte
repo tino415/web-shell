@@ -132,14 +132,16 @@
     const cell = measureCell.getBoundingClientRect();
     const style = getComputedStyle(content);
     const padding = parseFloat(style.paddingInlineStart) + parseFloat(style.paddingInlineEnd);
-    const size = terminalSizeFor({
+    const fitted = terminalSizeFor({
       width: content.clientWidth - padding - blockPadding(),
       height: scroller.clientHeight + heightGainedByFocus,
       cellWidth: cell.width / measureCell.textContent!.length,
       cellHeight: cell.height,
     });
     const fullScreen = focus.fullScreen?.blockId;
-    shell.setTerminalSize(size, new Set(fullScreen ? [fullScreen] : []));
+    if (fullScreen === undefined) return shell.setTerminalSize(fitted, new Set());
+    const rowsOfTheCoveredBlocks = shell.terminalSize.rows;
+    shell.setTerminalSize({ ...fitted, rows: rowsOfTheCoveredBlocks }, new Set([fullScreen]));
   }
 
   function blockPadding(): number {
@@ -271,6 +273,7 @@
       },
       focus: () => focus.focus(id),
       alternateScreen: (active) => {
+        if (shell.blocks.hasEnded(id)) return;
         const wasFullScreen = focus.isFullScreen(id);
         focus.alternateScreen(id, active);
         if (wasFullScreen && !focus.isFullScreen(id)) shell.resizeBlock(id, shell.terminalSize);

@@ -8,7 +8,7 @@
   import { deletesFiles } from "./deletes-files";
   import ReadyLines from "./ReadyLines.svelte";
 
-  let { composer }: { composer: ComposerState } = $props();
+  let { composer, onHide }: { composer: ComposerState; onHide: () => void } = $props();
 
   const tallEnoughForKeys = new MediaQuery("(min-height: 560px)");
   const showsKeys = $derived(
@@ -71,7 +71,7 @@
   </div>
   <div class="progress" data-status={composer.completions.status} aria-hidden="true"></div>
   {#if showsKeys}
-    <SwipeKeys {composer} />
+    <SwipeKeys {composer} {onHide} />
   {:else}
     <div class="scroll" bind:this={list}>
       {#if composer.line === "" && composer.savedLines.length > 0}

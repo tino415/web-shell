@@ -380,4 +380,14 @@
     padding-block-start: var(--space-4);
     font-family: var(--font-mono);
   }
+
+  @media (width < 720px) {
+    .top {
+      margin-block-start: auto;
+    }
+
+    .build {
+      margin-block-start: 0;
+    }
+  }
 </style>

@@ -441,4 +441,10 @@
     color: var(--color-warn);
     font-size: 0.8125rem;
   }
+
+  @media (width < 720px) {
+    .fullscreen .body {
+      order: -1;
+    }
+  }
 </style>

@@ -51,11 +51,8 @@
   aria-label="History"
   tabindex="-1"
 >
-  <header class="head">
+  <header>
     <h2>History</h2>
-    <button type="button" class="close" aria-label="Close history" onclick={() => palette.close()}>
-      ✕
-    </button>
   </header>
   {#if savedMatching.length > 0}
     <section class="saved" aria-labelledby={savedTitleId}>
@@ -77,19 +74,24 @@
     offered={palette.results.answer === null ? null : { candidates: palette.lines }}
     onRetry={() => palette.search(palette.query)}
   />
-  <input
-    bind:this={search}
-    class="search"
-    type="search"
-    aria-label="Search history"
-    placeholder="Search history"
-    autocapitalize="off"
-    autocomplete="off"
-    spellcheck="false"
-    enterkeyhint="search"
-    value={palette.query}
-    oninput={(event) => palette.search(event.currentTarget.value)}
-  />
+  <div class="ask">
+    <input
+      bind:this={search}
+      class="search"
+      type="search"
+      aria-label="Search history"
+      placeholder="Search history"
+      autocapitalize="off"
+      autocomplete="off"
+      spellcheck="false"
+      enterkeyhint="search"
+      value={palette.query}
+      oninput={(event) => palette.search(event.currentTarget.value)}
+    />
+    <button type="button" class="close" aria-label="Close history" onclick={() => palette.close()}>
+      Close
+    </button>
+  </div>
 </div>
 
 <style>
@@ -120,26 +122,14 @@
     font-family: var(--font-ui);
   }
 
-  .head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-
   h2 {
     margin: 0;
+    padding-block: var(--space-2);
     font-size: 1em;
   }
 
-  .close {
-    min-block-size: var(--size-tap);
-    min-inline-size: var(--size-tap);
-    border: 0;
-    background: none;
-  }
-
   .saved {
-    flex: none;
+    flex: 0 1 auto;
     max-block-size: 35dvh;
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -171,7 +161,7 @@
   .lines {
     display: flex;
     flex-direction: column-reverse;
-    flex: 1 1 auto;
+    flex: 1 1000 auto;
     min-block-size: 0;
     margin: 0;
     padding: 0;
@@ -213,11 +203,18 @@
     }
   }
 
-  .search {
+  .ask {
+    display: flex;
     flex: none;
+    gap: var(--space-2);
+    margin-block-start: var(--space-2);
+  }
+
+  .search {
+    flex: 1 1 auto;
+    min-inline-size: 0;
     min-block-size: var(--size-tap);
     box-sizing: border-box;
-    margin-block-start: var(--space-2);
     padding: 0 var(--space-3);
     border: 1px solid var(--color-border);
     border-radius: var(--radius);
@@ -225,5 +222,14 @@
     color: var(--color-text);
     font-family: var(--font-mono);
     font-size: 1em;
+  }
+
+  .close {
+    flex: none;
+    min-block-size: var(--size-tap);
+    padding: 0 var(--space-3);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius);
+    background: var(--color-raised);
   }
 </style>

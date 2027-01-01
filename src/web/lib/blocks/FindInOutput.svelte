@@ -64,7 +64,6 @@
   <div class="sheet">
     <div class="head">
       <h2>Find in the output</h2>
-      <button type="button" class="close" aria-label="Close find" onclick={onClose}>✕</button>
     </div>
     <p class="count" role="status">{count}</p>
     <ol class="lines" aria-label="Matching lines">
@@ -101,6 +100,7 @@
         enterkeyhint="search"
         onkeydown={closeOnEscape}
       />
+      <button type="button" class="close" aria-label="Close find" onclick={onClose}>Close</button>
     </form>
   </div>
 </dialog>
@@ -147,23 +147,21 @@
   }
 
   .head {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    padding: var(--space-2) var(--space-1) 0 var(--space-3);
+    padding: var(--space-4) var(--space-3) var(--space-2);
   }
 
   h2 {
-    flex: 1 1 auto;
     margin: 0;
     font-size: 1em;
   }
 
   .close {
+    flex: none;
     min-block-size: var(--size-tap);
-    min-inline-size: var(--size-tap);
-    border: 0;
-    background: none;
+    padding: 0 var(--space-3);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius);
+    background: var(--color-raised);
   }
 
   .count,
@@ -227,13 +225,16 @@
   }
 
   .ask {
+    display: flex;
     flex: none;
+    gap: var(--space-2);
     padding: var(--space-2) var(--space-3) var(--space-3);
   }
 
   .search {
     box-sizing: border-box;
-    inline-size: 100%;
+    flex: 1 1 auto;
+    min-inline-size: 0;
     min-block-size: var(--size-tap);
     padding: 0 var(--space-3);
     border: 1px solid var(--color-border);
@@ -250,19 +251,11 @@
     }
 
     .head {
-      position: absolute;
-      inset-block-start: 0;
-      inset-inline-end: 0;
-      padding: 0;
-    }
-
-    h2 {
       display: none;
     }
 
     .count {
       padding-block: var(--space-3);
-      padding-inline-end: var(--size-tap);
     }
   }
 </style>

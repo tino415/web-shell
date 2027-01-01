@@ -37,6 +37,7 @@ describe("MenuSheet", () => {
       "Open a folder",
       "New shell",
       "Buffers",
+      "Close this buffer",
       "Keys",
       "Messages",
       "Init file",
@@ -59,6 +60,7 @@ describe("MenuSheet", () => {
     ["Open a folder", "open-directory"],
     ["New shell", "shell"],
     ["Buffers", "list-buffers"],
+    ["Close this buffer", "kill-buffer"],
     ["Keys", "describe-bindings"],
     ["Messages", "view-messages"],
     ["Init file", "edit-init-file"],
@@ -71,7 +73,7 @@ describe("MenuSheet", () => {
     expect(editor.commandNames).toEqual([command]);
   });
 
-  it("offers a new version at the top and reloads the app", async () => {
+  it("offers a new version as the first row and reloads the app", async () => {
     expect(screen.queryByRole("button", { name: "Reload to the new version" })).toBeNull();
     await menu.rerender({ offersNewVersion: true });
     expect(wordsOf(rows()[0]!)).toBe("Reload to the new version");

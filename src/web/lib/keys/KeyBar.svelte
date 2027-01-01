@@ -109,7 +109,7 @@
     flex-direction: column;
     gap: var(--space-1);
     padding: var(--space-1) calc(var(--space-1) + env(safe-area-inset-right))
-      calc(var(--space-1) + env(safe-area-inset-bottom))
+      calc(var(--space-1) + var(--inset-of-the-last-row, env(safe-area-inset-bottom)))
       calc(var(--space-1) + env(safe-area-inset-left));
     background: var(--color-surface);
     border-block-start: 1px solid var(--color-border);

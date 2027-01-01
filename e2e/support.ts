@@ -132,6 +132,24 @@ export function status(block: Locator): Locator {
   return block.getByRole("status", { name: "Status" });
 }
 
+export interface Edges {
+  top: number;
+  bottom: number;
+}
+
+export async function edgesOf(shown: Locator): Promise<Edges> {
+  const { y, height } = (await shown.boundingBox())!;
+  return { top: y, bottom: y + height };
+}
+
+export function bar(page: Page): Locator {
+  return page.getByRole("banner");
+}
+
+export function commandRow(page: Page): Locator {
+  return page.getByRole("toolbar", { name: "Commands" });
+}
+
 export async function screenshot(page: Page, name: string): Promise<void> {
   const directory = process.env.WEB_SHELL_SCREENSHOTS;
   if (!directory) return;

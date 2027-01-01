@@ -1,7 +1,18 @@
 import type { Locator, Page } from "@playwright/test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { block, composer, expect, output, runLine, screenshot, status, tap, test } from "./support";
+import {
+  block,
+  composer,
+  edgesOf,
+  expect,
+  output,
+  runLine,
+  screenshot,
+  status,
+  tap,
+  test,
+} from "./support";
 
 test("Files walks folders, runs cd and adds a path to the line", async ({ shell }) => {
   const prepared = await runLine(
@@ -77,6 +88,55 @@ test("two files of one ending are read and put on the line", async ({ shell }) =
   await files.getByRole("button", { name: "Done" }).click();
   await expect(files).toBeHidden();
   await expect(commandLineOf(shell)).toHaveValue("b.xml a.xml");
+});
+
+test("on a phone the buttons of Files lie under what it shows", async ({ shell, isMobile }) => {
+  test.skip(!isMobile, "a wide screen keeps them on top");
+  await inAFolderWith(shell, "a.xml", "b.xml", "c.xml");
+  await keepFromTheEditor(shell, "a.xml", "b.xml", "c.xml");
+  const files = await openFiles(shell);
+  await expect(rows(files)).toHaveCount(3);
+  const close = files.getByRole("button", { name: "Close files" });
+  const list = files.getByRole("list", { name: "Entries" });
+  const entries = await edgesOf(list);
+  const wayUp = files.getByRole("navigation");
+  expect((await edgesOf(wayUp)).top).toBeCloseTo(entries.bottom, 0);
+  expect((await edgesOf(list.getByRole("listitem").last())).bottom).toBeCloseTo(entries.bottom, 0);
+  expect((await edgesOf(close)).top).toBeGreaterThanOrEqual((await edgesOf(wayUp)).bottom);
+  await screenshot(shell, "files-three-entries");
+
+  await rows(files).first().click();
+  const text = files.getByRole("region", { name: "Text of the file" });
+  await expect(text).toHaveText("one");
+  expect((await edgesOf(close)).top).toBeGreaterThanOrEqual((await edgesOf(text)).bottom);
+  await screenshot(shell, "files-view-short");
+  await close.click();
+});
+
+test("on a phone the endings lie under the entries, and a file added moves no row", async ({
+  shell,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "a wide screen lists from the top");
+  await inAFolderWith(shell, "a.xml", "b.txt", "c.xml");
+  const files = await openFiles(shell);
+  await expect(rows(files)).toHaveCount(3);
+  const endings = files.getByRole("group", { name: "Files ending in" });
+  const list = files.getByRole("list", { name: "Entries" });
+  expect((await edgesOf(endings)).top).toBeGreaterThanOrEqual((await edgesOf(list)).bottom);
+
+  const placeOfB = () => edgesOf(files.getByRole("button", { name: "b.txt, file", exact: true }));
+  const before = await placeOfB();
+  await files.getByRole("button", { name: "Add a.xml", exact: true }).click();
+  await expect(files.getByRole("button", { name: "Done" })).toBeVisible();
+  await expect(files.getByRole("status").filter({ hasText: "1 path added" })).toBeAttached();
+  expect(await placeOfB()).toEqual(before);
+  await screenshot(shell, "files-added-on-a-phone");
+
+  await files.getByRole("button", { name: "Filter by name" }).click();
+  await files.getByRole("button", { name: "Done" }).click();
+  await expect(files).toBeHidden();
+  await expect(commandLineOf(shell)).toHaveValue("a.xml");
 });
 
 test("a long file name leaves room for the text on a low screen", async ({ shell }) => {

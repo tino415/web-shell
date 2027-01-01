@@ -3,11 +3,14 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  bar,
   block,
   chooseFromTheMenu,
   closeEverySession,
   closeSettings,
+  commandRow,
   composer,
+  edgesOf,
   expect,
   openMenu,
   openSettings,
@@ -83,9 +86,12 @@ test("Close in Machines and settings asks by touch before it ends a program", as
   await closeEverySession(shell);
   await startShellFromTheStartScreen(shell);
   const program = await runLine(shell, "sleep 300");
+  const machine = await machineInHeader(shell).innerText();
   await pressClose(shell);
   await expect(settings(shell)).toBeHidden();
-  await expect(minibufferSheet(shell)).toContainText("A program is running; close the session");
+  await expect(minibufferSheet(shell)).toContainText(
+    `A program is running in *shell* ${machine}; close it anyway? `,
+  );
   await expect(minibuffer(shell)).toBeFocused();
   await screenshot(shell, "frame-close-asks");
   await candidates(shell).filter({ hasText: "No" }).click();
@@ -104,17 +110,29 @@ test("Close in Machines and settings asks for a program of a session not on scre
   await closeEverySession(shell);
   await startShellFromTheStartScreen(shell);
   await runLine(shell, "sleep 300");
+  const machine = await machineInHeader(shell).innerText();
   await startFreshSession(shell);
   await openSettings(shell);
   const others = settings(shell)
     .getByRole("listitem")
     .filter({ hasNot: shell.locator("[aria-current=true]") });
   await others.getByRole("button", { name: /^Close session on / }).click();
-  await expect(minibufferSheet(shell)).toContainText("A program is running; close the session");
+  await expect(minibufferSheet(shell)).toContainText(
+    `A program is running in *shell* ${machine}; close it anyway? `,
+  );
   await candidates(shell).filter({ hasText: "Yes" }).click();
   await openSettings(shell);
   await expect(settings(shell).getByRole("button", { name: /^Close session on / })).toHaveCount(1);
   await closeSettings(shell);
+});
+
+test("Close this buffer of the menu asks before it ends a program", async ({ shell }) => {
+  const program = await runLine(shell, "sleep 60");
+  await chooseFromTheMenu(shell, "Close this buffer");
+  await expect(minibufferSheet(shell)).toContainText("A program is running in *shell* ");
+  await candidates(shell).filter({ hasText: "No" }).click();
+  await expect(minibufferSheet(shell)).toBeHidden();
+  await expect(status(program)).toContainText("Running");
 });
 
 test("A tap on the machine's name in the header lists the buffers", async ({ shell }) => {
@@ -185,13 +203,83 @@ test("every plain key goes into the command line, and the menu opens the frame's
   }
 });
 
+test("On a phone the menu opens upward from the bar, its first row the nearest", async ({
+  shell,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "a wide screen hangs the menu from the bar");
+  const menu = await openMenu(shell);
+  const row = (name: string) => menu.getByRole("button", { name, exact: true });
+  const sheetEnds = (await edgesOf(menu)).bottom;
+  expect(Math.abs(sheetEnds - (await edgesOf(bar(shell))).top)).toBeLessThanOrEqual(2);
+  const nearest = await edgesOf(row("Run a command"));
+  expect(nearest.top).toBeGreaterThanOrEqual((await edgesOf(row("Log out"))).bottom);
+  await shell.keyboard.press("Escape");
+
+  await shell.setViewportSize({ width: 412, height: 360 });
+  await openMenu(shell);
+  await expect(row("Run a command")).toBeInViewport({ ratio: 1 });
+  await expect(row("Log out")).not.toBeInViewport();
+  await row("Log out").scrollIntoViewIfNeeded();
+  await expect(row("Log out")).toBeInViewport({ ratio: 1 });
+
+  await shell.setViewportSize({ width: 320, height: 360 });
+  await shell.evaluate(() => (document.documentElement.style.fontSize = "200%"));
+  const spillsOver = (element: HTMLElement) => element.scrollHeight > element.clientHeight;
+  for (const button of await menu.getByRole("button").all()) {
+    expect(await button.evaluate(spillsOver)).toBe(false);
+  }
+  await shell.evaluate(() => (document.documentElement.style.fontSize = ""));
+  await shell.keyboard.press("Escape");
+});
+
+test("On a phone a short list lies at the bottom of its buffer", async ({ shell, isMobile }) => {
+  test.skip(!isMobile, "a wide screen lists from the top");
+  await closeEverySession(shell);
+  await startShellFromTheStartScreen(shell);
+  await openFile(shell, fileWith("todo.txt", "buy milk\n"));
+  await chooseFromTheMenu(shell, "Buffers");
+  const buffers = shell.getByRole("listbox", { name: "Buffers" });
+  await expect(buffers.getByRole("option")).toHaveCount(3);
+  const place = await edgesOf(buffers);
+  expect((await edgesOf(buffers.getByRole("option").last())).bottom).toBeCloseTo(place.bottom, 0);
+  expect((await edgesOf(buffers.getByRole("option").first())).top).toBeGreaterThan(place.top + 100);
+  await screenshot(shell, "frame-short-list");
+});
+
+test("On a phone Machines and settings lies whole at the bottom of its drawer", async ({
+  shell,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "a wide screen starts at the top");
+  await shell.setViewportSize({ width: 412, height: 1400 });
+  const drawer = await openSettings(shell);
+  const paddingAndGap = 12 + 8;
+  const parts = await drawer.locator(".panel > *, .touch-only > *").evaluateAll((elements) =>
+    elements
+      .map((element) => element.getBoundingClientRect())
+      .filter(({ height }) => height > 0)
+      .map(({ top, bottom }) => ({ top, bottom })),
+  );
+  expect(parts[0]!.top).toBeGreaterThan(paddingAndGap);
+  expect(Math.abs(1400 - parts.at(-1)!.bottom)).toBeLessThanOrEqual(paddingAndGap);
+  for (const [index, part] of parts.slice(1).entries()) {
+    expect(part.top - parts[index]!.bottom).toBeLessThanOrEqual(paddingAndGap);
+  }
+  await closeSettings(shell);
+});
+
 test("Ctrl of the key row, then r, finds a line of the history", async ({ shell }) => {
   await runLine(shell, "echo found");
   await commandLine(shell).click();
   await commandRow(shell).getByRole("button", { name: "Ctrl" }).click();
   await expect(commandLine(shell)).toBeFocused();
   await shell.keyboard.insertText("r");
-  await expect(shell.getByRole("dialog", { name: "History" })).toBeVisible();
+  const history = shell.getByRole("dialog", { name: "History" });
+  await expect(history).toBeVisible();
+  const search = await edgesOf(history.getByRole("searchbox", { name: "Search history" }));
+  expect(await edgesOf(history.getByRole("button", { name: "Close history" }))).toEqual(search);
+  await screenshot(shell, "frame-history");
   await expect(commandLine(shell)).toHaveValue("");
   await shell.keyboard.press("Control+x");
   await expect(prefixSheet(shell)).toHaveCount(0);
@@ -326,6 +414,7 @@ test("Each row of the menu shows its key and runs its command", async ({ shell }
     /^Open a folder\s*C-x d$/,
     /^New shell\s*C-x t$/,
     /^Buffers\s*C-x C-b$/,
+    /^Close this buffer\s*C-x k$/,
     /^Keys\s*C-h b$/,
     /^Messages\s*C-h e$/,
     /^Init file\s*$/,
@@ -413,10 +502,6 @@ function machineInHeader(page: Page): Locator {
 
 function commandLine(page: Page): Locator {
   return composer(page).getByRole("combobox", { name: "Command line" });
-}
-
-function commandRow(page: Page): Locator {
-  return page.getByRole("toolbar", { name: "Commands" });
 }
 
 function prefixSheet(page: Page): Locator {
