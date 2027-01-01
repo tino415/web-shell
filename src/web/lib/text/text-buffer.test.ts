@@ -1,5 +1,6 @@
 import { indentMore } from "@codemirror/commands";
-import { afterEach, describe, expect, it } from "vitest";
+import { EditorView } from "@codemirror/view";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { TextBuffer } from "./text-buffer.svelte";
 
 const states = ["detached", "attached"] as const;
@@ -281,5 +282,23 @@ describe("TextBuffer attach and detach", () => {
     text.undo();
     text.undo();
     expect(text.text()).toBe("abc");
+  });
+
+  it("shows the point again after it moved while the text was off screen", () => {
+    const text = new TextBuffer({ text: "one\ntwo\nthree" });
+    const host = document.createElement("div");
+    document.body.append(host);
+    const view = text.attach(host, []);
+    view.scrollDOM.dispatchEvent(new Event("scroll"));
+    text.detach();
+    text.moveTo(8);
+    const scrollTo = vi.spyOn(EditorView, "scrollIntoView");
+    onTestFinished(() => {
+      scrollTo.mockRestore();
+      text.detach();
+      host.remove();
+    });
+    text.attach(host, []);
+    expect(scrollTo).toHaveBeenCalledWith(8, { y: "center" });
   });
 });

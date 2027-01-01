@@ -288,6 +288,7 @@ export class TextBuffer implements TextContent {
       return;
     }
     this.detachedState = transaction.state;
+    if (transaction.scrollIntoView) this.scrollPosition = undefined;
     this.observe(transaction);
   }
 
