@@ -46,6 +46,7 @@ export class FileExplorerState {
   constructor(
     private readonly browse: (targetId: string, path: string) => Promise<DirectoryReading>,
     timing: RequestTiming = defaultTiming,
+    private readonly onWalk: (to: string) => void = () => undefined,
   ) {
     this.#request = new LatestRequest((path) => this.#turns.ask(path), timing);
   }
@@ -84,13 +85,13 @@ export class FileExplorerState {
     this.nameFilter = "";
   }
 
-  open(targetId: string, path: string): void {
+  async open(targetId: string, path: string): Promise<void> {
     if (targetId !== this.#targetId) {
       this.#targetId = targetId;
       this.#turns = oneAtATime((folder) => this.browse(targetId, folder));
     }
     this.ending = undefined;
-    this.show(path);
+    await this.show(path);
   }
 
   leave(): void {
@@ -98,23 +99,24 @@ export class FileExplorerState {
     this.#request.forget();
   }
 
-  show(path: string): void {
+  async show(path: string): Promise<void> {
+    this.onWalk(path);
     this.path = path;
     this.#drawsAll = false;
     this.showPlainList();
-    void this.#request.ask(path, { now: true });
+    await this.#request.ask(path, { now: true });
   }
 
   enter(name: string): void {
-    this.show(childOf(this.path, name));
+    void this.show(childOf(this.path, name));
   }
 
   up(): void {
-    this.show(parentOf(this.path));
+    void this.show(parentOf(this.path));
   }
 
   retry(): void {
-    this.show(this.path);
+    void this.show(this.path);
   }
 
   async readAgain(): Promise<void> {

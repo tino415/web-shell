@@ -5,6 +5,7 @@
   import type { Connection } from "../connection/connection";
   import type { FilesInEditor } from "../files/entry-change.svelte";
   import FileExplorer from "../files/FileExplorer.svelte";
+  import type { ThisFolder } from "../files/files-to-manage";
   import type { FolderToOpen } from "../files/folder-to-open";
   import { keyStrokeOfEvent, type BufferView } from "../kernel";
   import { pathOnOneOf } from "../machine/machine-path";
@@ -37,6 +38,7 @@
     views: Record<string, BufferView>;
     openInEditor(path: string, isStillWanted: () => boolean): Promise<boolean>;
     filesInEditor: FilesInEditor;
+    onManage(wanted: ThisFolder): void;
     connection: Connection;
     update: AppUpdate;
     buildId: string;
@@ -53,6 +55,7 @@
     views,
     openInEditor,
     filesInEditor,
+    onManage,
     connection,
     update,
     buildId,
@@ -256,7 +259,11 @@
     return true;
   }
 
-  function showBlockOfFiles(blockId: BlockId) {
+  export function reloadRecent() {
+    shellView.reloadRecent();
+  }
+
+  export function showBlockOfFiles(blockId: BlockId) {
     folder = undefined;
     buffers.showSession();
     shellView.showBlock(blockId);
@@ -388,7 +395,8 @@
   onAddWord={addPathFromFiles}
   {filesInEditor}
   onShowBlock={showBlockOfFiles}
-  onChanged={() => shellView.reloadRecent()}
+  {onManage}
+  onChanged={reloadRecent}
 />
 
 <style>

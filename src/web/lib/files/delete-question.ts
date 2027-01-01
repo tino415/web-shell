@@ -19,14 +19,21 @@ export function whatGoes(entry: BrowsedEntry, now: number): string {
 
 export function whatHappensInTheEditor(entry: BrowsedEntry, open: readonly OpenFile[]): string {
   if (open.length === 0) return "";
+  if (entry.kind === "directory") return whatHappensToTheOpen(open, "in it");
+  return open.some((file) => file.hasUnsavedText)
+    ? "It is open with unsaved text. The text stays open in the editor, and Save writes the file back."
+    : "It is open in the editor and closes there.";
+}
+
+export function whatHappensToTheOpen(
+  open: readonly OpenFile[],
+  whereTheyAre: "in it" | "among them",
+): string {
   const unsaved = open.filter((file) => file.hasUnsavedText);
-  return entry.kind === "directory"
-    ? [whatStaysOpen(unsaved), whatCloses(open.length - unsaved.length, unsaved.length > 0)]
-        .filter(Boolean)
-        .join(" ")
-    : unsaved.length > 0
-      ? "It is open with unsaved text. The text stays open in the editor, and Save writes the file back."
-      : "It is open in the editor and closes there.";
+  const closes = open.length - unsaved.length;
+  return [whatStaysOpen(unsaved), whatCloses(closes, unsaved.length > 0 ? undefined : whereTheyAre)]
+    .filter(Boolean)
+    .join(" ");
 }
 
 const namesInARow = new Intl.ListFormat("en");
@@ -39,10 +46,10 @@ function whatStaysOpen(unsaved: readonly OpenFile[]): string {
     : `${names} have unsaved text and stay open in the editor.`;
 }
 
-function whatCloses(count: number, besideUnsaved: boolean): string {
+function whatCloses(count: number, whereTheyAre: string | undefined): string {
   if (count === 0) return "";
   const closes = count === 1 ? "closes" : "close";
-  return besideUnsaved
+  return whereTheyAre === undefined
     ? `${countOf(count, "other open file")} ${closes}.`
-    : `${countOf(count, "open file")} in it ${closes} in the editor.`;
+    : `${countOf(count, "open file")} ${whereTheyAre} ${closes} in the editor.`;
 }

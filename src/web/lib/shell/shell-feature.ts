@@ -1,5 +1,6 @@
 import type { Connection } from "../connection/connection";
 import type { FolderToOpen } from "../files/folder-to-open";
+import type { FilesToManage } from "../files/files-to-manage";
 import { resolvePathFrom } from "../files/resolve-path";
 import { completionFrom, type Candidate, type Editor, type Feature } from "../kernel";
 import { wrongType } from "../kernel/natives/arguments";
@@ -26,6 +27,7 @@ export interface ShellFeatureOptions {
   onSlideList(list: SlideList): void;
   onNotifications(choice: NotificationChoice): Promise<string | undefined>;
   onOpenFolder(folder: FolderToOpen): void;
+  onManageFiles(wanted: FilesToManage): void;
   onOpenSettings(): void;
   onRunLine(line: string): void;
   onInsertLine(line: string): void;
@@ -94,6 +96,14 @@ function shellCommands(
             : await folderNamed(String(path), editor, options),
         );
       },
+    },
+    {
+      name: "manage-files",
+      label: "Manage files",
+      category: "Files",
+      doc: "Fill the screen with the folder PATH and change several entries at once, by default in the folder shown there last.",
+      parameters: [{ name: "path", kind: "directory", optional: true }],
+      run: async (path = null) => options.onManageFiles(await filesToManage(path, editor, options)),
     },
     openedOnceLoaded(editor, options, {
       name: "find-file",
@@ -229,6 +239,19 @@ function openedOnceLoaded(
       else editor.message(editorDidNotLoad);
     },
   };
+}
+
+async function filesToManage(
+  path: LispValue,
+  editor: Editor,
+  options: ShellFeatureOptions,
+): Promise<FilesToManage> {
+  if (path === null) {
+    const { targetId, path: folder } = await folderOnScreen(editor, options);
+    return { show: "whatIsThere", targetId, folderWhenThereIsNone: folder };
+  }
+  const { targetId, path: folder } = await folderNamed(String(path), editor, options);
+  return { show: "thisFolder", targetId, path: folder };
 }
 
 async function folderOnScreen(editor: Editor, options: ShellFeatureOptions): Promise<FolderToOpen> {

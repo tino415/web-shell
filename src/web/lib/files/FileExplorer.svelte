@@ -16,6 +16,7 @@
   import EndingChips from "./EndingChips.svelte";
   import EntryButton from "./EntryButton.svelte";
   import EntryPanel from "./EntryPanel.svelte";
+  import type { ThisFolder } from "./files-to-manage";
   import { FileExplorerState } from "./file-explorer.svelte";
   import { FileViewerState } from "./file-viewer.svelte";
   import FileViewer from "./FileViewer.svelte";
@@ -25,6 +26,7 @@
   import PathCrumbs from "./PathCrumbs.svelte";
   import { placesOf } from "./places";
   import { recallFolders, rememberFolder } from "./recent-folders";
+  import { manageFilesLabel } from "./several-sentences";
   import { spellFromHome, spellFromSession } from "./spelled-path";
   import { whyUnchangeable } from "./unchangeable";
 
@@ -37,6 +39,7 @@
     onClose(): void;
     onAddWord(word: string): boolean;
     onShowBlock(blockId: BlockId): void;
+    onManage(wanted: ThisFolder): void;
     onChanged(): void;
   }
 
@@ -49,6 +52,7 @@
     onClose,
     onAddWord,
     onShowBlock,
+    onManage,
     onChanged,
   }: Props = $props();
 
@@ -292,6 +296,14 @@
     else focusTheList();
   }
 
+  function manage(marked?: string) {
+    if (shown === undefined) return;
+    const { targetId } = shown;
+    const { path, showsHidden } = explorer;
+    onClose();
+    onManage({ show: "thisFolder", targetId, path, showsHidden, marked });
+  }
+
   function changeDirectory() {
     onRun(`cd ${spellFromHome(explorer.path, home)}`);
     onClose();
@@ -366,6 +378,18 @@
       </div>
       <nav class="trail" aria-label="Folder">
         <PathCrumbs {explorer} {home} isOnScreen={shown !== undefined} />
+        <button type="button" class="full" aria-label={manageFilesLabel} onclick={() => manage()}>
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+            <path
+              d="M4 9V4h5 M20 9V4h-5 M4 15v5h5 M20 15v5h-5"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+        </button>
       </nav>
       {#if showsEndings}
         <div class="endings" role="group" aria-label="Files ending in">
@@ -486,7 +510,7 @@
       />
     {/if}
     {#if panel}
-      <EntryPanel {change} {panel} {home} {onShowBlock} />
+      <EntryPanel {change} {panel} {home} {onShowBlock} onMarkMore={manage} />
     {/if}
     <span class="announced" role="status">{said || addedCount}</span>
   </div>
@@ -604,6 +628,17 @@
     gap: var(--space-1);
     padding: var(--space-1) var(--space-1) var(--space-1) var(--space-2);
     border-block-end: 1px solid var(--color-border);
+  }
+
+  .full {
+    display: grid;
+    flex: none;
+    place-items: center;
+    inline-size: var(--size-tap);
+    block-size: var(--size-tap);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius);
+    background: var(--color-raised);
   }
 
   .endings {

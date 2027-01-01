@@ -7,6 +7,7 @@
     { label: "Run a command", command: "execute-extended-command" },
     { label: "Open a file", command: "find-file" },
     { label: "Open a folder", command: "open-directory" },
+    { label: "Manage files", command: "manage-files" },
     { label: "New shell", command: "shell" },
     { label: "Buffers", command: "list-buffers" },
     { label: "Close this buffer", command: "kill-buffer" },

@@ -7,6 +7,7 @@ const onTextSize = vi.fn();
 const onSlideList = vi.fn();
 const onNotifications = vi.fn(async (): Promise<string | undefined> => undefined);
 const onOpenFolder = vi.fn();
+const onManageFiles = vi.fn();
 const onOpenSettings = vi.fn();
 const onRunLine = vi.fn();
 const onInsertLine = vi.fn();
@@ -23,6 +24,7 @@ beforeEach(async () => {
     onSlideList,
     onNotifications,
     onOpenFolder,
+    onManageFiles,
     onOpenSettings,
     onRunLine,
     onInsertLine,
@@ -165,6 +167,27 @@ describe("the shell command", () => {
   it("names the machine it does not know", async () => {
     await fake.editor.runCommand("shell", ["nowhere"]);
     expect(fake.editor.echo).toContain("No machine named nowhere");
+  });
+});
+
+describe("managing files", () => {
+  it("asks for what is there, or else the folder of the session on screen", async () => {
+    press("C-x", "C-j");
+    await fake.settle();
+    expect(onManageFiles).toHaveBeenCalledExactlyOnceWith({
+      show: "whatIsThere",
+      targetId: "local",
+      folderWhenThereIsNone: "/home/me",
+    });
+  });
+
+  it("asks for the folder it is given", async () => {
+    await fake.editor.runCommand("manage-files", ["/far:/etc"]);
+    expect(onManageFiles).toHaveBeenCalledExactlyOnceWith({
+      show: "thisFolder",
+      targetId: "ssh:far",
+      path: "/etc",
+    });
   });
 });
 

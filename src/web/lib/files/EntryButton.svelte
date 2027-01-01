@@ -9,10 +9,11 @@
     meta: string;
     label?: string;
     isBusy?: boolean;
+    isSetAside?: boolean;
     onclick(): void;
   }
 
-  let { kind, name, meta, label, isBusy, onclick }: Props = $props();
+  let { kind, name, meta, label, isBusy, isSetAside, onclick }: Props = $props();
 </script>
 
 <button
@@ -21,6 +22,7 @@
   data-kind={kind}
   aria-busy={isBusy}
   aria-label={label}
+  aria-disabled={isSetAside || undefined}
   {onclick}
 >
   <span class="icon"><EntryIcon {kind} /></span>
