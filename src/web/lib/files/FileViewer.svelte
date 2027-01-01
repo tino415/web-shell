@@ -285,4 +285,20 @@
     background: var(--color-raised);
     color: var(--color-ok);
   }
+
+  @media (width < 720px) {
+    .content {
+      border-block-start: 0;
+    }
+
+    .head {
+      order: 1;
+      padding-block-start: var(--space-1);
+      border-block-start: 1px solid var(--color-border);
+    }
+
+    .foot {
+      order: 2;
+    }
+  }
 </style>

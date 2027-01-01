@@ -2,7 +2,7 @@ export const keyHeight = 46;
 export const keysAcross = 10;
 export const keyRows = 4;
 
-export type KeyKind = "letter" | "sign" | "space" | "erase";
+export type KeyKind = "letter" | "sign" | "space" | "erase" | "hide";
 
 export interface Point {
   x: number;
@@ -29,6 +29,8 @@ const letterRows = [
   { letters: "zxcvbnm", keysBefore: 1.5 },
 ];
 const signsOfTheLastRow = [".", "/", "_", "~"];
+const spaceInKeys = 4.5;
+const hideInKeys = keysAcross - signsOfTheLastRow.length - spaceInKeys;
 
 export function lettersLaidOut(width: number): Layout {
   const keyWidth = width / keysAcross;
@@ -56,7 +58,8 @@ export function keysLaidOut({ keyWidth }: Layout): Key[] {
     keyOf("sign", "-", 2, 0, 1.5),
     keyOf("erase", "⌫", 2, 8.5, 1.5),
     ...signsOfTheLastRow.map((sign, index) => keyOf("sign", sign, 3, index)),
-    keyOf("space", "space", 3, signsOfTheLastRow.length, keysAcross - signsOfTheLastRow.length),
+    keyOf("space", "space", 3, signsOfTheLastRow.length, spaceInKeys),
+    keyOf("hide", "hide", 3, signsOfTheLastRow.length + spaceInKeys, hideInKeys),
   ];
 }
 

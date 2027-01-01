@@ -337,6 +337,12 @@
   }
 </script>
 
+{#snippet done()}
+  <button type="button" class="go" aria-label="Done" onclick={onClose}>
+    Done<small>{addedCount}</small>
+  </button>
+{/snippet}
+
 <dialog
   bind:this={dialog}
   class="explorer"
@@ -548,12 +554,6 @@
           {/if}
         {/if}
       </ul>
-      {#if added.size > 0}
-        <div class="added">
-          <span>{addedCount}</span>
-          <button type="button" class="done" onclick={onClose}>Done</button>
-        </div>
-      {/if}
       {#if explorer.filtersByName}
         <form class="ask" onsubmit={closeTheKeyboard}>
           <input
@@ -572,6 +572,9 @@
           <button type="button" class="close" aria-label="Stop filtering" onclick={showPlainList}>
             ✕
           </button>
+          {#if added.size > 0}
+            {@render done()}
+          {/if}
         </form>
       {:else if sessionDirectory !== undefined}
         <div class="foot">
@@ -592,14 +595,18 @@
           >
             New folder
           </button>
-          <button
-            type="button"
-            class="go"
-            disabled={!opened || added.size > 0 || explorer.path === sessionDirectory}
-            onclick={changeDirectory}
-          >
-            cd here
-          </button>
+          {#if added.size > 0}
+            {@render done()}
+          {:else}
+            <button
+              type="button"
+              class="go"
+              disabled={!opened || explorer.path === sessionDirectory}
+              onclick={changeDirectory}
+            >
+              cd here
+            </button>
+          {/if}
         </div>
       {/if}
     </div>
@@ -963,26 +970,6 @@
     color: var(--color-text);
   }
 
-  .added {
-    display: flex;
-    flex: none;
-    align-items: center;
-    justify-content: space-between;
-    padding: var(--space-1) var(--space-3);
-    border-block-start: 1px solid var(--color-border);
-    color: var(--color-ok);
-    font-size: 0.875rem;
-  }
-
-  .done {
-    min-block-size: var(--size-tap);
-    padding: 0 var(--space-4);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius);
-    background: var(--color-raised);
-    color: var(--color-text);
-  }
-
   .ask {
     display: flex;
     flex: none;
@@ -1029,6 +1016,17 @@
     font-weight: 600;
   }
 
+  .ask .go {
+    flex: none;
+    padding-inline: var(--space-3);
+  }
+
+  .go small {
+    display: block;
+    font-size: 0.6875rem;
+    font-weight: 400;
+  }
+
   .add:disabled,
   .go:disabled {
     border-color: var(--color-border);
@@ -1045,6 +1043,38 @@
     .sheet.filtering .head,
     .sheet.filtering .trail {
       display: none;
+    }
+  }
+
+  @media (width < 720px) {
+    .entries {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .entries > :global(*) {
+      flex: none;
+    }
+
+    .entries > :global(:first-child) {
+      margin-block-start: auto;
+    }
+
+    .trail,
+    .endings {
+      order: 1;
+      border-block-end: 0;
+      border-block-start: 1px solid var(--color-border);
+    }
+
+    .head {
+      order: 2;
+      padding-block: 0;
+    }
+
+    .ask,
+    .foot {
+      order: 3;
     }
   }
 </style>

@@ -439,6 +439,12 @@
     font-size: 18px;
   }
 
+  @media (width < 720px) {
+    .edge {
+      inset-block: 30px calc(60px + 30px + env(safe-area-inset-bottom));
+    }
+  }
+
   :global(:root:has(dialog:modal)) .edge {
     display: none;
   }

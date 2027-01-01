@@ -32,6 +32,12 @@ test.describe("saved commands", () => {
     const savedInPalette = palette.getByRole("region", { name: "Saved" });
     await expect(savedInPalette.getByRole("button", { name: line, exact: true })).toBeVisible();
     await screenshot(shell, "saved-history-palette");
+    const roomy = shell.viewportSize()!;
+    await shell.setViewportSize({ width: roomy.width, height: 170 });
+    await expect(palette.getByRole("button", { name: "Close history" })).toBeInViewport({
+      ratio: 1,
+    });
+    await shell.setViewportSize(roomy);
     await savedInPalette.getByRole("button", { name: `Remove ${line} from saved` }).click();
     await expect(savedInPalette).toBeHidden();
     await expect(palette.getByRole("button", { name: `Save ${line}` }).first()).toBeVisible();

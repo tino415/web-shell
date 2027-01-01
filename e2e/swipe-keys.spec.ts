@@ -2,6 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import {
   composer,
   connectionStatus,
+  edgesOf,
   expect,
   fingerOn,
   runLine,
@@ -86,6 +87,28 @@ test.describe("a swipe across the keys picks the next word", () => {
   });
 });
 
+test("the hide key folds the composer, and a tap on its row brings the keys back", async ({
+  shell,
+}) => {
+  await showTheKeys(shell);
+  await tapTheHideKey(shell);
+  const folded = composer(shell).getByRole("button", { name: "Write a command" });
+  await expect(folded.getByText("Tap to write a command", { exact: true })).toBeVisible();
+  await expect(keys(shell)).toBeHidden();
+  await screenshot(shell, "swipe-keys-hidden");
+  await folded.click();
+  await expect(keys(shell)).toBeVisible();
+
+  await swipe(shell, "git");
+  await expect(chips(shell)).toHaveText(["git"]);
+  await tapTheHideKey(shell);
+  await expect(folded.getByText("git", { exact: true })).toBeVisible();
+  await folded.click();
+  await expect(keys(shell)).toBeVisible();
+  await expect(chips(shell)).toHaveText(["git"]);
+  await expect(await lineWhenWriting(shell)).toHaveValue("git ");
+});
+
 test.describe("the keys on a phone", () => {
   test.skip(({ isMobile }) => !isMobile, "the slide and the sizes are the phone's");
 
@@ -105,6 +128,26 @@ test.describe("the keys on a phone", () => {
     await finger.takenAway();
   });
 
+  test("a finger that slides off the Menu button opens no slide list", async ({ shell }) => {
+    await showTheKeys(shell);
+    const menu = await edgesOf(shell.getByRole("button", { name: "Menu" }));
+    const finger = await fingerOn(shell);
+    const y = (menu.top + menu.bottom) / 2;
+    await finger.down({ x: finger.width - 12, y });
+    await finger.slideTo({ x: finger.width * 0.5, y });
+    await expect(composer(shell).locator(".slide-picker .banner")).toHaveCount(0);
+    await finger.takenAway();
+  });
+
+  test("a finger on the hide key touches nothing of what the keys covered", async ({ shell }) => {
+    await runLine(shell, "seq -f 'a-word-that-reaches-the-right-edge-%030g' 1 60");
+    await showTheKeys(shell);
+    await tapTheHideKey(shell);
+    await expect(keys(shell)).toBeHidden();
+    await expect(shell.getByRole("group", { name: "Picked word" })).toBeHidden();
+    await expect(composer(shell).getByRole("button", { name: "Write a command" })).toBeVisible();
+  });
+
   test("Run and the last row of keys fit a small screen, and a low one shows the list", async ({
     shell,
   }) => {
@@ -114,6 +157,7 @@ test.describe("the keys on a phone", () => {
       composer(shell).getByRole("button", { name: "Run" }),
       key(shell, "."),
       key(shell, "space"),
+      key(shell, "hide"),
     ]) {
       await expect(seen).toBeInViewport({ ratio: 1 });
     }
@@ -162,6 +206,13 @@ async function tapKey(page: Page, text: string): Promise<void> {
   await moveTo(page, text);
   await page.mouse.down();
   await page.mouse.up();
+}
+
+async function tapTheHideKey(page: Page): Promise<void> {
+  const { x, y, width, height } = (await key(page, "hide").boundingBox())!;
+  const centre = [x + width / 2, y + height / 2] as const;
+  if (test.info().project.use.hasTouch) await page.touchscreen.tap(...centre);
+  else await page.mouse.click(...centre);
 }
 
 async function moveTo(page: Page, text: string): Promise<void> {

@@ -46,9 +46,10 @@ async function keysOn(line: string, services: Partial<ComposerServices> = {}) {
     },
     { line, timing: { debounceMs: 0, slowMs: 1000 } },
   );
-  const { container, unmount } = render(SwipeKeys, { composer });
+  const onHide = vi.fn();
+  const { container, unmount } = render(SwipeKeys, { composer, onHide });
   await vi.waitFor(() => expect(composer.completions.status).not.toBe("waiting"));
-  return { composer, unmount, keys: container.querySelector<HTMLElement>(".keys")! };
+  return { composer, onHide, unmount, keys: container.querySelector<HTMLElement>(".keys")! };
 }
 
 const finger = (point: { x: number; y: number }, pointerId = 1) => ({
@@ -92,6 +93,16 @@ describe("the keys", () => {
     const signs = { x: 18, y: 3.5 * keyHeight };
     await fireEvent.pointerDown(keys, finger(signs));
     await fireEvent.pointerUp(keys, finger({ x: signs.x + 100, y: signs.y }));
+    expect(composer.line).toBe("git c");
+  });
+
+  test("a tap on the hide key hides the keys once and leaves the line as it is", async () => {
+    const { composer, onHide, keys } = await keysOn("git c");
+    const hide = { x: 9.25 * (width / 10), y: 3.5 * keyHeight };
+    await fireEvent.pointerDown(keys, finger(hide));
+    expect(onHide).not.toHaveBeenCalled();
+    await fireEvent.pointerUp(keys, finger(hide));
+    expect(onHide).toHaveBeenCalledOnce();
     expect(composer.line).toBe("git c");
   });
 

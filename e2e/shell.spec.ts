@@ -1,10 +1,12 @@
 import type { Locator, Page } from "@playwright/test";
 import {
+  bar,
   block,
   closeCurrentSession,
   closeSettings,
   composer,
   connectionStatus,
+  edgesOf,
   expect,
   openSettings,
   output,
@@ -261,14 +263,45 @@ test("a full-screen program takes the viewport and gives it back", async ({ shel
   expect(box.y).toBeLessThanOrEqual(1);
   await expect(output(less)).toContainText("12345678910");
   await screenshot(shell, "full-screen");
+  if (viewport.width < 720) {
+    await expect(bar(shell)).toBeHidden();
+    const leave = await edgesOf(less.getByRole("button", { name: "Leave full screen" }));
+    expect(leave.top).toBeGreaterThanOrEqual((await edgesOf(output(less))).bottom);
+    expect(leave.bottom).toBeLessThanOrEqual((await edgesOf(keys)).top);
+    expect((await edgesOf(keys)).bottom).toBeCloseTo(viewport.height, 0);
+  }
 
   await keys.getByRole("button", { name: "Page down" }).click();
   await expect(output(less)).not.toContainText("12345678910");
   await shell.keyboard.press("q");
   await expect(status(less).getByLabel("exit 0")).toBeVisible();
   await expect(keys).toBeHidden();
+  await expect(bar(shell)).toBeVisible();
   const after = (await less.boundingBox())!;
   expect(after.y).toBeGreaterThan(1);
+});
+
+test("a program that ends on its own screen leaves the bar and the composer", async ({ shell }) => {
+  const ended = await runLine(shell, "printf '\\033[?1049hgone'");
+  await expect(status(ended).getByLabel("exit 0")).toBeVisible();
+  await expect(bar(shell)).toBeVisible();
+  await expect(composer(shell)).toBeVisible();
+  await expect(shell.getByRole("toolbar", { name: "Keys" })).toBeHidden();
+});
+
+test("a program that takes the whole screen leaves the others their size", async ({ shell }) => {
+  const line = "trap 'echo resized' WINCH; echo ready; while sleep 0.2; do :; done";
+  const other = await runLine(shell, line);
+  await expect(output(other)).toContainText("ready");
+  const less = await runLine(shell, "seq 1 500 | less");
+  await expect(less.getByRole("button", { name: "Leave full screen" })).toBeVisible();
+  await expect(output(less)).toContainText("12345678910");
+  await shell.waitForTimeout(600);
+  await expect(output(other)).not.toContainText("resized");
+  await shell.keyboard.press("q");
+  await expect(status(less).getByLabel("exit 0")).toBeVisible();
+  await other.getByRole("button", { name: "Interrupt" }).click();
+  await expect(status(other)).not.toContainText("Running");
 });
 
 test("a block's actions copy, put back and remove", async ({ shell }) => {
@@ -874,6 +907,8 @@ test("text found in a block's output is shown where it is", async ({ shell, isMo
   await textToFind.fill("LINE-15");
   await expect(find.getByRole("status")).toHaveText("11 of 300 lines");
   await expect(find.getByRole("listitem")).toHaveCount(11);
+  const field = await edgesOf(textToFind);
+  expect(await edgesOf(find.getByRole("button", { name: "Close find" }))).toEqual(field);
   await screenshot(shell, "find");
 
   await find.getByRole("button", { name: "line-150", exact: true }).click();

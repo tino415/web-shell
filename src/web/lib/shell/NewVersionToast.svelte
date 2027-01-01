@@ -26,7 +26,9 @@
 <style>
   .toast {
     position: absolute;
-    inset-block-end: calc(var(--space-1) + env(safe-area-inset-bottom));
+    inset-block-end: calc(
+      var(--space-1) + var(--inset-of-the-last-row, env(safe-area-inset-bottom))
+    );
     inset-inline-start: 50%;
     z-index: 30;
     display: flex;

@@ -97,6 +97,7 @@
   );
   const sessionOnScreen = $derived(showsShell && pageIsVisible ? shell.sessionId : undefined);
   const blockHasTheKeys = $derived(showsShell && focus.focused !== undefined);
+  const programFillsTheScreen = $derived(showsShell && focus.fullScreen !== undefined);
   const isLowScreen = $derived(screenHeight < lowScreenHeight);
   const showsKeyRow = $derived(!blockHasTheKeys && !isLowScreen);
   const showsToast = $derived(update.ready && !update.putAway && showsKeyRow);
@@ -289,7 +290,10 @@
   onpointerdowncapture={() => (touched = true)}
 />
 
-<div class="screen" bind:clientHeight={screenHeight}>
+<div
+  class={["screen", { "program-fills-it": programFillsTheScreen }]}
+  bind:clientHeight={screenHeight}
+>
   <div
     class={["low-screen", { "for-the-composer": showsShell }]}
     aria-hidden="true"
@@ -403,6 +407,7 @@
 
 <style>
   .screen {
+    --inset-of-the-last-row: env(safe-area-inset-bottom);
     display: grid;
     grid-template-rows: auto minmax(0, 1fr) auto;
     block-size: 100%;
@@ -451,5 +456,33 @@
 
   .above-the-row :global(.composer) {
     padding-block-end: 0;
+  }
+
+  @media (width < 720px) {
+    .screen {
+      --inset-of-the-last-row: 0px;
+      grid-template-rows: minmax(0, 1fr) auto auto;
+      padding-block-start: env(safe-area-inset-top);
+    }
+
+    .screen.program-fills-it {
+      --inset-of-the-last-row: env(safe-area-inset-bottom);
+    }
+
+    .screen.program-fills-it > :global(.header) {
+      display: none;
+    }
+
+    .screen > :global(.header) {
+      grid-row: 3;
+    }
+
+    .stage {
+      grid-row: 1;
+    }
+
+    .row {
+      grid-row: 2;
+    }
   }
 </style>

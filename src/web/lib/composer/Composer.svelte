@@ -167,7 +167,7 @@
     inline-size: 100%;
     max-inline-size: 100vw;
     box-sizing: border-box;
-    padding-block-end: env(safe-area-inset-bottom);
+    padding-block-end: var(--inset-of-the-last-row, env(safe-area-inset-bottom));
     background: var(--color-surface);
     border-block-start: 1px solid var(--color-border);
     color: var(--color-text);

@@ -60,7 +60,7 @@
       <ChipActions {composer} chip={composer.selectedChip} />
     {/key}
   {:else}
-    <CandidatePanel {composer} />
+    <CandidatePanel {composer} onHide={fold} />
   {/if}
   <OperatorBar {composer} />
   <div class="actions">

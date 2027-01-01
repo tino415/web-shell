@@ -340,12 +340,13 @@ describe("using a path", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it("has no cd once a path was added", async () => {
+  it("has Done in the place of cd once a path was added", async () => {
     await answerWith(entry("a.xml"), entry("src", "directory"));
     await tap("Add a.xml");
     await tap("src, folder");
     await answerWith();
-    expect(isOff("cd here")).toBe(true);
+    expect(screen.queryByRole("button", { name: "cd here" })).toBeNull();
+    expect(isOff("Done")).toBe(false);
   });
 
   it("has no cd to the session's own folder", async () => {

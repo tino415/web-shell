@@ -146,4 +146,24 @@
     font-family: var(--font-mono);
     font-size: 0.8125rem;
   }
+
+  @media (width < 720px) {
+    .rows {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .row {
+      flex: none;
+    }
+
+    .row:first-child {
+      margin-block-start: auto;
+    }
+
+    .filter {
+      order: 1;
+      margin-block: var(--space-2);
+    }
+  }
 </style>

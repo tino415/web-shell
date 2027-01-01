@@ -29,7 +29,7 @@
     because: "nothing fits" | "no answer";
   }
 
-  let { composer }: { composer: ComposerState } = $props();
+  let { composer, onHide }: { composer: ComposerState; onHide: () => void } = $props();
 
   const wordsInTheRow = 12;
   const liftAboveTheKeysCancels = 60;
@@ -115,6 +115,10 @@
     letGo();
   }
 
+  function keepTheTapFromWhatLiesBeneath(event: TouchEvent) {
+    event.preventDefault();
+  }
+
   function movedTo(at: Point, before: Touch): Touch {
     const points = [...before.points, at];
     const swipes =
@@ -152,7 +156,8 @@
   }
 
   function tapped(key: Key) {
-    if (key.kind === "erase") composer.eraseOnKeys();
+    if (key.kind === "hide") onHide();
+    else if (key.kind === "erase") composer.eraseOnKeys();
     else composer.typeOnKeys(key.kind === "space" ? " " : key.text);
   }
 
@@ -236,6 +241,7 @@
     onpointermove={fingerMoved}
     onpointerup={fingerLifted}
     onpointercancel={fingerTakenAway}
+    ontouchend={keepTheTapFromWhatLiesBeneath}
   >
     {#each keys as key (key.text)}
       <div
@@ -346,7 +352,8 @@
   }
 
   .cap[data-key-kind="space"] > span,
-  .cap[data-key-kind="erase"] > span {
+  .cap[data-key-kind="erase"] > span,
+  .cap[data-key-kind="hide"] > span {
     color: var(--color-muted);
     font-family: var(--font-ui);
     font-size: 0.875rem;

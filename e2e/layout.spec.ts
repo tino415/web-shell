@@ -1,6 +1,9 @@
 import type { Locator, Page } from "@playwright/test";
 import {
+  bar,
+  commandRow,
   composer,
+  edgesOf,
   expect,
   output,
   runLine,
@@ -9,6 +12,21 @@ import {
   status,
   test,
 } from "./support";
+
+test("the bar is the last row of a phone and the first of a wide screen", async ({
+  shell,
+  isMobile,
+}) => {
+  const { width, height } = shell.viewportSize()!;
+  await (isMobile ? expectTheBarLast(shell, height) : expectTheBarFirst(shell));
+  await screenshot(shell, "layout-bar");
+  if (isMobile) return;
+  await shell.setViewportSize({ width: 719, height });
+  await expectTheBarLast(shell, height);
+  await shell.setViewportSize({ width: 720, height });
+  await expectTheBarFirst(shell);
+  await shell.setViewportSize({ width, height });
+});
 
 test.describe("the page fits the screen it is on", () => {
   test.skip(({ isMobile }) => !isMobile, "the phone's sizes");
@@ -201,6 +219,16 @@ test.describe("the page fits the screen it is on", () => {
     await expect(status(cat).getByLabel("exit 0")).toBeVisible();
   });
 });
+
+async function expectTheBarLast(page: Page, height: number): Promise<void> {
+  const place = await edgesOf(bar(page));
+  expect(place.bottom).toBe(height);
+  expect((await edgesOf(commandRow(page))).bottom).toBeCloseTo(place.top, 0);
+}
+
+async function expectTheBarFirst(page: Page): Promise<void> {
+  expect((await edgesOf(bar(page))).top).toBe(0);
+}
 
 async function heightOfItsText(element: Locator): Promise<number> {
   return element.evaluate((button) => {

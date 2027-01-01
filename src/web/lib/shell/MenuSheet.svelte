@@ -9,6 +9,7 @@
     { label: "Open a folder", command: "open-directory" },
     { label: "New shell", command: "shell" },
     { label: "Buffers", command: "list-buffers" },
+    { label: "Close this buffer", command: "kill-buffer" },
     { label: "Keys", command: "describe-bindings" },
     { label: "Messages", command: "view-messages" },
     { label: "Init file", command: "edit-init-file" },
@@ -110,6 +111,7 @@
 
   .row {
     display: flex;
+    flex: none;
     align-items: center;
     justify-content: space-between;
     gap: var(--space-4);
@@ -140,5 +142,32 @@
     color: var(--color-muted);
     font-family: var(--font-mono);
     font-size: 0.8125rem;
+  }
+
+  @media (width < 720px) {
+    .sheet {
+      --over-the-bar: calc(env(safe-area-inset-bottom) + var(--space-1) + var(--size-tap) + 1px);
+      inset-block: auto
+        calc(
+          100dvh - var(--viewport-top, 0px) - var(--viewport-height, 100dvh) + var(--over-the-bar)
+        );
+      max-block-size: calc(
+        var(--viewport-height, 100dvh) - var(--over-the-bar) - env(safe-area-inset-top)
+      );
+      border-radius: var(--radius) var(--radius) 0 0;
+    }
+
+    .sheet[open] {
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .rows {
+      flex-direction: column-reverse;
+      min-block-size: 0;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
   }
 </style>

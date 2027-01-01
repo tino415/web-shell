@@ -238,7 +238,7 @@ describe("the sessions in the drawer", () => {
   it("asks before it closes a session that runs a program", async () => {
     await closeWhileRunning([sleeping]);
     expect(editor.minibuffer.active?.prompt).toBe(
-      "A program is running; close the session anyway? (y or n) ",
+      "A program is running in *shell* box; close it anyway? (y or n) ",
     );
     expect(socket.sent).not.toContainEqual(closedOnTheServer);
     editor.minibuffer.pick({ value: "n" });
