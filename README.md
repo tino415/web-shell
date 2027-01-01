@@ -162,6 +162,13 @@ defined above it. A missing bracket or quote is found first, so then nothing of 
 file runs. A file that did not finish is skipped at the next start until Load runs
 it.
 
+Diagram, in the row of the init file and of every Lisp file, shows the file as
+cards, one for each command with its steps, and Text leads back. A tap selects a
+command or a step, and the bar under the diagram holds what can be done with it.
+A step is picked from a list. Style draws the same file as blocks or as a tree.
+A part that does not read is shown with its line and can be repaired there.
+Showing or changing a file as a diagram runs nothing of it.
+
 `(shell-run "grep -rn --" text)` runs a line in the shell used last, as if you had
 typed it there, and quotes the words behind the line. `shell-insert` puts the line
 on the command line instead. While the file loads both are refused, so a line
@@ -198,6 +205,7 @@ it.
 | `src/web/lib/lists/`         | The lists that are buffers: buffers, keys, commands, messages                             |
 | `src/web/lib/screen/`        | The frame's parts on screen: buffer host, echo area, sheets, key row                      |
 | `src/web/lib/text/`          | The editor: text buffers, their commands and keys                                         |
+| `src/web/lib/diagram/`       | A Lisp text buffer drawn and changed as a diagram, which runs nothing of it               |
 | `src/web/lib/files/`         | The Files sheet and the Files buffer, and the shell lines that change files               |
 | `src/web/lib/machine/`       | Reads and writes files of a machine over the websocket                                    |
 | `src/web/lib/shell/`         | The shell's screen, and what joins its sessions to the frame                              |

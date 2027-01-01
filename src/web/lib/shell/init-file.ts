@@ -1,5 +1,6 @@
 import { tick } from "svelte";
 import type { FileContent } from "../../../shared/protocol";
+import { isDiagram, selectWhatHoldsTheCursor } from "../diagram";
 import type { Buffer, LoadFailure } from "../kernel/contract";
 import { failureOf } from "../kernel/failures";
 import { MachineError } from "../machine/client";
@@ -18,6 +19,7 @@ import example from "./init-example.lisp?raw";
 
 const initFile = "~/.config/web-shell/init.lisp";
 const initFileMode = "init-file-mode";
+const initDiagramMode = "init-diagram-mode";
 const loadingKey = "web-shell.init-file-loading";
 
 export type StartOfTheFile = "over" | "unreachable";
@@ -35,11 +37,15 @@ export function installInitFile(
   let lastFailed: FailedLoad | undefined;
   let hasRun = false;
 
-  const mode = editor.modeNamed(initFileMode)!;
-  mode.touchRow = [{ command: "load-init-file" }, ...mode.touchRow];
+  for (const name of [initFileMode, initDiagramMode]) putLoadFirstInTheRowOf(name);
   defineCommand("edit-init-file", "Init file", "Open the file with your own commands.", edit);
   defineCommand("load-init-file", "Load", "Save the init file and run it.", load);
   return { loadAtStart };
+
+  function putLoadFirstInTheRowOf(name: string) {
+    const mode = editor.modeNamed(name)!;
+    mode.touchRow = [{ command: "load-init-file" }, ...mode.touchRow];
+  }
 
   function defineCommand(name: string, label: string, doc: string, run: () => Promise<void>) {
     const described = { name, label, doc, category: "Files", parameters: [] };
@@ -102,7 +108,7 @@ export function installInitFile(
     const path = await resolvePath(context, initFile);
     const buffer = editor.bufferVisiting(path) ?? (await openInitFile(path));
     if (!buffer) return;
-    buffer.mode = initFileMode;
+    buffer.mode = isDiagram(buffer) ? initDiagramMode : initFileMode;
     await showFile(editor, buffer);
     if (!lastFailed || textContentOf(buffer)!.fileText() !== lastFailed.source) return;
     editor.message(lastFailed.failure.text);
@@ -135,7 +141,8 @@ export function installInitFile(
 
   function refuseOnACopy(path: string) {
     const { current } = editor;
-    if (current?.mode === initFileMode && current.path !== path)
+    const isTheInitFile = current?.mode === initFileMode || current?.mode === initDiagramMode;
+    if (isTheInitFile && current.path !== path)
       throw userError(`Load runs ${path}, not this copy of it.`);
   }
 
@@ -164,7 +171,9 @@ export function installInitFile(
   }
 
   function pointAt({ line }: LoadFailure, buffer: Buffer) {
-    if (line !== undefined) gotoLine(textContentOf(buffer)!, line);
+    if (line === undefined) return;
+    gotoLine(textContentOf(buffer)!, line);
+    if (isDiagram(buffer)) selectWhatHoldsTheCursor(editor, buffer);
   }
 
   function refuseWhileLoading() {

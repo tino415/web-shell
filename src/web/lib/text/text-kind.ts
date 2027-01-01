@@ -35,7 +35,7 @@ export function textBufferKind(editor: Editor, machine: MachineClient): BufferKi
 
 export function receiveKey(editor: Editor, buffer: Buffer, stroke: KeyStroke): boolean {
   const text = textContentOf(buffer);
-  if (!text) return false;
+  if (!text || buffer.view !== "text") return false;
   if (isPrintable(stroke)) {
     if (buffer.readOnly) return false;
     editor.clearEcho();
