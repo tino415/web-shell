@@ -29,7 +29,7 @@ export interface FileEditor {
   views: Record<string, BufferView>;
   open(path: string, isStillWanted: () => boolean): Promise<boolean>;
   openFilesAt(path: string): Promise<OpenFile[]>;
-  whileChangingOnDisk(path: string, change: () => Promise<WhereNow>): Promise<void>;
+  whileChangingOnDisk(paths: readonly string[], change: () => Promise<WhereNow>): Promise<void>;
   loadInitFile(): Promise<StartOfTheFile>;
 }
 
@@ -64,9 +64,9 @@ export async function installFileEditor(
       await filesAreBack;
       return openFilesAt(editor, path);
     },
-    whileChangingOnDisk: async (path, change) => {
+    whileChangingOnDisk: async (paths, change) => {
       await filesAreBack;
-      await whileChangingOnDisk(editor, path, change);
+      await whileChangingOnDisk(editor, paths, change);
     },
     loadInitFile: async () => {
       try {

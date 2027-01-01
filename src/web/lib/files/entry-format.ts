@@ -65,10 +65,20 @@ export const notCounted = "What is in it could not be counted.";
 
 export function holdsWords(measuring: FolderMeasuring): string {
   if (!measuring.measured) return notCounted;
-  const { files, folders, bytes, whole } = measuring;
+  const { files, folders, whole } = measuring;
   if (files === 0 && folders === 0) return whole ? "It is empty." : notCounted;
-  const amount = `${countOf(files, "file")}${inFolders(folders)}, ${formatSize(bytes)}.`;
-  return whole ? amount : `At least ${amount} Not all of it could be counted.`;
+  const amount = amountWords(measuring);
+  return whole ? `${amount}.` : `At least ${amount}. Not all of it could be counted.`;
+}
+
+export interface Amount {
+  files: number;
+  folders: number;
+  bytes: number;
+}
+
+export function amountWords({ files, folders, bytes }: Amount): string {
+  return `${countOf(files, "file")}${inFolders(folders)}, ${formatSize(bytes)}`;
 }
 
 function inFolders(folders: number): string {

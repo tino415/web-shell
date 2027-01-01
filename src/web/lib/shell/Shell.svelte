@@ -9,6 +9,7 @@
   import { forgetFolders } from "../files/recent-folders";
   import { startEditor, type Editor, type Feature } from "../kernel";
   import { listsFeature } from "../lists";
+  import { pathOnOneOf } from "../machine/machine-path";
   import { browserPush } from "../notifications/browser-push";
   import { DeviceNotifications } from "../notifications/device-notifications.svelte";
   import type { NotificationChoice } from "../notifications/notification-choice";
@@ -19,6 +20,7 @@
   import { asRem, recallTextSize, rememberTextSize, type TextSize } from "../terminal/text-size";
   import AppScreen from "./AppScreen.svelte";
   import type { FileEditor } from "./file-editor";
+  import { filesOnTargets } from "./files-on-targets";
   import { pageTitle } from "./page-title";
   import { keepBuffersWhenPageLeaves, SavedBuffers } from "./saved-buffers";
   import type { SessionBuffers } from "./session-buffers";
@@ -49,6 +51,11 @@
   });
   const notifications = new DeviceNotifications(connection, browserPush);
   const saved = new SavedBuffers();
+  const filesInEditor = filesOnTargets({
+    nameOf: (targetId, path) => pathOnOneOf(shell.targets, targetId, path),
+    openFilesAt,
+    whileChangingOnDisk,
+  });
   const lists = listsFeature();
   const app: Feature = {
     name: "app",
@@ -202,10 +209,13 @@
     return files === undefined ? [] : files.openFilesAt(path);
   }
 
-  async function whileChangingOnDisk(path: string, change: () => Promise<WhereNow>): Promise<void> {
+  async function whileChangingOnDisk(
+    paths: readonly string[],
+    change: () => Promise<WhereNow>,
+  ): Promise<void> {
     const files = await fileEditorLoaded;
     if (files === undefined) await change();
-    else await files.whileChangingOnDisk(path, change);
+    else await files.whileChangingOnDisk(paths, change);
   }
 
   function writeClipboard(text: string) {
@@ -248,8 +258,7 @@
       {awaited}
       views={{ ...lists.views, ...fileEditor?.views }}
       {openInEditor}
-      {openFilesAt}
-      {whileChangingOnDisk}
+      {filesInEditor}
       {shell}
       {connection}
       {update}

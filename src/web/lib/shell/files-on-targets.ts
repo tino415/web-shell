@@ -5,7 +5,7 @@ import type { OpenFile, WhereNow } from "../text/file-commands";
 interface FilesByName {
   nameOf(targetId: string, path: string): string | undefined;
   openFilesAt(name: string): Promise<OpenFile[]>;
-  whileChangingOnDisk(name: string, change: () => Promise<WhereNow>): Promise<void>;
+  whileChangingOnDisk(names: readonly string[], change: () => Promise<WhereNow>): Promise<void>;
 }
 
 export function filesOnTargets(files: FilesByName): FilesInEditor {
@@ -14,10 +14,10 @@ export function filesOnTargets(files: FilesByName): FilesInEditor {
       const name = files.nameOf(targetId, path);
       return name === undefined ? [] : files.openFilesAt(name);
     },
-    whileChanging: async (targetId, path, change) => {
-      const name = files.nameOf(targetId, path);
-      if (name === undefined) await change();
-      else await files.whileChangingOnDisk(name, async () => byName(await change()));
+    whileChanging: async (targetId, paths, change) => {
+      const names = paths.flatMap((path) => files.nameOf(targetId, path) ?? []);
+      if (names.length === 0) await change();
+      else await files.whileChangingOnDisk(names, async () => byName(await change()));
     },
   };
 }

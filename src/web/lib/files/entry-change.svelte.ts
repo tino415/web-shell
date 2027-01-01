@@ -36,7 +36,11 @@ export interface ShellOfChanges {
 
 export interface FilesInEditor {
   openAt(targetId: string, path: string): Promise<OpenFile[]>;
-  whileChanging(targetId: string, path: string, change: () => Promise<WhereNow>): Promise<void>;
+  whileChanging(
+    targetId: string,
+    paths: readonly string[],
+    change: () => Promise<WhereNow>,
+  ): Promise<void>;
 }
 
 export interface FolderOfChange extends FolderToNameIn {
@@ -350,7 +354,7 @@ export class EntryChange {
 
   async #changeTheDisk({ folder, path, line, outcomeOf }: Change): Promise<ChangedDisk> {
     const changed = Promise.withResolvers<ChangedDisk>();
-    await this.files.whileChanging(folder.targetId, path, async () => {
+    await this.files.whileChanging(folder.targetId, [path], async () => {
       const isLeft = this.shell.sessionId !== folder.sessionId;
       const end = isLeft ? "notTaken" : await this.#endOf(line);
       const outcome = await outcomeOf(end).catch(() => failed(couldNotBeRead));

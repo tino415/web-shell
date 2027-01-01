@@ -212,7 +212,7 @@ export interface OpenFile {
 }
 
 export function openFilesAt(editor: Editor, path: string): OpenFile[] {
-  return buffersAt(editor, path).map((buffer) => ({
+  return buffersAt(editor, [path]).map((buffer) => ({
     name: buffer.name,
     hasUnsavedText: hasUnsavedText(buffer),
     isBeingSaved: commandsUnderWay.has(textContentOf(buffer)!),
@@ -223,14 +223,14 @@ export type WhereNow = (path: string) => Promise<{ path: string } | "gone">;
 
 export async function whileChangingOnDisk(
   editor: Editor,
-  path: string,
+  paths: readonly string[],
   change: () => Promise<WhereNow>,
 ): Promise<void> {
   const { promise: isDone, resolve: done } = Promise.withResolvers<void>();
   try {
-    await Promise.all(buffersAt(editor, path).map((buffer) => turnUntil(isDone, buffer)));
+    await Promise.all(buffersAt(editor, paths).map((buffer) => turnUntil(isDone, buffer)));
     const whereNow = await change();
-    for (const buffer of buffersAt(editor, path)) await followItsFile(editor, buffer, whereNow);
+    for (const buffer of buffersAt(editor, paths)) await followItsFile(editor, buffer, whereNow);
   } finally {
     done();
   }
@@ -261,9 +261,10 @@ function letGoOfItsFile(editor: Editor, buffer: Buffer): void {
   else editor.kill(buffer);
 }
 
-function buffersAt(editor: Editor, path: string): Buffer[] {
+function buffersAt(editor: Editor, paths: readonly string[]): Buffer[] {
   return editor.buffers.filter(
-    (buffer) => buffer.path && textContentOf(buffer) && isInside(buffer.path, path),
+    (buffer) =>
+      textContentOf(buffer) && paths.some((path) => buffer.path && isInside(buffer.path, path)),
   );
 }
 

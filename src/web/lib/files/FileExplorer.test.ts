@@ -100,7 +100,7 @@ beforeEach(async () => {
     onChanged,
     filesInEditor: {
       openAt: async () => openInEditor,
-      whileChanging: async (_: string, __: string, change: () => Promise<unknown>) => {
+      whileChanging: async (_: string, __: readonly string[], change: () => Promise<unknown>) => {
         await change();
       },
     },
