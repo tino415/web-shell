@@ -414,7 +414,9 @@ export class FilesContent {
 
   async #readAgain(): Promise<void> {
     await this.explorer.readAgain();
-    if (this.explorer.listing.shows === "entries") this.#marked = this.#marks;
+    if (this.explorer.listing.shows !== "entries") return;
+    this.#marked = this.#marks;
+    this.#reveal(this.marks);
   }
 
   #reveal(names: readonly string[]): void {

@@ -49,8 +49,10 @@ export async function namesIn(
   { entries, truncated }: Extract<DirectoryReading, { opened: true }>,
 ): Promise<Set<string>> {
   const listed = new Set(entries.map(({ name }) => name));
-  const isHere = (name: string) =>
-    listed.has(name) || (truncated && isThere(disk, targetId, childOf(folder, name)));
-  const answers = await Promise.all(names.map(isHere));
-  return new Set(names.filter((_, index) => answers[index]));
+  const here = new Set(names.filter((name) => listed.has(name)));
+  if (!truncated) return here;
+  for (const name of names) {
+    if (!here.has(name) && (await isThere(disk, targetId, childOf(folder, name)))) here.add(name);
+  }
+  return here;
 }

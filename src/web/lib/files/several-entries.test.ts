@@ -171,6 +171,23 @@ describe("a move of three entries", () => {
     expect(openPaths()).toEqual([`${app}/build/log.txt`]);
   });
 
+  it("asks for one name at a time beyond the end of a cut listing", async () => {
+    shell.disk.put(docs.path, file("a.txt"));
+    shell.disk.put(docs.path, file("b.txt"));
+    shell.disk.listsAtMost = 1;
+    const browse = shell.browse.bind(shell);
+    let [asked, mostAtOnce] = [0, 0];
+    shell.browse = async (targetId, path) => {
+      mostAtOnce = Math.max(mostAtOnce, ++asked);
+      await Promise.resolve();
+      return browse(targetId, path).finally(() => asked--);
+    };
+    await startMoving(build, notes, todo);
+    await settle();
+    expect(shell.lines).toHaveLength(1);
+    expect(mostAtOnce).toBe(1);
+  });
+
   it("moves nothing when the shell does not take the line", async () => {
     shell.takesLines = false;
     await startMoving(build, notes);
@@ -212,6 +229,15 @@ describe("a move that is refused on the tap", () => {
     shell.disk.listsAtMost = 1;
     await startMoving(notes);
     expect(shownFailure()).toBe("“notes.txt” is already here. Nothing is overwritten.");
+  });
+
+  it("does not trust a link that is beyond the end of a cut listing", async () => {
+    const link = file("zlink", { isLink: true });
+    shell.disk.put(app, file("zlink"));
+    shell.disk.listsAtMost = 1;
+    await startMoving(link);
+    expect(shownFailure()).toBe("zlink is no longer here.");
+    expect(shell.lines).toEqual([]);
   });
 
   it("finds a marked entry gone", async () => {
@@ -340,6 +366,24 @@ describe("a delete of several", () => {
     expect(panel?.shows === "severalQuestion" && whatHappensInTheEditor(panel.open!)).toBe(
       "“todo.txt” has unsaved text and stays open in the editor. 1 other open file closes.",
     );
+  });
+
+  it("is asked again when unsaved text it promised to keep open was saved meanwhile", async () => {
+    await openWith(`${app}/todo.txt`, "edited");
+    change.askWhetherToDeleteSeveral(marked(notes, todo));
+    await settle();
+    machine.answer("/api/files/write", () => ({ path: `${app}/todo.txt`, modifiedMs: 2 }));
+    await saveBuffer({ editor, machine: machine.machine }, currentTextTarget(editor));
+    void change.confirmDelete();
+    await settle();
+    expect(shell.lines).toEqual([]);
+    const { panel } = change;
+    expect(panel?.shows === "severalQuestion" && whatHappensInTheEditor(panel.open!)).toBe(
+      "1 open file among them closes in the editor.",
+    );
+    void change.confirmDelete();
+    await settle();
+    expect(shell.lines).toHaveLength(1);
   });
 
   it("waits five seconds in all for the counts, and then says at least", async () => {

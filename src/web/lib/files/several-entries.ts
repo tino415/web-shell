@@ -140,6 +140,7 @@ export class SeveralEntries {
   }
 
   async #isBeyondTheList(targetId: string, folder: string, marked: BrowsedEntry): Promise<boolean> {
+    if (marked.isLink) return false;
     const reading = await readingOf(this.shell, targetId, childOf(folder, marked.name));
     if (!reading.opened && reading.reason === "missing") return false;
     const isFolder = reading.opened || reading.reason === "denied";
