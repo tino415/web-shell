@@ -60,3 +60,21 @@ test("the signs, erase and space stand around the letters", () => {
     ["space", 160, 3, 240],
   ]);
 });
+
+test("the letters stand where they stood before the hide key", () => {
+  const letters = keysFor(400).filter((key) => key.kind === "letter");
+  const rowOf = (row: number) => letters.filter((key) => key.top === row * keyHeight);
+  expect(letters.every((key) => key.width === 40)).toBe(true);
+  expect(
+    [0, 1, 2].map((row) => [
+      rowOf(row)
+        .map((key) => key.text)
+        .join(""),
+      rowOf(row).map((key) => key.left),
+    ]),
+  ).toEqual([
+    ["qwertyuiop", [0, 40, 80, 120, 160, 200, 240, 280, 320, 360]],
+    ["asdfghjkl", [20, 60, 100, 140, 180, 220, 260, 300, 340]],
+    ["zxcvbnm", [60, 100, 140, 180, 220, 260, 300]],
+  ]);
+});
