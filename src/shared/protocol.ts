@@ -106,6 +106,7 @@ export type ServerMessage =
   | { type: "sessionCreated"; requestId: RequestId; session: SessionSummary }
   | { type: "sessionChanged"; session: SessionSummary }
   | { type: "sessionClosed"; sessionId: SessionId }
+  | { type: "busySessions"; sessionIds: SessionId[] }
   | {
       type: "sessionAttached";
       requestId: RequestId;

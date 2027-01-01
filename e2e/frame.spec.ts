@@ -10,11 +10,14 @@ import {
   composer,
   expect,
   openMenu,
+  openSettings,
   output,
   runLine,
   screenshot,
   settings,
   startFreshSession,
+  startScreen,
+  startShellFromTheStartScreen,
   status,
   test,
 } from "./support";
@@ -74,6 +77,44 @@ test("The frame's key row hides while a running block has the keys", async ({ sh
 
   await keyBar.getByRole("button", { name: "Back to the command line" }).click();
   await expect(commandRow(shell)).toBeVisible();
+});
+
+test("Close in Machines and settings asks by touch before it ends a program", async ({ shell }) => {
+  await closeEverySession(shell);
+  await startShellFromTheStartScreen(shell);
+  const program = await runLine(shell, "sleep 300");
+  await pressClose(shell);
+  await expect(settings(shell)).toBeHidden();
+  await expect(minibufferSheet(shell)).toContainText("A program is running; close the session");
+  await expect(minibuffer(shell)).toBeFocused();
+  await screenshot(shell, "frame-close-asks");
+  await candidates(shell).filter({ hasText: "No" }).click();
+  await expect(minibufferSheet(shell)).toBeHidden();
+  await expect(settings(shell)).toBeHidden();
+  await expect(status(program)).toContainText("Running");
+
+  await pressClose(shell);
+  await candidates(shell).filter({ hasText: "Yes" }).click();
+  await expect(startScreen(shell)).toBeVisible();
+});
+
+test("Close in Machines and settings asks for a program of a session not on screen", async ({
+  shell,
+}) => {
+  await closeEverySession(shell);
+  await startShellFromTheStartScreen(shell);
+  await runLine(shell, "sleep 300");
+  await startFreshSession(shell);
+  await openSettings(shell);
+  const others = settings(shell)
+    .getByRole("listitem")
+    .filter({ hasNot: shell.locator("[aria-current=true]") });
+  await others.getByRole("button", { name: /^Close session on / }).click();
+  await expect(minibufferSheet(shell)).toContainText("A program is running; close the session");
+  await candidates(shell).filter({ hasText: "Yes" }).click();
+  await openSettings(shell);
+  await expect(settings(shell).getByRole("button", { name: /^Close session on / })).toHaveCount(1);
+  await closeSettings(shell);
 });
 
 test("A tap on the machine's name in the header lists the buffers", async ({ shell }) => {
@@ -347,6 +388,11 @@ async function openFile(page: Page, file: string): Promise<void> {
   await minibuffer(page).fill(file);
   await page.keyboard.press("Enter");
   await expect(textOf(page)).toBeVisible();
+}
+
+async function pressClose(page: Page): Promise<void> {
+  const drawer = await openSettings(page);
+  await drawer.getByRole("button", { name: /^Close session on / }).click();
 }
 
 function busyRing(page: Page): Locator {

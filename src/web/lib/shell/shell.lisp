@@ -5,9 +5,7 @@
 
 (define-mode 'shell-mode :label "Shell" :isolated t)
 
-(let ((map (make-keymap 'shell-ctl-x-map ctl-x-map)))
-  (define-key map "k" 'kill-session)
-  (define-key shell-mode-map "C-x" map))
+(define-key shell-mode-map "C-x" (make-keymap 'shell-ctl-x-map ctl-x-map))
 (define-key ctl-x-map "t" 'shell)
 (define-key ctl-x-map "d" 'open-directory)
 (define-key ctl-x-map "C-f" 'find-file)

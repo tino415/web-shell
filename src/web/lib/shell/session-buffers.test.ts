@@ -225,6 +225,9 @@ describe("a row of the lists", () => {
 describe("killing a session's buffer", () => {
   it("closes the session and shows the other one", async () => {
     await startWith(sessionOn(box, "s1"), sessionOn(far, "s2"));
+    const { requestId } = fake.asked("attachSession");
+    const session = sessionOn(box, "s1");
+    await fake.receive({ type: "sessionAttached", requestId, session, blocks: [] });
     void fake.editor.runCommand("kill-buffer", [fake.buffers.bufferOf("s1")!]);
     await fake.settle();
     expect(fake.asked("closeSession")).toMatchObject({ sessionId: "s1" });

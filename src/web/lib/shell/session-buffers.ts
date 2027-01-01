@@ -31,6 +31,7 @@ export class SessionBuffers {
     editor.registerBufferKind({
       kind: shellKind,
       saved: () => undefined,
+      doubtAboutKilling: (buffer) => doubtAboutClosing(sessionIdOf(buffer), this.shell),
       killed: (buffer) => void this.#closeSessionOf(buffer),
       receiveKey: (_, stroke) => {
         if (!pressOnThePage(stroke)) editor.message(`${stroke} is undefined`);
@@ -130,6 +131,12 @@ export class SessionBuffers {
     this.#closing.delete(sessionId);
     this.keepInStep();
   }
+}
+
+function doubtAboutClosing(sessionId: SessionId, shell: ShellState): string | undefined {
+  const programRuns = shell.programRunsIn(sessionId);
+  if (programRuns === undefined) return "The session is still loading; close it anyway? ";
+  return programRuns ? "A program is running; close the session anyway? " : undefined;
 }
 
 function sessionIdOf(buffer: Buffer): SessionId {

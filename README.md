@@ -91,11 +91,12 @@ the messages are buffers too. The row under the composer holds Ctrl, Alt, ESC,
 `C-x`, Command (`M-x`), Buffer (`C-x b`) and Quit, which lets go of a chord half
 typed. The same chords work on a physical keyboard, and every plain key goes
 into the command line. `C-x` therefore opens the frame's keys in the command
-line too, and Shift-Delete cuts there. `C-x k` closes the session, and asks
-first when a program runs in it, and `C-x t` opens a new one. The row hides
-while a running program has the keys, and in a shell on a screen too low for it.
-A file and a list keep it with the keyboard up, unless no line of text would fit
-beside it.
+line too, and Shift-Delete cuts there. `C-x k` closes the buffer on screen,
+whether a session, a file or a list. It asks first when a program runs in the
+session or the file has changes not saved. `C-x t` opens a new session. The row
+hides while a running program has the keys, and in a shell on a screen too low
+for it. A file and a list keep it with the keyboard up, unless no line of text
+would fit beside it.
 
 The bar on top is one line. It names the buffer, with a dot while a file has
 text not saved yet, and then its mode, or the folder of a shell, cut at its left

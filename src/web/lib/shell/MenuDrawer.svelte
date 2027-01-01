@@ -37,11 +37,13 @@
     onClose,
   }: Props = $props();
 
-  let dialog: HTMLDialogElement;
+  let dialog: HTMLDialogElement | undefined;
 
+  $effect.pre(() => {
+    if (!open && dialog?.open) dialog.close();
+  });
   $effect(() => {
-    if (open && !dialog.open) dialog.showModal();
-    if (!open && dialog.open) dialog.close();
+    if (open && !dialog?.open) dialog?.showModal();
   });
 
   const sessions = $derived(

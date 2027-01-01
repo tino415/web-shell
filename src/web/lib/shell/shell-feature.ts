@@ -82,20 +82,6 @@ function shellCommands(
       },
     },
     {
-      name: "kill-session",
-      label: "Close session",
-      doc: "Close the session on screen, asking first when a program runs in it.",
-      parameters: [],
-      run: async () => {
-        const buffer = editor.current;
-        if (buffer === undefined || !isSessionBuffer(buffer))
-          throw new LispError("user-error", "No session is on screen");
-        const doubt = doubtAboutClosing(shell);
-        if (doubt !== undefined && !(await yOrNo(editor, doubt))) return;
-        editor.kill(buffer);
-      },
-    },
-    {
       name: "open-directory",
       label: "Open a folder",
       category: "Files",
@@ -262,11 +248,6 @@ async function folderNamed(
   const directory = editor.current?.directory ?? "~";
   const folder = await resolvePathFrom(socketMachine(machines), directory, path);
   return { ...placeOf(machines, folder), followsSession: false };
-}
-
-function doubtAboutClosing({ blocks }: ShellState): string | undefined {
-  if (blocks.running.length > 0) return "A program is running; close the session anyway? ";
-  return blocks.isListed ? undefined : "The session is still loading; close it anyway? ";
 }
 
 function doubtAboutLoggingOut(

@@ -156,6 +156,10 @@ export class SessionManager {
     await session.target.closeSession(sessionId);
   }
 
+  busySessionIds(): SessionId[] {
+    return [...this.sessions].filter(([, session]) => programRunsIn(session)).map(([id]) => id);
+  }
+
   snapshot(sessionId: SessionId): SessionSnapshot {
     const session = this.sessionById(sessionId);
     const blocks = [...session.blocks.values()];
@@ -198,6 +202,7 @@ export class SessionManager {
         exited: (exit) => void this.blockExited(session, block, exit),
       },
     );
+    const wasBusy = programRunsIn(session);
     session.blocks.set(block.id, block);
     this.blockSessions.set(block.id, session);
     const summary = block.summary();
@@ -207,6 +212,7 @@ export class SessionManager {
         ? { audience: "attached", sessionId, message, requester }
         : { audience: "attached", sessionId, message },
     );
+    if (!wasBusy) this.tellWhichSessionsAreBusy();
     return summary;
   }
 
@@ -245,6 +251,7 @@ export class SessionManager {
         sessionId: session.summary.id,
         message: { type: "blockExited", block: summary },
       });
+      if (!programRunsIn(session)) this.tellWhichSessionsAreBusy();
       this.forgetOldestExitedBlocks(session);
     } else {
       this.blockSessions.delete(block.id);
@@ -253,6 +260,13 @@ export class SessionManager {
       this.recordHistory(session, summary, exit),
       sessionIsOpen ? this.refreshDirectory(session) : undefined,
     ]);
+  }
+
+  private tellWhichSessionsAreBusy(): void {
+    this.emit({
+      audience: "everyone",
+      message: { type: "busySessions", sessionIds: this.busySessionIds() },
+    });
   }
 
   private endRunningBlocks(blocks: Block[], signals: readonly BlockSignal[]): void {
@@ -333,6 +347,10 @@ export class SessionManager {
     if (!block) throw new Refusal("no such block");
     return block;
   }
+}
+
+function programRunsIn({ blocks }: Session): boolean {
+  return [...blocks.values()].some((block) => block.isRunning);
 }
 
 function errorText(error: unknown): string {

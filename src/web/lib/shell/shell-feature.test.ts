@@ -471,55 +471,133 @@ describe("logging out with text only the browser holds", () => {
   });
 });
 
-describe("C-x k in a session", () => {
-  async function pressCtrlXK() {
-    press("C-x", "k");
-    await fake.settle();
-  }
-
-  async function listBlocks() {
-    const { requestId } = fake.asked("attachSession");
-    const session = sessionOn(box, "s1");
-    await fake.receive({ type: "sessionAttached", requestId, session, blocks: [] });
-  }
-
+describe.each([
+  ["C-x k", () => press("C-x", "k")],
+  ["kill-buffer", () => void fake.editor.runCommand("kill-buffer")],
+])("%s in a session", (_, close) => {
   it("closes the session", async () => {
     await listBlocks();
-    await pressCtrlXK();
+    await closeWith(close);
     expect(fake.asked("closeSession")).toMatchObject({ sessionId: "s1" });
   });
 
   it("asks first when it is not known yet what runs in it", async () => {
-    await pressCtrlXK();
-    expect(fake.editor.minibuffer.active?.prompt).toContain(
-      "The session is still loading; close it anyway?",
+    await closeWith(close);
+    expect(fake.editor.minibuffer.active?.prompt).toBe(
+      "The session is still loading; close it anyway? (y or n) ",
     );
     expect(() => fake.asked("closeSession")).toThrow();
   });
 
-  it("asks first when a program runs in it", async () => {
+  it("asks first when a program runs in it, and closes it on yes", async () => {
+    await startProgram();
+    await closeWith(close);
+    expect(fake.editor.minibuffer.active?.prompt).toBe(programRuns);
+    expect(() => fake.asked("closeSession")).toThrow();
+    fake.editor.minibuffer.pick({ value: "y" });
+    await fake.settle();
+    expect(fake.asked("closeSession")).toMatchObject({ sessionId: "s1" });
+  });
+
+  it("asks about the program after Lisp marked the buffer as modified", async () => {
+    await startProgram();
+    fake.editor.current!.modified = true;
+    await closeWith(close);
+    expect(fake.editor.minibuffer.active?.prompt).toBe(programRuns);
+  });
+
+  it("asks about a program that started while the server was out of reach", async () => {
     await listBlocks();
-    await fake.receive({
-      type: "blockStarted",
-      block: {
-        id: "b1",
-        sessionId: "s1",
-        line: "make",
-        cwd: "/home/me",
-        startedAt: 1,
-        size: { cols: 80, rows: 24 },
-        state: { status: "running" },
-      },
-    });
-    await pressCtrlXK();
-    expect(fake.editor.minibuffer.active?.prompt).toContain(
-      "A program is running; close the session anyway?",
+    fake.loseTheServer();
+    await fake.reachTheServerAgain();
+    await fake.receive({ type: "busySessions", sessionIds: ["s1"] });
+    await closeWith(close);
+    expect(fake.editor.minibuffer.active?.prompt).toBe(programRuns);
+  });
+
+  it("leaves the program running on no", async () => {
+    await startProgram();
+    await closeWith(close);
+    fake.editor.minibuffer.pick({ value: "n" });
+    await fake.settle();
+    expect(() => fake.asked("closeSession")).toThrow();
+    expect(fake.shown).toBe("*shell* box");
+    expect(fake.shell.blocks.running).toHaveLength(1);
+  });
+});
+
+describe("kill-buffer of a shell that is not on screen", () => {
+  beforeEach(async () => {
+    fake.stop();
+    fake = await FakeShell.with([sessionOn(box, "s1"), sessionOn(far, "s2")]);
+    await startProgram();
+  });
+
+  async function killTheOther() {
+    await closeWith(
+      () => void fake.editor.runCommand("kill-buffer", [fake.buffers.bufferOf("s2")!]),
+    );
+  }
+
+  it("closes it at once when only the one on screen runs a program", async () => {
+    await fake.receive({ type: "busySessions", sessionIds: ["s1"] });
+    await killTheOther();
+    expect(fake.editor.minibuffer.active).toBeUndefined();
+    expect(fake.asked("closeSession")).toMatchObject({ sessionId: "s2" });
+  });
+
+  it("asks first when a program runs in it", async () => {
+    await fake.receive({ type: "busySessions", sessionIds: ["s1", "s2"] });
+    await killTheOther();
+    expect(fake.editor.minibuffer.active?.prompt).toBe(programRuns);
+    expect(() => fake.asked("closeSession")).toThrow();
+  });
+
+  it("asks first when it is not known yet what runs in it", async () => {
+    await killTheOther();
+    expect(fake.editor.minibuffer.active?.prompt).toBe(
+      "The session is still loading; close it anyway? (y or n) ",
     );
     expect(() => fake.asked("closeSession")).toThrow();
   });
 });
 
+const programRuns = "A program is running; close the session anyway? (y or n) ";
+
+async function closeWith(close: () => void) {
+  close();
+  await fake.settle();
+}
+
+async function listBlocks() {
+  const { requestId } = fake.asked("attachSession");
+  const session = sessionOn(box, "s1");
+  await fake.receive({ type: "sessionAttached", requestId, session, blocks: [] });
+}
+
+async function startProgram() {
+  await listBlocks();
+  await fake.receive({
+    type: "blockStarted",
+    block: {
+      id: "b1",
+      sessionId: "s1",
+      line: "make",
+      cwd: "/home/me",
+      startedAt: 1,
+      size: { cols: 80, rows: 24 },
+      state: { status: "running" },
+    },
+  });
+}
+
 describe("the keys of a session's buffer", () => {
+  it("may differ behind C-x from the keys of the other buffers", async () => {
+    await fake.editor.load(`(define-key shell-mode-map "C-x k" 'shell)`, "init.lisp");
+    const { globalMap } = fake.editor;
+    expect(globalMap.lookup(["C-x", "k"])).toMatchObject({ command: "kill-buffer" });
+  });
+
   it("leaves every plain key to the command line", () => {
     for (const key of ["a", "RET", "TAB", "<up>", "C-a", "C-r"]) {
       expect(fake.editor.keys.pressFromKeyboard(key), key).not.toBe("handled");
