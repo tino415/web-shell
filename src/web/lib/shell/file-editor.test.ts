@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import type { DirectoryReading } from "../../../shared/files";
 import type { TextReading } from "../../../shared/text-files";
 import type { SessionStore } from "../kernel";
+import { intern } from "../lisp";
 import { TextBuffer } from "../text";
 import * as textBuffers from "../text/text-buffers";
 import { box, FakeShell, far, sessionOn } from "./fake-shell";
@@ -42,8 +43,8 @@ async function answerBrowse(): Promise<void> {
 }
 
 describe("the editor of files", () => {
-  it("brings the view of a text buffer", () => {
-    expect(Object.keys(files.views)).toEqual(["text"]);
+  it("brings the views of a text buffer", () => {
+    expect(Object.keys(files.views)).toEqual(["text", "diagram"]);
   });
 
   describe("while the files of the last visit come back", () => {
@@ -337,5 +338,54 @@ describe("text kept over a reload", () => {
     await restoring;
     expect(fake.editor.bufferVisiting("/far:/x") !== undefined).toBe(isOpen);
     expect(stored()).toHaveLength(1);
+  });
+
+  describe("in the init file shown as a diagram", () => {
+    const path = "/home/me/.config/web-shell/init.lisp";
+    const init = { name: "init.lisp", mode: "init-diagram-mode", path, point: 0 };
+
+    function storingBehindAnother(entry: object): SessionStore {
+      const other = { name: "draft", mode: "text-mode", point: 0, text: "draft" };
+      const buffers = [other, entry].map((each) => ({ kind: "text", saved: each }));
+      localStorage.setItem("web-shell.buffers", JSON.stringify({ buffers, current: 0 }));
+      return new SavedBuffers();
+    }
+
+    function initBuffer() {
+      return fake.editor.bufferVisiting(path)!;
+    }
+
+    it.each([
+      ["its text from disk", {}, "(on-disk)"],
+      ["its unsaved text", { text: "(unsaved)", modifiedMs: 5 }, "(unsaved)"],
+    ])("comes back as one with %s", async (_, unsaved, expected) => {
+      await startWith(storingBehindAnother({ ...init, ...unsaved }));
+      const restoring = fake.editor.restoreSession();
+      await answerRead({ done: true, text: "(on-disk)", modifiedMs: 5 });
+      await restoring;
+      expect(fake.shown).toBe("draft");
+      expect(initBuffer()).toMatchObject({ view: "diagram", mode: "init-diagram-mode" });
+      expect((initBuffer().content as TextBuffer).text()).toBe(expected);
+      fake.editor.show(initBuffer());
+      const row = fake.editor.touchRow.map(({ label }) => label);
+      expect(row.slice(0, 2)).toEqual(["Load", "Text"]);
+      await fake.editor.runCommand("diagram-show-text");
+      expect(initBuffer()).toMatchObject({ view: "text", mode: "init-file-mode" });
+    });
+  });
+
+  it("brings the style back that was used last", async () => {
+    localStorage.clear();
+    await startWith();
+    await fake.editor.runCommand("diagram-cycle-style");
+    await fake.editor.runCommand("diagram-cycle-style");
+    await startWith();
+    expect(fake.editor.lisp.variable("diagram-style")).toBe(intern("tree"));
+  });
+
+  it("has the style flow when what is stored is not a style", async () => {
+    localStorage.setItem("web-shell.diagram-style", "nonsense");
+    await startWith();
+    expect(fake.editor.lisp.variable("diagram-style")).toBe(intern("flow"));
   });
 });

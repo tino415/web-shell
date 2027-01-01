@@ -1,3 +1,4 @@
+import { diagramFeature, openDiagram, textModeBehind } from "../diagram";
 import { fileNameReader } from "../files/file-name-reader";
 import type { Buffer, BufferKind, BufferView, Editor } from "../kernel";
 import { LispError } from "../lisp/contract";
@@ -44,7 +45,9 @@ export async function installFileEditor(
 ): Promise<FileEditor> {
   const machine = socketMachine(machines);
   const feature = textFeature({ machine });
+  const diagram = diagramFeature();
   await feature.install(editor);
+  await diagram.install(editor);
   const { loadAtStart } = installInitFile({ editor, machine });
   editor.registerParameterReader(
     "file",
@@ -55,7 +58,7 @@ export async function installFileEditor(
     runOnceBack(editor, name, waitForTheFiles);
   editor.registerBufferKind(keepingUnsavedText(editor, machine));
   return {
-    views: feature.views ?? {},
+    views: { ...feature.views, ...diagram.views },
     open: async (path, isStillWanted) => {
       await filesAreBack;
       return isStillWanted() && openExisting({ editor, machine }, path, isStillWanted);
@@ -154,13 +157,22 @@ function keepingUnsavedText(editor: Editor, machine: MachineClient): BufferKind 
   return {
     ...kind,
     restore: async (entry) => {
-      const { path, text, modifiedMs } = entry as Partial<SavedText>;
-      if (text === undefined) return untilConnected.restore!(entry);
-      const restored = await kind.restore!(entry);
-      if (restored && path !== undefined) putUnsavedText(restored, text, modifiedMs);
+      const saved = entry as Partial<SavedText>;
+      const textMode = textModeBehind(saved.mode);
+      if (textMode === undefined) return restoreText(saved);
+      const restored = await restoreText({ ...saved, mode: textMode });
+      if (restored) openDiagram(editor, restored);
       return restored;
     },
   };
+
+  async function restoreText(saved: Partial<SavedText>): Promise<Buffer | undefined> {
+    const { path, text, modifiedMs } = saved;
+    if (text === undefined) return untilConnected.restore!(saved);
+    const restored = await kind.restore!(saved);
+    if (restored && path !== undefined) putUnsavedText(restored, text, modifiedMs);
+    return restored;
+  }
 }
 
 function putUnsavedText(buffer: Buffer, saved: string, modifiedMs: number | undefined): void {

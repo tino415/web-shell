@@ -379,6 +379,7 @@ async function visitPath({ editor, buffer, text }: TextTarget, path: string): Pr
   if (keepsItsName) return;
   const language = languageOfPath(path);
   buffer.mode = language.mode;
+  buffer.view = "text";
   await loadLanguage(text, language);
 }
 

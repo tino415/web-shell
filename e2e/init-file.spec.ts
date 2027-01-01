@@ -1,13 +1,25 @@
 import type { Locator, Page } from "@playwright/test";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
+import {
+  answers,
+  echo,
+  initFile,
+  keyRow,
+  load,
+  nameInHeader,
+  openInitFile,
+  ownButtons,
+  question,
+  reload,
+  removeTheInitFile,
+  textOf,
+  writeInitFile,
+} from "./init-file-steps";
 import {
   addVirtualAuthenticator,
   block,
-  connectionStatus,
   enroll,
   expect,
-  homeOfTheAccount,
   openMenu,
   output,
   runLine,
@@ -16,9 +28,6 @@ import {
   swipe,
   test,
 } from "./support";
-
-const folder = join(homeOfTheAccount(), ".config/web-shell");
-const file = join(folder, "init.lisp");
 
 test.beforeEach(removeTheInitFile);
 test.afterEach(removeTheInitFile);
@@ -38,7 +47,7 @@ test("The menu's example becomes a command of your own", async ({ shell }) => {
   await shell.getByTestId("minibuffer-input").fill("y");
   await shell.getByTestId("minibuffer-accept").click();
   await expect(echo(shell)).toHaveText("Init file loaded");
-  expect(readFileSync(file, "utf8")).toContain("disk-space");
+  expect(readFileSync(initFile, "utf8")).toContain("disk-space");
 
   await keyRow(shell).getByRole("button", { name: "Command" }).click();
   await shell.getByTestId("minibuffer-input").fill("disk");
@@ -69,7 +78,9 @@ test("A mistake is said with its line, and the menu leads to it", async ({ shell
   await shell.keyboard.type(";");
   await load(shell);
   await expect(echo(shell)).toHaveText("Init file loaded");
-  expect(readFileSync(file, "utf8")).toBe('(defvar above t)\n\n;(define-kye ctl-x-map "j" nil)\n');
+  expect(readFileSync(initFile, "utf8")).toBe(
+    '(defvar above t)\n\n;(define-kye ctl-x-map "j" nil)\n',
+  );
 
   await expect(colouredWords(shell).first()).toBeVisible();
   await reload(shell);
@@ -162,62 +173,10 @@ function ownButton(page: Page): Locator {
   return keyRow(page).getByRole("button", { name: "Own" });
 }
 
-function removeTheInitFile(): void {
-  rmSync(folder, { recursive: true, force: true });
-}
-
-function writeInitFile(text: string): void {
-  mkdirSync(folder, { recursive: true });
-  writeFileSync(file, text);
-}
-
-async function reload(page: Page): Promise<void> {
-  await page.reload();
-  await expect(connectionStatus(page)).toHaveText("Connected");
-}
-
-async function openInitFile(page: Page): Promise<void> {
-  const menu = await openMenu(page);
-  await menu.getByRole("button", { name: "Init file" }).click();
-  await expect(nameInHeader(page)).toHaveText("init.lisp");
-}
-
-async function load(page: Page): Promise<void> {
-  await keyRow(page).locator('[data-command="load-init-file"]').click();
-}
-
-function question(page: Page): Locator {
-  return page.getByTestId("minibuffer");
-}
-
-function answers(page: Page): Locator {
-  return page.getByRole("listbox", { name: "Candidates" }).getByRole("option");
-}
-
-function keyRow(page: Page): Locator {
-  return page.getByRole("toolbar", { name: "Commands" });
-}
-
-function ownButtons(page: Page): Locator {
-  return keyRow(page).locator("button:not(.sticky)");
-}
-
-function echo(page: Page): Locator {
-  return page.getByTestId("echo-area");
-}
-
 function busyRing(page: Page): Locator {
   return page.getByRole("banner").getByRole("img", { name: "Busy" });
 }
 
-function textOf(page: Page): Locator {
-  return page.getByTestId("text-view").locator(".cm-content");
-}
-
 function colouredWords(page: Page): Locator {
   return textOf(page).locator(".cm-line span[class]");
-}
-
-function nameInHeader(page: Page): Locator {
-  return page.getByRole("banner").getByRole("heading", { level: 1 });
 }

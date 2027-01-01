@@ -1,7 +1,10 @@
 import * as svelte from "svelte";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { ApiRoutes } from "../../../shared/protocol";
+import { diagramFeature } from "../diagram";
+import { diagramController } from "../diagram/diagram-controller.svelte";
 import { startEditor, type Editor } from "../kernel";
+import { intern } from "../lisp";
 import { textFeature } from "../text";
 import { createFakeMachine, refuse, type FakeMachine } from "../text/fake-machine";
 import { restoreText } from "../text/text-kind";
@@ -75,7 +78,7 @@ let loadAtStart: () => Promise<StartOfTheFile>;
 beforeEach(async () => {
   disk = new Disk();
   const { machine } = disk.server;
-  editor = await startEditor({}, [textFeature({ machine })]);
+  editor = await startEditor({}, [textFeature({ machine }), diagramFeature()]);
   context = { editor, machine };
   localStorage.clear();
   ({ loadAtStart } = installInitFile(context));
@@ -458,5 +461,62 @@ describe("the start of the app", () => {
     await Promise.all([loadAtStart(), findFile(context, "/srv/other.lisp")]);
     expect(editor.lisp.isBound("mine")).toBe(true);
     expect(editor.lisp.isBound("other")).toBe(false);
+  });
+});
+
+describe("the init file as a diagram", () => {
+  async function openAsDiagram(text: string): Promise<void> {
+    disk.put(path, text);
+    await editor.runCommand("edit-init-file");
+    await editor.runCommand("diagram-show");
+  }
+
+  it("stays one when the menu's row opens it again", async () => {
+    await openAsDiagram("(one)");
+    await editor.runCommand("edit-init-file");
+    expect(editor.current).toMatchObject({ path, view: "diagram", mode: "init-diagram-mode" });
+  });
+
+  it("has Load first in both rows, and the way to the other one after it", async () => {
+    await openAsDiagram("(one)");
+    expect(editor.touchRow.slice(0, 2).map(({ label }) => label)).toEqual(["Load", "Text"]);
+    await editor.runCommand("diagram-show-text");
+    expect(editor.touchRow.slice(0, 3).map(({ label }) => label)).toEqual([
+      "Load",
+      "Diagram",
+      "TAB",
+    ]);
+  });
+
+  it("selects the step on the line of a mistake outside any command", async () => {
+    await openAsDiagram(mistake);
+    await editor.runCommand("load-init-file");
+    expect(editor.echo).toBe("init.lisp:3: Symbol's function definition is void: define-kye");
+    const { selectedStep } = diagramController(editor, editor.current!);
+    expect(selectedStep?.head).toBe("define-kye");
+    expect(editor.current).toMatchObject({ view: "diagram", mode: "init-diagram-mode" });
+  });
+
+  it("is not loaded from a copy of it", async () => {
+    await openAsDiagram("(defvar mine t)");
+    disk.folders.add("/srv");
+    const target = { editor, buffer: editor.current!, text: shownText() };
+    await writeFile(context, target, "/srv/init.lisp");
+    expect(editor.current).toMatchObject({ view: "diagram", mode: "init-diagram-mode" });
+    await editor.runCommand("load-init-file");
+    expect(editor.echo).toBe(`Load runs ${path}, not this copy of it.`);
+    expect(editor.lisp.isBound("mine")).toBe(false);
+  });
+});
+
+describe("the diagram style", () => {
+  const styleNow = () => editor.lisp.variable("diagram-style");
+
+  it("gives way to the one the init file sets", async () => {
+    await editor.runCommand("diagram-cycle-style");
+    expect(styleNow()).toBe(intern("blocks"));
+    disk.put(path, "(setq diagram-style 'tree)");
+    await loadAtStart();
+    expect(styleNow()).toBe(intern("tree"));
   });
 });
