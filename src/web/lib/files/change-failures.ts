@@ -3,7 +3,7 @@ export interface Failure {
   why: string;
 }
 
-const shellSaysWhy = "The shell says why.";
+export const shellSaysWhy = "The shell says why.";
 const listIsFresh = "Files shows what is there now.";
 
 export const lineNotTaken: Failure = {

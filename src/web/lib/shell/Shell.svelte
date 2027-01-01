@@ -6,6 +6,7 @@
   import { fetchAuthState, logOut } from "../auth/auth-api";
   import { openBrowserSocket, websocketUrl } from "../connection/browser-socket";
   import { Connection } from "../connection/connection";
+  import { filesFeature } from "../files";
   import { forgetFolders } from "../files/recent-folders";
   import { startEditor, type Editor, type Feature } from "../kernel";
   import { listsFeature } from "../lists";
@@ -57,6 +58,13 @@
     whileChangingOnDisk,
   });
   const lists = listsFeature();
+  const files = filesFeature({
+    shell,
+    filesInEditor,
+    openInEditor,
+    showBlock: (blockId) => screen?.showBlockOfFiles(blockId),
+    onChanged: () => screen?.reloadRecent(),
+  });
   const app: Feature = {
     name: "app",
     install: async (editor) =>
@@ -73,6 +81,7 @@
     onSlideList: chooseSlideList,
     onNotifications: chooseNotifications,
     onOpenFolder: (folder) => screen?.openFolder(folder),
+    onManageFiles: (wanted) => files.manage(wanted),
     onOpenSettings: () => screen?.openSettings(),
     onRunLine: (line) => screen?.runInShell(line),
     onInsertLine: (line) => screen?.insertInShell(line),
@@ -109,9 +118,12 @@
     window.addEventListener("online", reconnect);
     document.addEventListener("visibilitychange", reconnectWhenShown);
     connection.start();
-    fileEditorLoaded = startEditor({ session: saved, writeClipboard }, [lists, sessions, app]).then(
-      loadFileEditor,
-    );
+    fileEditorLoaded = startEditor({ session: saved, writeClipboard }, [
+      lists,
+      files,
+      sessions,
+      app,
+    ]).then(loadFileEditor);
     const keepBuffers = () => buffers?.editor.keepSession();
     const stopKeeping = keepBuffersWhenPageLeaves({ keepSession: keepBuffers });
     const stopFollowingLogOut = saved.followLogOutInAnotherTab();
@@ -256,9 +268,10 @@
       bind:this={screen}
       {buffers}
       {awaited}
-      views={{ ...lists.views, ...fileEditor?.views }}
+      views={{ ...lists.views, ...files.views, ...fileEditor?.views }}
       {openInEditor}
       {filesInEditor}
+      onManage={(wanted) => files.manage(wanted)}
       {shell}
       {connection}
       {update}

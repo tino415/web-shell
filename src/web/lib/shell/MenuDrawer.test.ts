@@ -83,6 +83,7 @@ beforeEach(async () => {
       onSlideList,
       onNotifications,
       onOpenFolder: () => undefined,
+      onManageFiles: () => undefined,
       fileEditorLoaded: async () => true,
       onOpenSettings: () => undefined,
       onRunLine: () => undefined,

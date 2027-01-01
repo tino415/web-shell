@@ -106,7 +106,7 @@ describe("a new folder", () => {
   it("is made by one line with its whole path, and told about once it is there", async () => {
     await submit(" old notes ");
     expect(shell.lines).toEqual([`mkdir -- '${app}/old notes'`]);
-    expect(change.panel).toMatchObject({ shows: "running", doing: "Making", name: "old notes" });
+    expect(change.panel).toMatchObject({ shows: "running", doing: "Making", names: ["old notes"] });
     expect(onEnded).not.toHaveBeenCalled();
     shell.folders.add(`${app}/old notes`);
     shell.exits(0);
@@ -277,7 +277,11 @@ describe("a rename", () => {
   it("is one line with both whole paths, and told about once the disk shows it", async () => {
     await submit("ideas.md ");
     expect(shell.lines).toEqual([`mv -nT -- ${app}/notes.md ${app}/ideas.md`]);
-    expect(change.panel).toMatchObject({ shows: "running", doing: "Renaming", name: "notes.md" });
+    expect(change.panel).toMatchObject({
+      shows: "running",
+      doing: "Renaming",
+      names: ["notes.md"],
+    });
     moves("ideas.md");
     shell.exits(0);
     await settle();
@@ -457,7 +461,7 @@ describe("a delete", () => {
     await settle();
     await confirm();
     expect(shell.lines).toEqual([`rm -rf -- ${app}/build`]);
-    expect(change.panel).toMatchObject({ shows: "running", doing: "Deleting", name: "build" });
+    expect(change.panel).toMatchObject({ shows: "running", doing: "Deleting", names: ["build"] });
     shell.folders.clear();
     shell.exits(0);
     await settle();
@@ -557,7 +561,7 @@ describe("a change whose panel is put away", () => {
   it("goes on, and lets no second one start", async () => {
     expect(change.panel).toBeUndefined();
     change.askForAFolderName(folder());
-    expect(change.panel).toMatchObject({ shows: "running", name: "notes" });
+    expect(change.panel).toMatchObject({ shows: "running", names: ["notes"] });
     shell.folders.add(`${app}/notes`);
     shell.exits(0);
     await settle();

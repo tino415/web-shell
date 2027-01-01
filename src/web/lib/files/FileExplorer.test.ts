@@ -15,6 +15,7 @@ import { plainOutput } from "../output/rendered-output";
 import { ShellState } from "../shell/shell-state.svelte";
 import type { OpenFile } from "../text/file-commands";
 import FileExplorer from "./FileExplorer.svelte";
+import type { ThisFolder } from "./files-to-manage";
 import type { FolderToOpen } from "./folder-to-open";
 import { recallFolders } from "./recent-folders";
 
@@ -49,6 +50,7 @@ let onClose: () => void;
 let onEdit: Mock<(path: string, isStillWanted: () => boolean) => Promise<boolean>>;
 let onAddWord: Mock<(word: string) => boolean>;
 let onShowBlock: Mock<(blockId: string) => void>;
+let onManage: Mock<(wanted: ThisFolder) => void>;
 let onChanged: Mock<() => void>;
 let openInEditor: OpenFile[];
 let openOn: (folder: FolderToOpen) => Promise<void>;
@@ -81,6 +83,7 @@ beforeEach(async () => {
   onEdit = vi.fn(async () => false);
   onAddWord = vi.fn(() => true);
   onShowBlock = vi.fn();
+  onManage = vi.fn();
   onChanged = vi.fn();
   openInEditor = [];
   HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
@@ -97,6 +100,7 @@ beforeEach(async () => {
     onClose,
     onAddWord,
     onShowBlock,
+    onManage,
     onChanged,
     filesInEditor: {
       openAt: async () => openInEditor,
@@ -820,7 +824,7 @@ describe("spaces in names", () => {
     await fireEvent.click(entryButtons()[0]!);
     const crumb = within(screen.getByRole("navigation", { name: "Folder" }))
       .getAllByRole("button")
-      .at(-1)!;
+      .at(-2)!;
     expect(spacesMarkedIn(crumb)).toEqual([" ", "  "]);
   });
 });
@@ -972,6 +976,40 @@ describe("the dots on a row", () => {
     await tap("More for notes.md");
     await tap("Close");
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "More for notes.md" }));
+  });
+});
+
+describe("the way into the full screen", () => {
+  it("is at the end of the path row, with the folder and the Hidden choice", async () => {
+    await answerWith(entry("notes.md"));
+    await tap("Hidden");
+    await tap("Manage files");
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(onManage).toHaveBeenCalledExactlyOnceWith({
+      show: "thisFolder",
+      targetId: "local",
+      path: directory,
+      showsHidden: true,
+      marked: undefined,
+    });
+  });
+
+  it("is a row in the panel of an entry, which it names", async () => {
+    await answerWith(entry("notes.md"));
+    await tap("More for notes.md");
+    await tap("Move, copy or mark more…");
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(onManage).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ path: directory, marked: "notes.md" }),
+    );
+  });
+
+  it("is not offered for an entry that is left to the shell", async () => {
+    await answerWith();
+    await tap("Up one folder");
+    await answerWith(entry("web-shell", "directory"));
+    await tap("More for web-shell");
+    expect(screen.queryByRole("button", { name: "Move, copy or mark more…" })).toBeNull();
   });
 });
 

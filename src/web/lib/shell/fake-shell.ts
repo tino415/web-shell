@@ -2,6 +2,8 @@ import type { TargetSummary } from "../../../shared/machine";
 import type { ClientMessage, ServerMessage, SessionSummary } from "../../../shared/protocol";
 import { Connection } from "../connection/connection";
 import { FakeSockets, type FakeSocket } from "../connection/fake-socket";
+import { filesFeature } from "../files";
+import type { FilesInEditor } from "../files/entry-change.svelte";
 import { startEditor, type Editor, type SessionStore } from "../kernel";
 import { listsFeature } from "../lists";
 import { plainOutput } from "../output/rendered-output";
@@ -28,6 +30,11 @@ interface Surroundings {
   remembered?: string | "none";
   tapped?: string;
 }
+
+const noFilesInEditor: FilesInEditor = {
+  openAt: async () => [],
+  whileChanging: async (_targetId, _paths, change) => void (await change()),
+};
 
 class FakeMemory implements SessionMemory {
   readonly written: (string | undefined)[] = [];
@@ -79,8 +86,16 @@ export class FakeShell {
     socket.open();
     socket.receive({ type: "ready", user: "me", targets, sessions });
     let buffers: SessionBuffers | undefined;
+    const files = filesFeature({
+      shell,
+      filesInEditor: noFilesInEditor,
+      openInEditor: async () => false,
+      showBlock: () => undefined,
+      onChanged: () => undefined,
+    });
     const editor = await startEditor({ session }, [
       listsFeature(),
+      files,
       shellFeature({
         shell,
         connection,
@@ -88,6 +103,7 @@ export class FakeShell {
         onSlideList: () => undefined,
         onNotifications: async () => undefined,
         onOpenFolder: () => undefined,
+        onManageFiles: (wanted) => files.manage(wanted),
         onOpenSettings: () => undefined,
         onRunLine: () => undefined,
         onInsertLine: () => undefined,

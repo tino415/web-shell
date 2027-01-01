@@ -3,9 +3,10 @@
 
   interface Props {
     explorer: FileExplorerState;
+    isHeld?: boolean;
   }
 
-  let { explorer }: Props = $props();
+  let { explorer, isHeld = false }: Props = $props();
 
   const opened = $derived(explorer.listing.shows === "entries");
 
@@ -19,6 +20,7 @@
     type="button"
     class="ending"
     aria-pressed={ending === explorer.ending}
+    disabled={isHeld}
     onclick={() => toggle(ending)}
   >
     {opened ? `${ending} ${count}` : ending}
@@ -38,6 +40,10 @@
     font-family: var(--font-mono);
     font-size: 0.8125rem;
     cursor: pointer;
+  }
+
+  .ending:disabled {
+    cursor: default;
   }
 
   .ending[aria-pressed="true"] {

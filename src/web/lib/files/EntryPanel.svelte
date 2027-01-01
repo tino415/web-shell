@@ -7,15 +7,25 @@
   import { holdsWords, kindWords, metaOf } from "./entry-format";
   import FileName from "./FileName.svelte";
   import { nameInAField } from "./new-name";
+  import {
+    keepThemLabel,
+    markMoreLabel,
+    questionAbout,
+    theEntries,
+    thereIsNoUndo,
+    whatHappensInTheEditor as whatHappensToSeveralOpen,
+    whatTheFoldersHold,
+  } from "./several-sentences";
 
   interface Props {
     change: EntryChange;
     panel: ChangePanel;
     home: string | undefined;
     onShowBlock(blockId: BlockId): void;
+    onMarkMore?(name: string): void;
   }
 
-  let { change, panel, home, onShowBlock }: Props = $props();
+  let { change, panel, home, onShowBlock, onMarkMore }: Props = $props();
 
   const id = $props.id();
   const { usable, why } = $derived(change.nameCheck);
@@ -46,6 +56,20 @@
   }
 </script>
 
+{#snippet what(names: readonly string[])}
+  {const words = $derived(theEntries(names))}
+  {#if names.length === 1}<code><FileName name={words} /></code>{:else}{words}{/if}
+{/snippet}
+
+{#snippet shownOrClosed(blockId: BlockId | undefined)}
+  <div class="choices">
+    {#if blockId !== undefined}
+      <button type="button" onclick={() => onShowBlock(blockId)}>Show it</button>
+    {/if}
+    <button type="button" onclick={() => change.putAway()} {@attach takeFocus}>Close</button>
+  </div>
+{/snippet}
+
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="scrim" onclick={() => change.putAway()}></div>
 <section class="panel" role="group" aria-labelledby="{id}-title">
@@ -68,6 +92,10 @@
     </div>
     {#if whyNot !== undefined}
       <p class="why">{whyNot}</p>
+    {:else if onMarkMore}
+      <button type="button" class="onward" onclick={() => onMarkMore(entry.name)}>
+        {markMoreLabel}
+      </button>
     {/if}
     <div class="choices">
       <button
@@ -155,12 +183,52 @@
       </button>
       <button type="button" onclick={() => change.putAway()} {@attach takeFocus}>Keep it</button>
     </div>
+  {:else if panel.shows === "severalQuestion"}
+    {const { marked, holds, open } = $derived(panel)}
+    {const question = $derived(questionAbout(marked.entries, shownPath(marked.folder)))}
+    {const held = $derived(whatTheFoldersHold(marked.entries, holds))}
+    {const inTheEditor = $derived(whatHappensToSeveralOpen(open ?? []))}
+    <div>
+      <h3 id="{id}-title">{question.asks}</h3>
+      <div class="where"><FileName name={question.where} /></div>
+    </div>
+    <ul class="these">
+      {#each question.names as name (name)}
+        <li><code><FileName {name} /></code></li>
+      {/each}
+      {#if question.rest}
+        <li class="rest">{question.rest}</li>
+      {/if}
+    </ul>
+    {#if held}
+      <p class={["holds", { calm: holds === "counting" }]} aria-live="polite">{held}</p>
+    {/if}
+    {#if question.links}
+      <p><FileName name={question.links} /></p>
+    {/if}
+    {#if inTheEditor}
+      <p>{inTheEditor}</p>
+    {/if}
+    <p class="calm">{thereIsNoUndo}</p>
+    <div class="choices">
+      <button
+        type="button"
+        class="deletes"
+        disabled={!change.isQuestionComplete}
+        onclick={() => void change.confirmDelete()}
+      >
+        {question.confirms}
+      </button>
+      <button type="button" onclick={() => change.putAway()} {@attach takeFocus}>
+        {keepThemLabel}
+      </button>
+    </div>
   {:else if panel.shows === "running"}
     <h3 id="{id}-title" tabindex="-1" {@attach takeFocus}>
       {#if panel.isSlow}
-        Still {panel.doing.toLowerCase()} <code><FileName name={panel.name} /></code>.
+        Still {panel.doing.toLowerCase()} {@render what(panel.names)}.
       {:else}
-        {panel.doing} <code><FileName name={panel.name} /></code>…
+        {panel.doing} {@render what(panel.names)}…
       {/if}
     </h3>
     {#if panel.isSlow}
@@ -173,16 +241,21 @@
         <button type="button" onclick={() => change.putAway()}>Close</button>
       </div>
     {/if}
+  {:else if panel.shows === "report"}
+    {const { blockId } = $derived(panel)}
+    <h3 id="{id}-title">{panel.heading}</h3>
+    {#each panel.lines as line (line)}
+      <p class="stayed"><FileName name={line} /></p>
+    {/each}
+    <p class="calm">{panel.why}</p>
+    {@render shownOrClosed(blockId)}
   {:else}
     {const { blockId } = $derived(panel)}
     <h3 id="{id}-title"><FileName name={panel.heading} /></h3>
-    <p>{panel.why}</p>
-    <div class="choices">
-      {#if blockId !== undefined}
-        <button type="button" onclick={() => onShowBlock(blockId)}>Show it</button>
-      {/if}
-      <button type="button" onclick={() => change.putAway()} {@attach takeFocus}>Close</button>
-    </div>
+    {#if panel.why}
+      <p>{panel.why}</p>
+    {/if}
+    {@render shownOrClosed(blockId)}
   {/if}
 </section>
 
@@ -240,6 +313,32 @@
     margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-2)) 0 0;
     border: 0;
     background: none;
+  }
+
+  .onward {
+    min-block-size: 48px;
+    margin-inline-end: 56px;
+    padding: 0 var(--space-3);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius);
+    background: var(--color-raised);
+    text-align: start;
+  }
+
+  .these {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: 0.9375rem;
+    overflow-wrap: anywhere;
+  }
+
+  .these .rest {
+    color: var(--color-muted);
+  }
+
+  .stayed {
+    overflow-wrap: anywhere;
   }
 
   .where {

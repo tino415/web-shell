@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { FilesOnAFakeDisk } from "../files/files-on-a-fake-disk";
 import { keepBuffersWhenPageLeaves, SavedBuffers } from "./saved-buffers";
 
 const session = { buffers: [{ kind: "text", saved: { path: "/notes" } }], current: 0 };
@@ -110,6 +111,19 @@ describe("the saved buffers of two tabs", () => {
     first.save(holding(draftOf("mine")));
     second.save(holding(clean, other));
     expect(new SavedBuffers().load()).toEqual(holding(draftOf("mine"), other));
+  });
+
+  it("keep both a draft and a Files buffer on the folder the draft is named after", async () => {
+    const on = new FilesOnAFakeDisk();
+    on.shell.disk.holds("/notes", []);
+    await on.install();
+    on.manage({ show: "thisFolder", targetId: "local", path: "/notes" });
+    const files = { kind: "files", saved: on.kindOfBuffer().saved!(on.buffer) };
+    expect(files.saved).not.toHaveProperty("path");
+    const [first, second] = [openTab(), openTab()];
+    first.save(holding(draftOf("mine")));
+    second.save(holding(files));
+    expect(new SavedBuffers().load()).toEqual(holding(files, draftOf("mine")));
   });
 
   it("forget it once its own tab saved the file", () => {

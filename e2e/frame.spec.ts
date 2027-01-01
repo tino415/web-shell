@@ -412,6 +412,7 @@ test("Each row of the menu shows its key and runs its command", async ({ shell }
     /^Run a command\s*M-x$/,
     /^Open a file\s*C-x C-f$/,
     /^Open a folder\s*C-x d$/,
+    /^Manage files\s*C-x C-j$/,
     /^New shell\s*C-x t$/,
     /^Buffers\s*C-x C-b$/,
     /^Close this buffer\s*C-x k$/,
