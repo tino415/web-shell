@@ -99,6 +99,16 @@ describe("the buffer of a machine's files", () => {
     expect(on.files.marks).toEqual(["notes.txt", "todo.txt"]);
   });
 
+  it("reads its folder again when it comes back, and keeps the marks", async () => {
+    mark(notes, todo);
+    on.shell.disk.remove(app, "todo.txt");
+    on.shell.disk.put(app, file("new.txt"));
+    on.manage({ show: "whatIsThere", targetId: "local", folderWhenThereIsNone: docs });
+    await settle();
+    expect(rowNamed("new.txt")).toBeDefined();
+    expect(on.files.marks).toEqual(["notes.txt"]);
+  });
+
   it("opens on the folder on screen when there was none", async () => {
     on.editor.kill(on.buffer);
     on.manage({ show: "whatIsThere", targetId: "local", folderWhenThereIsNone: docs });
@@ -142,7 +152,27 @@ describe("the buffer of a machine's files", () => {
   });
 });
 
+describe("a restore that comes late", () => {
+  it("leaves the folder and the marks of a buffer that is open already", async () => {
+    mark(notes);
+    await on.kindOfBuffer().restore!({ targetId: "local", folder: docs });
+    await settle();
+    expect(on.files.explorer.path).toBe(app);
+    expect(on.files.marks).toEqual(["notes.txt"]);
+  });
+});
+
 describe("marking", () => {
+  it("outlasts a refresh that could not read the folder", async () => {
+    mark(notes, todo);
+    on.shell.disk.unopened.set(app, "notConnected");
+    await on.files.refresh();
+    on.shell.disk.unopened.clear();
+    await on.files.refresh();
+    await settle();
+    expect(on.files.marks).toEqual(["notes.txt", "todo.txt"]);
+  });
+
   it("goes on with a tap anywhere on a row once something is marked", () => {
     mark(notes);
     on.files.tap(rowNamed("build"));
@@ -302,7 +332,58 @@ describe("carrying", () => {
   });
 });
 
+describe("the end of a change", () => {
+  beforeEach(async () => {
+    mark(notes);
+    on.files.carry("move");
+    await walkTo(docs);
+    await moveHere();
+  });
+
+  it("is told in the message line when another buffer is on screen", async () => {
+    const files = on.files;
+    on.editor.show(
+      on.editor.createBuffer({ kind: "text", name: "other", mode: "text-mode", content: "" }),
+    );
+    on.shell.disk.move("notes.txt", app, docs);
+    await endWith(0);
+    expect(on.editor.echo).toBe("Moved notes.txt to ~/docs.");
+    expect(files.said.words).toBe("Moved notes.txt to ~/docs.");
+  });
+
+  it("has Show it open the shell the line ran in", async () => {
+    await endWith(1);
+    on.shell.sessions = [...on.shell.sessions, { ...on.shell.sessions[0]!, id: "s2" }];
+    on.shell.sessionId = "s2";
+    await on.files.showBlock("b1");
+    expect(on.shell.sessionId).toBe("s1");
+    expect(showBlock).toHaveBeenCalledWith("b1");
+  });
+
+  it("has no Show it once the shell the line ran in has ended", async () => {
+    await endWith(1);
+    expect(on.files.canShowTheBlock).toBe(true);
+    on.shell.sessions = [];
+    expect(on.files.canShowTheBlock).toBe(false);
+  });
+});
+
 describe("a tap on a file", () => {
+  it("is no longer wanted once another buffer is on screen", async () => {
+    on.files.tap(rowNamed("notes.txt"));
+    await settle();
+    const [, isStillWanted] = openInEditor.mock.calls[0] as unknown as [string, () => boolean];
+    openInEditor.mockReturnValueOnce(new Promise(() => undefined));
+    on.files.tap(rowNamed("todo.txt"));
+    const isTheSecondWanted = openInEditor.mock.calls[1] as unknown as [string, () => boolean];
+    expect(isStillWanted()).toBe(false);
+    expect(isTheSecondWanted[1]()).toBe(true);
+    on.editor.show(
+      on.editor.createBuffer({ kind: "text", name: "other", mode: "text-mode", content: "" }),
+    );
+    expect(isTheSecondWanted[1]()).toBe(false);
+  });
+
   it("opens the editor, and the reader where the editor cannot take it", async () => {
     on.files.tap(rowNamed("notes.txt"));
     await settle();

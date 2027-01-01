@@ -48,6 +48,7 @@ export interface PartsOfFiles {
 export interface BufferOfFiles {
   followsTo(folder: string): void;
   isKilled(): boolean;
+  isOnScreen(): boolean;
   tellInTheMessageLine(says: string): void;
 }
 
@@ -132,6 +133,14 @@ export class FilesContent {
     );
   }
 
+  get blockGoingOn(): BlockId | undefined {
+    return this.change.panel === undefined ? this.change.running?.blockId : undefined;
+  }
+
+  get canShowTheBlock(): boolean {
+    return this.parts.shell.sessions.some(({ id }) => id === this.change.ranIn);
+  }
+
   get said(): Said {
     const { running } = this.change;
     if (running && this.change.panel === undefined)
@@ -177,6 +186,10 @@ export class FilesContent {
     if (this.explorer.listing.shows !== "entries") return this.explorer.retry();
     this.#said = nothingSaid;
     await this.#readAgain();
+  }
+
+  async comeBack(): Promise<void> {
+    if (this.explorer.listing.shows === "entries" && !this.isHeld) await this.#readAgain();
   }
 
   isMarked(entry: BrowsedEntry): boolean {
@@ -295,9 +308,12 @@ export class FilesContent {
     this.change.askForAFolderName(folder);
   }
 
-  showBlock(blockId: BlockId): void {
+  async showBlock(blockId: BlockId): Promise<void> {
+    const { shell, showBlock } = this.parts;
+    const { ranIn } = this.change;
     this.change.putAway();
-    this.parts.showBlock(blockId);
+    if (ranIn !== undefined && ranIn !== shell.sessionId) await shell.openSession(ranIn);
+    showBlock(blockId);
   }
 
   useAShellWhenNoneIsInUse(): void {
@@ -355,7 +371,7 @@ export class FilesContent {
     this.#rememberTheFolder();
     this.#opening = entry;
     const isStillWanted = () =>
-      this.#opening === entry && this.explorer.path === folder && !this.buffer.isKilled();
+      this.#opening === entry && this.explorer.path === folder && this.buffer.isOnScreen();
     const isEdited =
       entry.kind === "file" &&
       (await this.#openInEditor(childOf(folder, entry.name), isStillWanted));
@@ -370,7 +386,8 @@ export class FilesContent {
 
   async #showWhatChanged({ folder, says, changedName, arrived }: EndedChange): Promise<void> {
     this.parts.onChanged();
-    if (this.buffer.isKilled()) return this.buffer.tellInTheMessageLine(says);
+    if (!this.buffer.isOnScreen()) this.buffer.tellInTheMessageLine(says);
+    if (this.buffer.isKilled()) return;
     if (arrived) this.#carried = undefined;
     const isShown = () => this.explorer.path === folder.path;
     if (!isShown()) return;
@@ -397,7 +414,7 @@ export class FilesContent {
 
   async #readAgain(): Promise<void> {
     await this.explorer.readAgain();
-    this.#marked = this.#marks;
+    if (this.explorer.listing.shows === "entries") this.#marked = this.#marks;
   }
 
   #reveal(names: readonly string[]): void {

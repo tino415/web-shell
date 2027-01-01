@@ -133,6 +133,10 @@ describe("the report when some stayed", () => {
     expect(arrived("move", named(4, "stayed")).lines.at(-1)).toBe("and 1 more is still there.");
   });
 
+  it("says of a copy that the unnamed did not go", () => {
+    expect(arrived("copy", named(5, "stayed")).lines.at(-1)).toBe("and 2 more did not go.");
+  });
+
   it("does not say that the unnamed are still there when they are not", () => {
     expect(arrived("move", named(5, "inNeither")).lines.at(-1)).toBe("and 2 more did not go.");
     expect(arrived("copy", { ...named(4, "stayed"), "a.txt": "inNeither" }).lines.at(-1)).toBe(

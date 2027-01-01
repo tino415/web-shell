@@ -259,6 +259,12 @@
     return true;
   }
 
+  async function manageFromFiles(wanted: ThisFolder) {
+    onManage(wanted);
+    await tick();
+    host?.focus();
+  }
+
   export function reloadRecent() {
     shellView.reloadRecent();
   }
@@ -395,7 +401,7 @@
   onAddWord={addPathFromFiles}
   {filesInEditor}
   onShowBlock={showBlockOfFiles}
-  {onManage}
+  onManage={manageFromFiles}
   onChanged={reloadRecent}
 />
 

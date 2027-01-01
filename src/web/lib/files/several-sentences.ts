@@ -87,7 +87,11 @@ export function whatArrived(ended: EndedCarrying): SentencesOfAReport {
         ? "The copy did not finish."
         : countThatWent(didWords[carrying], whereabouts.size - left.length, whereabouts.size),
     lines: [
-      ...namedAtMostThree(left, ([name, where]) => whereIsIt(name, where, ended), isStillInTheOld),
+      ...namedAtMostThree(
+        left,
+        ([name, where]) => whereIsIt(name, where, ended),
+        ([, where]) => carrying === "move" && where === "stayed",
+      ),
       ...(foldersMayBeIncomplete ? [incomplete] : []),
     ],
   };
@@ -121,10 +125,6 @@ function namedAtMostThree<Left>(
 function theOthers<Left>(others: readonly Left[], isStillThere: (each: Left) => boolean): string {
   if (!others.every(isStillThere)) return `and ${others.length} more did not go.`;
   return `and ${others.length} more ${others.length === 1 ? "is" : "are"} still there.`;
-}
-
-function isStillInTheOld([, where]: [string, Whereabouts]): boolean {
-  return where === "stayed";
 }
 
 function countThatWent(did: string, went: number, of: number): string {

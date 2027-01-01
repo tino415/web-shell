@@ -89,6 +89,13 @@ describe("a row", () => {
     );
   });
 
+  it("is drawn for each of two names that read the same", async () => {
+    on.shell.disk.holds(app, [file("caf\ufffd"), file("caf\ufffd")]);
+    await on.files.refresh();
+    await settle();
+    expect(screen.getAllByRole("button", { name: "caf\ufffd, file" })).toHaveLength(2);
+  });
+
   it("has its check once a shell of the machine is in use, when none was", async () => {
     on.shell.sessions = [
       ...on.shell.sessions,
@@ -140,6 +147,21 @@ describe("the question before several entries are deleted", () => {
     await tap("Keep them");
     expect(on.files.marks).toHaveLength(3);
     expect(on.shell.lines).toEqual([]);
+  });
+});
+
+describe("a slow change", () => {
+  it("leaves Show it in reach once its panel is closed", async () => {
+    await mark("notes.txt");
+    await tap("Move");
+    void on.files.explorer.show(docs);
+    await settle();
+    await tap("Move here");
+    await vi.advanceTimersByTimeAsync(2000);
+    await tap("Close");
+    expect(screen.getByRole("status").textContent).toBe("Still moving notes.txt.");
+    expect(screen.getByRole("button", { name: "Show it" }).closest("[inert]")).toBeNull();
+    expect(screen.queryByText("Filter")?.closest("[inert]")).not.toBeNull();
   });
 });
 

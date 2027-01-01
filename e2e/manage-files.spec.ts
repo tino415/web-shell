@@ -428,6 +428,7 @@ async function manageFilesOf(page: Page, name: string, first?: string): Promise<
   await tap(sheet.getByRole("button", { name: "Manage files" }));
   await expect(sheet).toBeHidden();
   const files = buffer(page);
+  await expect(files.getByRole("list", { name: "Entries" })).toBeFocused();
   await expect(files.locator("[aria-current=true]")).toHaveText(name.split("/").at(-1)!);
   await expect(rows(files).first()).toBeVisible();
   return files;
