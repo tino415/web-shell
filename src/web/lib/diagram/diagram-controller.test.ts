@@ -197,6 +197,17 @@ describe("adding below a step", () => {
     expect(controller.canAddBelow(stepNamed("b"))).toBe(true);
   });
 
+  it("is offered again in a part of one step once its step is deleted", async () => {
+    draw('(defun f (ready)\n  (if ready (ding) (message "no")))', "blocks");
+    controller.deletePart(stepNamed("ding"));
+    const [empty] = stepNamed("if").sections!;
+    expect(empty!.body.steps).toEqual([]);
+    fake.answers.push("beep");
+    await controller.addStepAt(empty!.body, 0);
+    expect(fake.text.text()).toBe('(defun f (ready)\n  (if ready (beep) (message "no")))');
+    expect(selectedText()).toBe("(beep)");
+  });
+
   it("writes after a step outside any command, and changes no command", async () => {
     draw("(setq fill-column 80)\n\n(defcommand greet ()\n  (beep))\n");
     fake.answers.push("ding");
@@ -391,6 +402,25 @@ describe("a part that does not read", () => {
     const line = source.split("\n").length;
     await expect(write()).rejects.toThrow(`Repair line ${line} first: ${brokenPart().message}`);
     expect(fake.text.text()).toBe(source);
+  });
+
+  it.each([
+    ["step", "say", () => controller.addStepTo(definitionNamed("b"))],
+    ["doc", "(words)", () => controller.editDoc(definitionNamed("b"))],
+  ])("refuses a %s that its open quote would take in", async (_what, answer, write) => {
+    const source = '(defcommand a ()\n  (say "ls))\n\n(defcommand b ()\n  (beep))\n';
+    draw(source);
+    fake.answers.push(answer);
+    fake.values.push("");
+    await expect(write()).rejects.toThrow("Repair line 2 first: ");
+    expect(fake.text.text()).toBe(source);
+  });
+
+  it("lets a step in below it that leaves it as it is", async () => {
+    draw('(defcommand a ()\n  (say "ls))\n\n(defcommand b ()\n  (beep))\n');
+    fake.answers.push("ding");
+    await controller.addStepTo(definitionNamed("b"));
+    expect(fake.text.text()).toContain("(beep)\n  (ding))");
   });
 
   it("shows its text with the cursor on what is wrong", () => {

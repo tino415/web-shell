@@ -354,15 +354,16 @@ export class DiagramController {
   }
 
   private addAtTheEnd(formText: string): void {
-    const patches = addDefinition(this.tree, formText);
-    const broken = this.tree.unreadable.at(-1);
-    if (broken && !this.standsOnItsOwn(patches)) throw this.repairFirst(broken);
-    this.insert(patches);
+    this.insert(addDefinition(this.tree, formText));
   }
 
-  private standsOnItsOwn(patches: TextPatch[]): boolean {
-    const { forms } = readWhatReads(applyPatches(this.content.text(), patches));
-    return forms.some(({ start }) => start === startOfTheInserted(patches));
+  private brokenPartTakingIn(patches: TextPatch[]): UnreadablePart | undefined {
+    if (patches.every(({ insert }) => insert.trim() === "")) return undefined;
+    const firstChange = Math.min(...patches.map(({ from }) => from));
+    const after = readWhatReads(applyPatches(this.content.text(), patches)).unreadable;
+    return this.tree.unreadable
+      .filter(({ end }) => end <= firstChange)
+      .find(({ start, end }) => !after.some((part) => part.start === start && part.end === end));
   }
 
   private repairFirst(part: UnreadablePart): LispError {
@@ -480,6 +481,8 @@ export class DiagramController {
     requireWritable({ editor, buffer, text: content });
     if (edits.length === 0) return;
     const patches = edits.map((edit) => keepingWordsApart(content.text(), edit));
+    const broken = this.brokenPartTakingIn(patches);
+    if (broken) throw this.repairFirst(broken);
     content.dispatch({ changes: patches, annotations: isolateHistory.of("full") });
     this.folded = carryKeys(this.folded, patches);
     this.opened = carryKeys(this.opened, patches);

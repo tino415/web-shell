@@ -30,6 +30,7 @@ export function insertStep(
   const next = position < body.end ? body.elements[position] : undefined;
   const column = bodyColumn(tree.source, body);
   const form = "nil ".repeat(missing) + formatForm(formText, column);
+  if (next && body.steps.length === 0) return [{ from: next.start, to: next.end, insert: form }];
   if (!previous) return [insertion(next?.start ?? tree.source.length, `${form}\n\n`)];
   if (fitsInline(tree.source, body, previous, form)) {
     return [insertion(previous.end, ` ${form}`)];

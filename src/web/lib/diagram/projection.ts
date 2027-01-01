@@ -217,7 +217,8 @@ class Projector {
       first,
       end: Math.min(end ?? container.children.length, container.children.length),
     };
-    return { ...bounds, steps: this.steps(bounds), ...(limit === undefined ? {} : { limit }) };
+    if (limit === undefined) return { ...bounds, steps: this.steps(bounds) };
+    return { ...bounds, steps: holdsOnlyNil(bounds) ? [] : this.steps(bounds), limit };
   }
 
   private slotsAt(list: ListNode, indexes: number[], label: string): Slot[] {
@@ -260,7 +261,11 @@ class Projector {
   }
 }
 
-export function headOf(node: SyntaxNode): string | undefined {
+export function holdsOnlyNil({ elements, first, end }: Omit<Body, "steps">): boolean {
+  return end - first === 1 && nameOf(elements[first]) === "nil";
+}
+
+function headOf(node: SyntaxNode): string | undefined {
   if (node.kind !== "list") return undefined;
   const head = node.children[0];
   return head?.kind === "symbol" ? head.name : undefined;

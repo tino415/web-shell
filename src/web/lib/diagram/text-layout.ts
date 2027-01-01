@@ -56,7 +56,7 @@ function whitespaceStartBefore(source: string, position: number): number {
   return from;
 }
 
-function whitespaceEndAfter(source: string, position: number): number {
+export function whitespaceEndAfter(source: string, position: number): number {
   let to = position;
   while (to < source.length && /\s/.test(source[to] ?? "")) to += 1;
   return to;

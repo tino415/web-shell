@@ -3,7 +3,7 @@ import type { TextPatch } from "../text/contract";
 import type { Definition, DefinitionParameter, OptionField, TextField } from "./diagram";
 import { insertion } from "./patches";
 import { insertAfter } from "./step-edits";
-import { columnOf, removal } from "./text-layout";
+import { columnOf, removal, whitespaceEndAfter } from "./text-layout";
 
 export function addDefinition(tree: SyntaxTree, formText: string): TextPatch[] {
   const source = tree.source;
@@ -89,7 +89,7 @@ function isMarker(node: SyntaxNode | undefined): boolean {
 }
 
 export function removeParameter(
-  _tree: SyntaxTree,
+  tree: SyntaxTree,
   definition: Definition,
   parameter: DefinitionParameter,
 ): TextPatch[] {
@@ -101,10 +101,9 @@ export function removeParameter(
   const next = list.children[index + 1];
   const markerHoldsNothingElse = isMarker(list.children[index - 1]) && (!next || isMarker(next));
   const first = markerHoldsNothingElse ? index - 1 : index;
-  const previous = list.children[first - 1];
-  if (previous) return [{ from: previous.end, to: child.end, insert: "" }];
   const { start } = list.children[first] as SyntaxNode;
-  return [{ from: start, to: next ? next.start : child.end, insert: "" }];
+  if (first > 0) return [removal(tree, { start, end: child.end })];
+  return [{ from: start, to: whitespaceEndAfter(tree.source, child.end), insert: "" }];
 }
 
 function replaceOrRemove(
