@@ -497,7 +497,7 @@ describe("sessions and blocks over the socket", () => {
     late.send({ type: "attachSession", requestId: "attach", sessionId: session.id });
     await late.waitFor("sessionReplayed");
 
-    expect(late.messages.slice(2)).toEqual([
+    expect(late.messages.slice(3)).toEqual([
       { type: "sessionAttached", requestId: "attach", session, blocks: [block] },
       { type: "blockOutput", blockId: block.id, offset: 0, data: "1\n" },
       { type: "blockOutput", blockId: block.id, offset: 2, data: "2\n" },
@@ -526,6 +526,20 @@ describe("sessions and blocks over the socket", () => {
       data: "still running",
     });
     expect(server.target.lastBlock().signals).toEqual([]);
+  });
+
+  test("every client learns in which sessions a program runs", async () => {
+    const runner = await connect();
+    const other = await connect();
+    const session = await createSession(runner);
+
+    runner.send({ type: "run", requestId: "run", sessionId: session.id, line: "make", size });
+    await other.waitFor("busySessions", ({ sessionIds }) => sessionIds.includes(session.id));
+    const late = await connect();
+    expect((await late.waitFor("busySessions")).sessionIds).toEqual([session.id]);
+
+    server.target.lastBlock().exit();
+    await late.waitFor("busySessions", ({ sessionIds }) => sessionIds.length === 0);
   });
 
   test("closing and removing answer ok and tell the others", async () => {
@@ -591,7 +605,11 @@ describe("saved commands", () => {
     clients.push(client);
 
     expect(await client.waitFor("savedCommands")).toEqual({ type: "savedCommands", commands: [] });
-    expect(client.messages.map((message) => message.type)).toEqual(["ready", "savedCommands"]);
+    expect(client.messages.map((message) => message.type)).toEqual([
+      "ready",
+      "busySessions",
+      "savedCommands",
+    ]);
   });
 
   test("a saved line is answered ok and announced to every client", async () => {
@@ -962,7 +980,11 @@ describe("liveness", () => {
     for (const [index, client] of connected.entries()) {
       client.send(messages[index]!);
       expect(await client.waitForClose()).toBe(loggedOutCloseCode);
-      expect(client.messages.map((message) => message.type)).toEqual(["ready", "savedCommands"]);
+      expect(client.messages.map((message) => message.type)).toEqual([
+        "ready",
+        "busySessions",
+        "savedCommands",
+      ]);
     }
     expect(server.target.writes).toEqual([]);
     expect(server.target.directoriesMade).toEqual([]);

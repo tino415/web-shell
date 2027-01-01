@@ -166,7 +166,7 @@
   }
 
   export function openSettings() {
-    openPanel = "settings";
+    void letGoOfTheSheetAnd(() => (openPanel = "settings"));
   }
 
   function openMenu() {
@@ -180,8 +180,12 @@
 
   function focusWhatIsShown() {
     if (!showsShell) host?.focus();
-    else if (!focusedBeforeTheSheet?.isConnected) shellView.takeFocus();
+    else if (!isShown(focusedBeforeTheSheet)) shellView.takeFocus();
     else if (focusedBeforeTheSheet instanceof HTMLElement) focusedBeforeTheSheet.focus();
+  }
+
+  function isShown(element: Element | null): boolean {
+    return element?.isConnected === true && element.closest("dialog:not([open])") === null;
   }
 
   function pressKey(event: KeyboardEvent) {
@@ -376,7 +380,7 @@
 />
 <MenuDrawer
   {shell}
-  open={openPanel === "settings"}
+  open={openPanel === "settings" && editor.minibuffer.active === undefined}
   {buildId}
   {textSize}
   {slideList}

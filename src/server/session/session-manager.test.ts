@@ -194,6 +194,7 @@ describe("blocks", () => {
     });
     expect(events.map((event) => event.message)).toEqual([
       { type: "blockStarted", block },
+      { type: "busySessions", sessionIds: [session.id] },
       { type: "blockOutput", blockId: block.id, offset: 0, data: "ab" },
       { type: "blockOutput", blockId: block.id, offset: 2, data: "c" },
       {
@@ -203,9 +204,12 @@ describe("blocks", () => {
           state: { status: "exited", exitCode: 3, signal: null, endedAt: 1000 },
         },
       },
+      { type: "busySessions", sessionIds: [] },
       { type: "sessionChanged", session: { ...session, cwd: "/tmp" } },
     ]);
-    expect(events.slice(0, 4).every((event) => event.audience === "attached")).toBe(true);
+    expect(
+      events.filter((event) => event.audience === "everyone").map(({ message }) => message.type),
+    ).toEqual(["busySessions", "busySessions", "sessionChanged"]);
     expect(history.entries).toEqual([
       { line: "cd /tmp && ls", cwd: "/home/owner", targetId: "local", ranAt: 1000, exitCode: 3 },
     ]);
@@ -330,6 +334,10 @@ describe("blocks", () => {
     target.lastBlock().print("hi\n");
     target.lastBlock().exit();
 
-    expect(events.map((event) => event.message.type)).toEqual(["blockOutput", "blockExited"]);
+    expect(events.map((event) => event.message.type)).toEqual([
+      "blockOutput",
+      "blockExited",
+      "busySessions",
+    ]);
   });
 });

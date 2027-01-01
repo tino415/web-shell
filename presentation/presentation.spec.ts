@@ -9,6 +9,7 @@ import { rmSync } from "node:fs";
 import { join } from "node:path";
 import {
   addVirtualAuthenticator,
+  closeSessionsWith,
   closeSettings,
   composer,
   connectionStatus,
@@ -119,11 +120,7 @@ async function startAlone(page: Page): Promise<void> {
     .getByRole("listitem")
     .filter({ hasNot: page.locator("[aria-current=true]") })
     .getByRole("button", { name: /^Close session on / });
-  while ((await others.count()) > 0) {
-    const before = await others.count();
-    await others.first().click();
-    await expect(others).toHaveCount(before - 1);
-  }
+  await closeSessionsWith(page, others);
   await closeSettings(page);
 }
 

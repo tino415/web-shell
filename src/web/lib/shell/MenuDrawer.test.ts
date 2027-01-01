@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TargetSummary } from "../../../shared/machine";
-import type { ClientMessage, SessionSummary } from "../../../shared/protocol";
+import type { BlockSummary, ClientMessage, SessionSummary } from "../../../shared/protocol";
 import { Connection } from "../connection/connection";
 import { FakeSockets, type FakeSocket } from "../connection/fake-socket";
 import type { LispValue } from "../lisp/values";
@@ -24,6 +24,15 @@ const remote: TargetSummary = {
   status: "disconnected",
 };
 const atHome: SessionSummary = { id: "s1", targetId: "local", cwd: "/home/me", createdAt: 1 };
+const sleeping: BlockSummary = {
+  id: "b1",
+  sessionId: "s1",
+  line: "sleep 300",
+  cwd: "/home/me",
+  startedAt: 1,
+  size: { cols: 80, rows: 24 },
+  state: { status: "running" },
+};
 const farFailure =
   "The host key of far is not known yet. To accept it, connect once from a terminal on the server's machine: ssh far";
 
@@ -211,12 +220,29 @@ describe("the notifications in the drawer", () => {
 });
 
 describe("the sessions in the drawer", () => {
-  it("closes a session from its row and stays open", async () => {
+  const closedOnTheServer = expect.objectContaining({ type: "closeSession", sessionId: "s1" });
+
+  async function closeWhileRunning(blocks: BlockSummary[]) {
+    const requestId = requestIdOf(socket.sent.find(({ type }) => type === "attachSession")!);
+    socket.receive({ type: "sessionAttached", requestId, session: atHome, blocks });
     await fireEvent.click(screen.getByRole("button", { name: "Close session on box in /home/me" }));
     await vi.advanceTimersByTimeAsync(0);
-    expect(socket.sent).toContainEqual(
-      expect.objectContaining({ type: "closeSession", sessionId: "s1" }),
-    );
+  }
+
+  it("closes a session from its row and stays open", async () => {
+    await closeWhileRunning([]);
+    expect(socket.sent).toContainEqual(closedOnTheServer);
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("asks before it closes a session that runs a program", async () => {
+    await closeWhileRunning([sleeping]);
+    expect(editor.minibuffer.active?.prompt).toBe(
+      "A program is running; close the session anyway? (y or n) ",
+    );
+    expect(socket.sent).not.toContainEqual(closedOnTheServer);
+    editor.minibuffer.pick({ value: "n" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(socket.sent).not.toContainEqual(closedOnTheServer);
   });
 });

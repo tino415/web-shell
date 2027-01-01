@@ -82,6 +82,7 @@ export interface BufferSpec {
 export interface BufferKind {
   kind: string;
   receiveKey?(buffer: Buffer, stroke: KeyStroke): boolean;
+  doubtAboutKilling?(buffer: Buffer): string | undefined;
   killed?(buffer: Buffer): void;
   saved?(buffer: Buffer): unknown;
   restore?(saved: unknown): Promise<Buffer | undefined>;

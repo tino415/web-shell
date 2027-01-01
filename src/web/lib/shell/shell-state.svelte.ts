@@ -44,6 +44,7 @@ export class ShellState {
   savedLines = $state.raw<string[]>([]);
   composerLine = $state("");
   readonly blocks: BlockStore;
+  private busySessionIds: SessionId[] | undefined;
   private readonly connection: Connection;
   readonly memory: SessionMemory;
   private readonly sizesWhenLeft = new Map<SessionId, TerminalSize>();
@@ -154,6 +155,11 @@ export class ShellState {
     }
   }
 
+  programRunsIn(sessionId: SessionId): boolean | undefined {
+    const isBusy = this.busySessionIds?.includes(sessionId);
+    return isBusy || sessionId !== this.sessionId ? isBusy : this.programRunsOnScreen();
+  }
+
   async closeSession(sessionId: SessionId): Promise<void> {
     await this.attempt("Could not close the session", () =>
       this.connection.request({ type: "closeSession", sessionId }),
@@ -259,6 +265,9 @@ export class ShellState {
       case "blockExited":
         if (message.block.sessionId === this.sessionId) this.blocks.exited(message.block);
         return;
+      case "busySessions":
+        this.busySessionIds = message.sessionIds;
+        return;
       case "savedCommands":
         this.savedLines = message.commands.map((command) => command.line);
         return;
@@ -266,6 +275,11 @@ export class ShellState {
         this.blocks.removed(message.blockId);
         return;
     }
+  }
+
+  private programRunsOnScreen(): boolean | undefined {
+    if (this.blocks.running.length > 0) return true;
+    return this.blocks.isListed ? false : undefined;
   }
 
   private rememberSizeOfTheSessionLeft(): void {

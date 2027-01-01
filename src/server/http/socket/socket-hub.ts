@@ -134,6 +134,7 @@ export class SocketHub {
       targets: sessions.targetSummaries(),
       sessions: sessions.sessionSummaries(),
     });
+    this.send(client, { type: "busySessions", sessionIds: sessions.busySessionIds() });
     this.send(client, { type: "savedCommands", commands: savedCommands.list() });
   }
 

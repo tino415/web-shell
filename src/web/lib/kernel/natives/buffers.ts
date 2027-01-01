@@ -149,15 +149,15 @@ export function bufferNatives(editor: KernelEditor): KernelNative[] {
     },
     {
       name: "kill-buffer",
-      doc: "Close BUFFER, by default the current one, asking first when it has changes not saved.",
+      doc: "Close BUFFER, by default the current one, asking first when that loses changes or ends a program.",
       parameters: [optionalBuffer],
       interactive: true,
-      label: "Kill",
+      label: "Close",
       category: "Buffers",
       run: async (buffer = null) => {
         const target = existingBuffer(editor, buffer);
-        const question = `Buffer ${target.name} modified; kill anyway? `;
-        if (target.modified && !(await yOrNo(editor, question))) return false;
+        const doubt = editor.doubtAboutKilling(target);
+        if (doubt !== undefined && !(await yOrNo(editor, doubt))) return false;
         editor.kill(target);
         return true;
       },

@@ -227,7 +227,28 @@ export async function closeCurrentSession(page: Page): Promise<void> {
   const onScreen = sessions.filter({ has: page.locator("[aria-current=true]") });
   const wanted = (await onScreen.count()) > 0 ? onScreen : sessions.last();
   if ((await wanted.count()) === 0) return;
-  await wanted.getByRole("button", { name: closesASession }).click();
+  await closeFromTheDrawer(page, wanted.getByRole("button", { name: closesASession }));
+}
+
+export async function closeSessionsWith(page: Page, buttons: Locator): Promise<void> {
+  for (let left = await buttons.count(); left > 0; left--) {
+    await closeFromTheDrawer(page, buttons.last());
+    await expect(buttons).toHaveCount(left - 1);
+  }
+}
+
+async function closeFromTheDrawer(page: Page, button: Locator): Promise<void> {
+  const sessions = settings(page).getByRole("button", { name: closesASession });
+  const before = await sessions.count();
+  const question = page.getByTestId("minibuffer");
+  await button.click();
+  await expect
+    .poll(async () => (await question.isVisible()) || (await sessions.count()) === before - 1)
+    .toBe(true);
+  if (!(await question.isVisible())) return;
+  await question.getByRole("option", { name: "Yes" }).click();
+  await expect(question).toBeHidden();
+  await openSettings(page);
 }
 
 export async function startShellFromTheStartScreen(page: Page): Promise<void> {
@@ -242,10 +263,7 @@ export async function closeEverySession(page: Page): Promise<void> {
   const drawer = await openSettings(page);
   const closeButtons = drawer.getByRole("button", { name: closesASession });
   await expect(closeButtons.or(drawer.getByText("No session is open.")).first()).toBeVisible();
-  for (let left = await closeButtons.count(); left > 0; left--) {
-    await closeButtons.last().click();
-    await expect(closeButtons).toHaveCount(left - 1);
-  }
+  await closeSessionsWith(page, closeButtons);
   await closeSettings(page);
 }
 

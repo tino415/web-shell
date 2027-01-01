@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import {
   block,
+  closeSessionsWith,
   closeSettings,
   composer,
   expect,
@@ -283,11 +284,7 @@ async function newSessionOn(page: Page, machine: string): Promise<void> {
 async function closeSessionsOn(page: Page, machine: string): Promise<void> {
   const drawer = await openSettings(page);
   const closers = drawer.getByRole("button", { name: new RegExp(`^Close session on ${machine} `) });
-  while ((await closers.count()) > 0) {
-    const before = await closers.count();
-    await closers.first().click();
-    await expect(closers).toHaveCount(before - 1);
-  }
+  await closeSessionsWith(page, closers);
   if (await drawer.isVisible()) await closeSettings(page);
 }
 

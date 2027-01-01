@@ -6,6 +6,7 @@ import {
   block,
   closeCurrentSession,
   closeEverySession,
+  closeSessionsWith,
   closeSettings,
   composer,
   connectionStatus,
@@ -161,10 +162,7 @@ async function closeOtherSessions(page: Page): Promise<void> {
     .getByRole("listitem")
     .filter({ hasNot: page.locator("[aria-current=true]") })
     .getByRole("button", { name: /^Close session on / });
-  for (let left = await others.count(); left > 0; left--) {
-    await others.first().click();
-    await expect(others).toHaveCount(left - 1);
-  }
+  await closeSessionsWith(page, others);
   await closeSettings(page);
 }
 
