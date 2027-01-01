@@ -28,6 +28,8 @@ gate does not build the nix package: after a change to the lock file or to
   key row
 - `src/web/lib/text/`: text buffers. It reaches files only through the
   `MachineClient` of `src/web/lib/machine/`
+- `src/web/lib/files/`: the Files sheet and the Files buffer, with `files.lisp`
+  as its mode and keys. Each change either makes on disk is a shell line
 
 `src/web/lib/shell/` joins the shell to it: `shell-feature.ts` its commands,
 `shell.lisp` its mode and keys, `session-buffers.ts` its sessions,
