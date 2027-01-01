@@ -82,9 +82,7 @@ class Projector {
   ): Step {
     const slots = node.children
       .slice(1)
-      .map((child, offset) =>
-        this.slot(node, offset + 1, parameterAt(description, offset)?.name ?? "", description),
-      );
+      .map((child, offset) => this.argument(node, offset + 1, description));
     const step = this.base(node, place, "call", head, description?.label ?? head);
     return { ...step, description, slots };
   }
@@ -228,15 +226,26 @@ class Projector {
       .map((index) => this.slot(list, index, label));
   }
 
+  private argument(
+    call: ListNode,
+    index: number,
+    description: FunctionDescription | undefined,
+  ): Slot {
+    const parameter = parameterAt(description, index - 1);
+    const place = { elements: call.children, index, first: 1, end: call.children.length };
+    return {
+      ...this.slot(call, index, parameter?.name ?? "", place),
+      ...(parameter ? { parameter } : {}),
+    };
+  }
+
   private slot(
     list: ListNode,
     index: number,
     label: string,
-    description?: FunctionDescription,
+    place: Place = { elements: list.children, index, first: index, end: index + 1 },
   ): Slot {
     const node = list.children[index] as SyntaxNode;
-    const place: Place = { elements: list.children, index, first: 1, end: list.children.length };
-    const parameter = description ? parameterAt(description, index - 1) : undefined;
     const type = slotType(node);
     return {
       text: this.source.slice(node.start, node.end),
@@ -246,7 +255,6 @@ class Projector {
       start: node.start,
       end: node.end,
       place,
-      ...(parameter ? { parameter } : {}),
       ...(type === "call" ? { call: this.step(node, place) } : {}),
     };
   }

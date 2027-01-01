@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import type { Buffer, Editor } from "../kernel/contract";
   import ActionBar from "./ActionBar.svelte";
   import BlocksItems from "./blocks/BlocksItems.svelte";
@@ -12,6 +13,8 @@
   let { editor, buffer }: { editor: Editor; buffer: Buffer } = $props();
 
   const controller = $derived(diagramController(editor, buffer));
+  untrack(() => controller.refresh());
+
   const items = $derived(controller.projection.diagram.items);
   let root: HTMLDivElement | undefined = $state();
 
@@ -32,7 +35,7 @@
   });
 </script>
 
-<div class="view">
+<div class="view" data-buttons-take-enter>
   <div
     class="diagram"
     bind:this={root}

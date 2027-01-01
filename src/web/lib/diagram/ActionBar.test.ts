@@ -83,6 +83,12 @@ describe("the bar under the diagram", () => {
     expect(fake.reported).toEqual([]);
   });
 
+  it("has no Edit for a step of several lines", async () => {
+    draw("(when t\n  (a))");
+    await select("step");
+    expect(labels()).toEqual(["↑", "↓", "Delete", "Wrap in when", "Add below"]);
+  });
+
   it("adds nothing below a step where no more steps fit", async () => {
     draw("(defun f (x)\n  (if x (a) (b)))");
     controller.select(controller.steps.find(({ head }) => head === "a"));

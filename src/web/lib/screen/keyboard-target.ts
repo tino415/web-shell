@@ -3,7 +3,7 @@ export function belongsToFocusedControl(event: KeyboardEvent): boolean {
   const target = event.target;
   if (!(target instanceof Element)) return false;
   if (isFormField(target)) return !isInMinibuffer(target) && !acceptsOneLine(event, target);
-  return isPressingButton(event, target) && !isInBufferView(target);
+  return isPressingButton(event, target) && (!isInBufferView(target) || takesEnterItself(target));
 }
 
 function isFormField(target: Element): boolean {
@@ -24,6 +24,11 @@ function isPressingButton(event: KeyboardEvent, target: Element): boolean {
 
 function isInMinibuffer(target: Element): boolean {
   return target.closest('[data-testid="minibuffer"]') !== null;
+}
+
+function takesEnterItself(target: Element): boolean {
+  const selects = target.hasAttribute("aria-pressed");
+  return !selects && target.closest("[data-buttons-take-enter]") !== null;
 }
 
 function isInBufferView(target: Element): boolean {

@@ -3,6 +3,7 @@
   import { act } from "./act";
   import type { Definition, Step, UnreadableText } from "./diagram";
   import type { DiagramController, Selection } from "./diagram-controller.svelte";
+  import { isOneLineOfText } from "./one-line";
 
   interface Action {
     label: string;
@@ -74,8 +75,13 @@
   }
 
   function actionsOfAStep(step: Step): Action[] {
+    const edit: Action = {
+      label: "Edit",
+      testId: "step-edit",
+      run: () => controller.editStep(step),
+    };
     return [
-      { label: "Edit", testId: "step-edit", run: () => controller.editStep(step) },
+      ...(isOneLineOfText(step.text) ? [edit] : []),
       {
         label: "↑",
         spoken: "Move up",
@@ -120,7 +126,7 @@
     };
     return [
       ...(part.closed === undefined ? [] : [close]),
-      ...(part.text.includes("\n") ? [] : [edit]),
+      ...(isOneLineOfText(part.text) ? [edit] : []),
       {
         label: "Delete",
         testId: "delete-unreadable",
