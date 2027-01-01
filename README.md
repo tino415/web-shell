@@ -53,6 +53,20 @@ a name, and Places jumps to home, root and the folders used last, which the
 browser remembers until the login ends. The agent on the machine lists and
 reads, so it works the same on a remote one.
 
+Several files at once are changed in the Files buffer, which fills the screen.
+"Manage files" in the menu or `C-x C-j` opens it. So do the button at the end of
+the path in the Files sheet and "Move, copy or mark more…" under the dots of a
+row. A check on a row marks it, and Move, Copy, Rename and Delete act on what is
+marked. Move and Copy carry the marked entries while you walk to the folder they
+go to, and "Move here" or "Copy here" puts them there. It is refused, with the
+reason above the path, in the folder they came from, in a folder that is carried
+itself and where a name is already taken. Nothing is overwritten. Delete names
+what it deletes before it runs. Each change is one line in the shell: `mv -n`,
+`cp -a -n` or `rm`. Afterwards the folders are read again, and when an entry
+stayed behind a panel names it and where it is, with "Show it" for the line in
+the shell. The buffer needs a shell on its machine for changes and none for
+looking. A reload brings it back on its folder, with nothing marked.
+
 The editor holds a file as a text buffer with the Emacs keys. It opens UTF-8
 text up to 200 kB, by a tap in Files or by name with `C-x C-f`, which opens a
 folder in Files, and `C-x C-s` saves it. The question for a name starts in the
@@ -174,6 +188,7 @@ it.
 | `src/web/lib/lists/`         | The lists that are buffers: buffers, keys, commands, messages                             |
 | `src/web/lib/screen/`        | The frame's parts on screen: buffer host, echo area, sheets, key row                      |
 | `src/web/lib/text/`          | The editor: text buffers, their commands and keys                                         |
+| `src/web/lib/files/`         | The Files sheet and the Files buffer, and the shell lines that change files               |
 | `src/web/lib/machine/`       | Reads and writes files of a machine over the websocket                                    |
 | `src/web/lib/shell/`         | The shell's screen, and what joins its sessions to the frame                              |
 | `src/web/lib/notifications/` | Turns notifications on for this device, and opens the shell of a tapped one               |
