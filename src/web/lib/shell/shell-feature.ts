@@ -6,7 +6,8 @@ import { completionFrom, type Candidate, type Editor, type Feature } from "../ke
 import { wrongType } from "../kernel/natives/arguments";
 import { yOrNo } from "../kernel/parameter-readers";
 import { LispError, type NativeFunction, type Parameter } from "../lisp/contract";
-import type { LispValue } from "../lisp/values";
+import { errorWithMessage } from "../lisp/errors";
+import { arrayToList, type LispValue } from "../lisp/values";
 import { placeOf, socketMachine } from "../machine/socket-machine";
 import { notificationChoices, type NotificationChoice } from "../notifications/notification-choice";
 import { slideLists, type SlideList } from "../picker/slide-list";
@@ -17,6 +18,7 @@ import { machineStatus } from "./machine-status";
 import type { UnsavedText } from "./saved-buffers";
 import { isSessionBuffer, SessionBuffers } from "./session-buffers";
 import shellSource from "./shell.lisp?raw";
+import { linesPrintedBy } from "./shell-lines";
 import { readyUnderBuffers, type ShellState } from "./shell-state.svelte";
 
 export interface ShellFeatureOptions {
@@ -201,7 +203,25 @@ function shellFunctions(editor: Editor, options: ShellFeatureOptions): NativeFun
       parameters,
       run: (...given) => options.onInsertLine(lineOf(given)),
     },
+    {
+      name: "shell-lines",
+      doc: "Return the lines LINE prints, run in the folder of the shell used last, with each of WORDS quoted behind it.",
+      parameters,
+      run: async (...given) => arrayToList(await linesOfTheShell(editor, options, lineOf(given))),
+    },
   ];
+}
+
+async function linesOfTheShell(
+  editor: Editor,
+  { shell, connection }: ShellFeatureOptions,
+  line: string,
+): Promise<string[]> {
+  const sessionId = shell.sessionId!;
+  const lines = await editor.lisp.waitOrQuit(linesPrintedBy(connection, sessionId, line));
+  if (shell.sessionId !== sessionId)
+    throw errorWithMessage("error", `The shell in use changed while ${line} ran`);
+  return lines;
 }
 
 function lineForTheShell(editor: Editor, shell: ShellState, given: LispValue[]): string {

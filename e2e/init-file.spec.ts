@@ -13,6 +13,7 @@ import {
   runLine,
   screenshot,
   startScreen,
+  swipe,
   test,
 } from "./support";
 
@@ -103,6 +104,63 @@ test("The file runs after the login, before any shell is open", async ({ page })
   await expect(startScreen(page)).toBeVisible();
   await expect(echo(page)).toHaveText("ran");
 });
+
+test.describe("a command that reads the lines a line prints", () => {
+  test.skip(({ isMobile }) => !isMobile, "the swipe keys are up by themselves on a phone");
+
+  test("picks one of them with the swipe keys", async ({ shell }) => {
+    await haveOwnCommand(
+      shell,
+      String.raw`(shell-run "echo picked"
+        (completing-read "Fruit: " (shell-lines "printf '%s\\n' apple 'blood orange' cherry") t))`,
+    );
+    await ownButton(shell).click();
+    await expect(answers(shell)).toHaveText(["apple", "blood orange", "cherry"]);
+    await swipe(shell, "blodorange", question(shell).locator(".keys"));
+    await expect(shell.getByTestId("minibuffer-input")).toHaveValue("blood orange");
+    await screenshot(shell, "init-file-lines-to-pick-from");
+    await shell.getByTestId("minibuffer-accept").click();
+    await expect(output(block(shell, "echo picked 'blood orange'"))).toHaveText(
+      "picked blood orange",
+    );
+  });
+
+  test("says why a line fails and opens no sheet", async ({ shell }) => {
+    await haveOwnCommand(
+      shell,
+      `(completing-read "Pick: " (shell-lines "echo no such thing >&2; exit 4") t)`,
+    );
+    await ownButton(shell).click();
+    await expect(echo(shell)).toHaveText(
+      "no such thing (status 4 from echo no such thing >&2; exit 4)",
+    );
+    await expect(question(shell)).toHaveCount(0);
+    await screenshot(shell, "init-file-line-that-fails");
+  });
+
+  test("ends with Quit while the line is slow", async ({ shell }) => {
+    await haveOwnCommand(shell, `(completing-read "Pick: " (shell-lines "sleep 8") t)`);
+    const startedAt = Date.now();
+    await ownButton(shell).click();
+    await expect(busyRing(shell)).toBeVisible();
+    await screenshot(shell, "init-file-slow-line");
+    await keyRow(shell).getByRole("button", { name: "Quit" }).click();
+    await expect(busyRing(shell)).toHaveCount(0, { timeout: 1000 });
+    await shell.waitForTimeout(startedAt + 10_000 - Date.now());
+    await expect(question(shell)).toHaveCount(0);
+    await expect(busyRing(shell)).toHaveCount(0);
+  });
+});
+
+async function haveOwnCommand(page: Page, body: string): Promise<void> {
+  const command = `(defcommand own ()\n  :label "Own"\n  ${body})\n`;
+  writeInitFile(`${command}(add-to-list 'touch-row 'own)\n`);
+  await reload(page);
+}
+
+function ownButton(page: Page): Locator {
+  return keyRow(page).getByRole("button", { name: "Own" });
+}
 
 function removeTheInitFile(): void {
   rmSync(folder, { recursive: true, force: true });

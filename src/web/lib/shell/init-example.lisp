@@ -12,6 +12,15 @@
   :label "Find text"
   (shell-run "grep -rnI --" text))
 
+(defcommand switch-branch ()
+  "Switch the shell's folder to one of its git branches."
+  :label "Switch branch"
+  (shell-run "git switch --"
+             (completing-read
+              "Branch: "
+              (shell-lines "git branch --format='%(refname:short)'")
+              t)))
+
 ;; A button on the row under every screen.
 (add-to-list 'touch-row 'disk-space)
 

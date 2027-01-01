@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { LinesReading } from "../../../shared/lines";
 import type { MachineFacts } from "../../../shared/machine";
+import { list } from "../lisp/values";
 import { box, FakeShell, far, sessionOn } from "./fake-shell";
 import type { UnsavedText } from "./saved-buffers";
 
@@ -401,6 +403,86 @@ describe("a line that Lisp gives the shell", () => {
     await runOwnCommand(`(shell-run "ls" 'home)`);
     expect(fake.editor.echo).toBe("Wrong type argument: stringp, home");
     expect(onRunLine).not.toHaveBeenCalled();
+  });
+});
+
+describe("the lines a line of Lisp gets back", () => {
+  async function startOwnCommand(body: string): Promise<{ done: Promise<void> }> {
+    await fake.editor.load(`(defcommand own () (setq picked ${body}))`, "init.lisp");
+    const done = fake.editor.runCommand("own");
+    await fake.settle();
+    return { done };
+  }
+
+  async function answer(reading: LinesReading): Promise<void> {
+    const { requestId } = fake.asked("readLines");
+    await fake.receive({ type: "linesRead", requestId, reading });
+  }
+
+  it("come from the session in use, as a list", async () => {
+    const { done } = await startOwnCommand(String.raw`(shell-lines "printf '%s\\n'" "a b")`);
+    expect(fake.asked("readLines")).toMatchObject({
+      sessionId: "s1",
+      line: String.raw`printf '%s\n' 'a b'`,
+    });
+    await answer({ read: true, lines: ["a b", "c"] });
+    await done;
+    expect(fake.editor.lisp.variable("picked")).toEqual(list("a b", "c"));
+    expect(onRunLine).not.toHaveBeenCalled();
+  });
+
+  it("are the names completing-read offers", async () => {
+    await startOwnCommand(`(completing-read "Branch: " (shell-lines "git branch") t)`);
+    expect(fake.editor.minibuffer.active).toBeUndefined();
+    await answer({ read: true, lines: ["main", "next"] });
+    const offered = fake.editor.minibuffer.active!.candidates.map(({ value }) => value);
+    expect(offered).toEqual(["main", "next"]);
+    fake.editor.minibuffer.quit();
+  });
+
+  it("are refused while the init file loads", async () => {
+    await fake.editor.load(`(shell-lines "ls")`, "init.lisp");
+    expect(fake.editor.echo).toBe(
+      "init.lisp:1: Nothing runs in a shell while the init file loads.",
+    );
+    expect(() => fake.asked("readLines")).toThrow();
+  });
+
+  it("are refused with no shell in use", async () => {
+    fake.stop();
+    fake = await FakeShell.with([]);
+    await startOwnCommand(`(shell-lines "ls")`);
+    expect(fake.editor.echo).toBe("No shell is in use. Open one with New shell or under Buffers.");
+    expect(() => fake.asked("readLines")).toThrow();
+  });
+
+  it("stop the command when another shell is in use by then", async () => {
+    fake.stop();
+    fake = await FakeShell.with([sessionOn(box, "s1"), sessionOn(box, "s2")]);
+    const { done } = await startOwnCommand(`(shell-lines "git branch")`);
+    void fake.shell.openSession("s2");
+    await answer({ read: true, lines: ["main"] });
+    await done;
+    expect(fake.editor.echo).toBe("The shell in use changed while git branch ran");
+  });
+
+  it("give condition-case the sentence of a line that fails", async () => {
+    const { done } = await startOwnCommand(
+      `(condition-case err (shell-lines "false") (error (cadr err)))`,
+    );
+    await answer({ read: false, reason: "failed", exitCode: 1, said: "" });
+    await done;
+    expect(fake.editor.lisp.variable("picked")).toBe("No message and status 1 from false");
+  });
+
+  it("are no longer waited for after Quit", async () => {
+    const { done } = await startOwnCommand(`(shell-lines "sleep 8")`);
+    await fake.editor.runCommand("keyboard-quit");
+    await done;
+    expect(fake.editor.busy).toBe(false);
+    expect(fake.editor.echo).toBe("Quit");
+    await answer({ read: true, lines: ["late"] });
+    expect(fake.editor.echo).toBe("Quit");
   });
 });
 

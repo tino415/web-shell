@@ -68,4 +68,5 @@ something a shell line cannot do.
 - User input never reaches a shell unquoted. A value becomes a single argv
   element or goes through one quoting function with tests.
 - The init file is the only Lisp from outside the build that runs unasked. No path,
-  address, setting or opened file may lead to `editor.load`.
+  address, setting, opened file or line a program printed may lead to
+  `editor.load`.

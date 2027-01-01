@@ -167,6 +167,16 @@ typed it there, and quotes the words behind the line. `shell-insert` puts the li
 on the command line instead. While the file loads both are refused, so a line
 belongs inside a `defcommand`.
 
+`(shell-lines "git branch --format='%(refname:short)'")` returns the lines a line
+prints, as a list for `completing-read`. It runs in the folder of the shell used
+last and shows no block. A line that fails, prints more than 1000 lines or 1 MB,
+or runs past ten seconds stops the command with a sentence in the echo area. A
+program the line leaves running keeps it from ending, unless its output goes
+elsewhere, as in `>/dev/null 2>&1 &`. Quit ends the wait, and the program runs on
+to its end or to the ten seconds. What a line prints is text: put a picked name
+back into a line as a word, `(shell-run "git switch --" branch)`, and never with
+`concat`.
+
 The Lisp runs in the browser and can do what you can do in the app. It is read from
 this one file on disk and from what you type at `M-:`. Opening a file never runs
 it.

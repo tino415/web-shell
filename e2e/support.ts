@@ -349,6 +349,39 @@ export async function fingerOn(page: Page): Promise<Finger> {
   return new Finger(await page.context().newCDPSession(page), width, height);
 }
 
+export async function swipe(page: Page, letters: string, board = keys(page)): Promise<void> {
+  await swipeWithoutLifting(page, letters, board);
+  await page.mouse.up();
+}
+
+export async function swipeWithoutLifting(
+  page: Page,
+  letters: string,
+  board = keys(page),
+): Promise<void> {
+  const [first, ...others] = letters;
+  await moveTo(page, first!, board);
+  await page.mouse.down();
+  for (const letter of others) await moveTo(page, letter, board);
+}
+
+export async function moveTo(page: Page, text: string, board: Locator): Promise<void> {
+  const { x, y, width, height } = (await keyOf(board, text).boundingBox())!;
+  await page.mouse.move(x + width / 2, y + height / 2, { steps: 8 });
+}
+
+export function suggestions(page: Page): Locator {
+  return composer(page).getByRole("region", { name: "Suggestions" });
+}
+
+export function keys(page: Page): Locator {
+  return suggestions(page).locator(".keys");
+}
+
+export function keyOf(board: Locator, text: string): Locator {
+  return board.locator(`[data-key="${text}"]`);
+}
+
 export class PhoneKeyboard {
   #composing = "";
 
