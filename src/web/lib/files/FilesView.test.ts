@@ -89,7 +89,19 @@ describe("a row", () => {
     );
   });
 
+  it("has its check once a shell of the machine is in use, when none was", async () => {
+    on.shell.sessions = [
+      ...on.shell.sessions,
+      { ...on.shell.sessions[0]!, id: "s7", createdAt: 7 },
+    ];
+    on.shell.sessionId = undefined;
+    await settle();
+    expect(on.shell.sessionId).toBe("s7");
+    expect(screen.getAllByRole("checkbox")).toHaveLength(4);
+  });
+
   it("has no check without a shell, and New shell in place of New folder", async () => {
+    on.shell.sessions = [];
     on.shell.sessionId = undefined;
     await settle();
     expect(screen.queryByRole("checkbox")).toBeNull();
