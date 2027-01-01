@@ -7,7 +7,9 @@
 
   let { controller, items }: { controller: DiagramController; items: DiagramItem[] } = $props();
 
-  const rows = $derived(treeRows(items, controller.folded));
+  const rows = $derived(
+    treeRows(items, controller.folded, (definition) => controller.isOnTheKeyRow(definition)),
+  );
 </script>
 
 <div class="tree" data-testid="tree-items">

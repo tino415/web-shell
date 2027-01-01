@@ -8,6 +8,7 @@ import type { TextBuffer } from "../text/text-buffer.svelte";
 import { createTextBuffer } from "../text/text-buffers";
 import { diagramController } from "./diagram-controller.svelte";
 import { MemoryStyleStore } from "./fake-editor.svelte";
+import { firstStepsIn } from "./first-steps-variable.svelte";
 import { diagramFeature } from "./index";
 import { stepsInOrder } from "./walk";
 
@@ -38,7 +39,8 @@ describe("a buffer shown as a diagram and back", () => {
     await editor.runCommand("diagram-show");
     expect(editor.current).toMatchObject({ view: "diagram", mode: "diagram-mode" });
     const [definition] = controller().projection.diagram.definitions;
-    const adding = controller().addStepTo(definition!);
+    controller().select(definition);
+    const adding = controller().add();
     await answer(editor, "ding");
     await adding;
     expect(textOnScreen().text()).toBe(
@@ -96,6 +98,22 @@ describe("a buffer shown as a diagram and back", () => {
   });
 });
 
+describe("the variable diagram-first-steps", () => {
+  it("says which functions Add offers first inside a command, and may be set", async () => {
+    const own = await startEditor({ session: new MemorySession() }, [
+      textFeature({ machine: server.machine }),
+      diagramFeature({ styles: new MemoryStyleStore(), firstSteps: ["upcase", "concat"] }),
+    ]);
+    const described = own.lisp.describeVariables();
+    expect(described.find(({ name }) => name === "diagram-first-steps")?.doc).toBe(
+      "The functions Add offers first inside a command.",
+    );
+    expect(firstStepsIn(own)).toEqual(["upcase", "concat"]);
+    await own.load("(setq diagram-first-steps '(point))", "test");
+    expect(firstStepsIn(own)).toEqual(["point"]);
+  });
+});
+
 describe("the rows of the Lisp modes", () => {
   it.each(["lisp-mode", "init-file-mode"])("start with Diagram in %s", (mode) => {
     expect(editor.modeNamed(mode)?.touchRow[0]).toEqual({ command: "diagram-show" });
@@ -111,7 +129,8 @@ describe("what the file defines", () => {
   (ding))
 `);
     await editor.runCommand("diagram-show");
-    const adding = controller().addStepTo(controller().projection.diagram.definitions[1]!);
+    controller().select(controller().projection.diagram.definitions[1]);
+    const adding = controller().add();
     await answer(editor, "paint");
     await settle();
     await minibufferOpens(editor);

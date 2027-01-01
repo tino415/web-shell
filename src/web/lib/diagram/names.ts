@@ -11,6 +11,17 @@ export function oneName(answer: string, refusal: string): string {
   return word;
 }
 
+export function nameFromWords(words: string): string {
+  const name = words
+    .normalize("NFC")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{M}\p{Nd}]+/gu, "-")
+    .replace(/^-|-$/g, "");
+  if (name === "") throw userError("A name needs a letter or a digit");
+  if (!isName(name)) throw userError(`${name} cannot be a name`);
+  return name;
+}
+
 export function linesNaming(tree: SyntaxTree, name: string): number[] {
   const symbols = tree.forms
     .flatMap(nodesWithin)

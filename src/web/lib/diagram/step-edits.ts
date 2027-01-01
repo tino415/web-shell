@@ -13,6 +13,9 @@ import {
   startsLine,
 } from "./text-layout";
 
+export const EMPTY_WHEN = "(when t)";
+export const EMPTY_IF = "(if t nil)";
+
 const MAX_WIDTH = 80;
 
 export function insertStep(

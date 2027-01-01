@@ -20,18 +20,65 @@ export function palette(descriptions: readonly FunctionDescription[], query = ""
     .sort(groupsWithCommandsFirst);
 }
 
-export function paletteCandidates(
-  descriptions: readonly FunctionDescription[],
+export type PlaceOfTheNew = "outside" | "inside" | "no step fits";
+
+export interface ThingsToAdd {
+  place: PlaceOfTheNew;
+  described: readonly FunctionDescription[];
+  ofTheFile?: readonly FunctionDescription[];
+  firstSteps?: readonly string[];
+}
+
+export const NEW_COMMAND = {
+  value: "defcommand",
+  label: "New command",
+  detail: "A command of your own, with a name and steps",
+};
+
+export const ONLY_WHEN = {
+  value: "when",
+  label: "Only when…",
+  detail: "when · Steps that run only when a condition holds",
+};
+
+export const EITHER_OR = {
+  value: "if",
+  label: "Either… or…",
+  detail: "if · Steps for when it holds, and steps for when not",
+};
+
+export function paletteCandidates(things: ThingsToAdd, query: string): Candidate[] {
+  const { place, firstSteps = [] } = things;
+  const rows = (each: Candidate[]) => each.filter(rowMatching(query));
+  if (place === "no step fits") return rows([NEW_COMMAND]);
+  const functions = functionCandidates(things, query);
+  if (place === "outside") return [...rows([NEW_COMMAND]), ...functions];
+  const first = firstSteps.flatMap((name) => functions.find(({ value }) => value === name) ?? []);
+  const others = functions.filter((each) => !first.includes(each));
+  return [...first, ...rows([ONLY_WHEN, EITHER_OR, NEW_COMMAND]), ...others];
+}
+
+function functionCandidates(
+  { described, ofTheFile = [] }: ThingsToAdd,
   query: string,
-  ofTheFile: readonly FunctionDescription[] = [],
 ): Candidate[] {
-  return palette(withThoseOfTheFile(descriptions, ofTheFile), query).flatMap((group) =>
+  return palette(withThoseOfTheFile(described, ofTheFile), query).flatMap((group) =>
     group.entries.map((entry) => ({
       value: entry.name,
       label: entry.label ?? entry.name,
       detail: [group.category, firstLine(entry.doc)].filter(Boolean).join(" · "),
     })),
   );
+}
+
+function rowMatching(query: string): (row: Candidate) => boolean {
+  const needle = withoutEllipses(query.trim());
+  return ({ value, label = value }) =>
+    [value, label].some((field) => withoutEllipses(field).includes(needle));
+}
+
+function withoutEllipses(words: string): string {
+  return words.toLowerCase().replaceAll("…", "").replaceAll("...", "");
 }
 
 function withThoseOfTheFile(

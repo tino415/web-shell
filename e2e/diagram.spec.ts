@@ -1,14 +1,16 @@
 import type { Locator, Page } from "@playwright/test";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import {
   answers,
   echo,
+  fileStatus,
+  wordsOfTheStatus,
   initFile,
   keyRow,
-  load,
   nameInHeader,
   openInitFile,
   ownButtons,
+  pressInTheStatusLine,
   question,
   reload,
   removeTheInitFile,
@@ -26,6 +28,13 @@ import {
   tap,
   test,
 } from "./support";
+
+const freeMemory = `(defcommand free-memory ()
+  :label "Free memory"
+  (shell-run "free -h"))
+
+(add-to-list 'touch-row 'free-memory)
+`;
 
 const twoCommands = `(defcommand greet ()
   "Say hello."
@@ -51,55 +60,116 @@ const missingBracket = `(defcommand broken ()
 test.beforeEach(removeTheInitFile);
 test.afterEach(removeTheInitFile);
 
-test("A command of your own is made by touch, from the example to the key row", async ({
+const namesCutShort = (names: Element[]) =>
+  names.filter((name) => name.scrollWidth > name.clientWidth).map((name) => name.textContent);
+
+test("A command of your own is made by touch, from no init file to the key row", async ({
   shell,
 }) => {
   await openInitFile(shell);
-  await expectTheRowToStartWith(shell, "Load", "Diagram", "TAB");
-  await pressInRow(shell, "diagram-show");
-  await expect(definitions(shell)).toHaveCount(3);
-  await expectTheRowToStartWith(shell, "Load", "Text", "Style", "Undo", "Save");
-  await screenshot(shell, "diagram-example");
+  await expect(shell.getByText("No commands yet. Start with Add.")).toBeVisible();
+  await expect(fileStatus(shell)).toHaveText("No init file yet");
+  await expectTheRowToStartWith(shell, "Text", "Style", "Undo", "Save");
+  await screenshot(shell, "diagram-no-init-file");
 
-  await press(shell, "new-command");
-  await type(shell, "hello");
-  await expect(heading(shell, "hello")).toHaveAttribute("aria-pressed", "true");
+  await press(shell, "add");
+  await expect(question(shell)).toContainText("Add to the file:");
+  await screenshot(shell, "diagram-add-to-the-file");
+  await pickRow(shell, "New command");
+  await expect(question(shell)).toContainText("Name:");
+  await type(shell, "Free memory");
+  await expect(heading(shell, "free-memory")).toHaveAttribute("aria-pressed", "true");
+  await expect(wordsOfTheStatus(shell)).toHaveText("Not saved · not loaded");
   await screenshot(shell, "diagram-command-selected");
 
-  await press(shell, "definition-add-step");
-  await pickStep(shell, "shell-run", "shelrun");
-  await type(shell, "echo hello from a step");
+  await press(shell, "toggle-key-row");
+  await expect(shell.getByTestId("on-key-row")).toHaveText("On the key row");
+  await screenshot(shell, "diagram-on-the-key-row");
+
+  await press(shell, "add");
+  await expect(question(shell)).toContainText("Add to Free memory:");
+  await expect(answers(shell).first()).toContainText("shell-run");
+  expect(await answers(shell).locator(".value").evaluateAll(namesCutShort)).toEqual([]);
+  await screenshot(shell, "diagram-add-a-step");
+  await pickRow(shell, "shell-run");
+  await type(shell, "free -h");
   await expect(selected(shell)).toHaveText(/shell-run/);
   await screenshot(shell, "diagram-step-selected");
 
-  await tap(selected(shell));
-  await press(shell, "add-line");
-  await pickStep(shell, "add-to-list", "adtolist");
-  await type(shell, "'touch-row");
-  await type(shell, "'hello");
-  await expect(selected(shell)).toHaveText(/add-to-list/);
-
-  await load(shell);
-  await expect(question(shell)).toContainText("Make missing folder");
-  await type(shell, "y");
+  await pressInTheStatusLine(shell, "Save and load");
   await expect(echo(shell)).toHaveText("Init file loaded");
-  expect(readFileSync(initFile, "utf8")).toContain(
-    `(defcommand hello ()
-  "Describe what this command does."
-  (shell-run "echo hello from a step"))
-
-(add-to-list 'touch-row 'hello)
-`,
-  );
+  await expect(question(shell)).toHaveCount(0);
+  await expect(fileStatus(shell)).toHaveText("Loaded · runs at every start");
+  expect(readFileSync(initFile, "utf8")).toBe(freeMemory);
   await screenshot(shell, "diagram-loaded");
 
-  await keyRow(shell).getByRole("button", { name: "hello" }).click();
-  await expect(output(block(shell, "echo hello from a step"))).toHaveText("hello from a step");
+  await keyRow(shell).getByRole("button", { name: "Free memory" }).click();
+  await expect(output(block(shell, "free -h"))).toContainText("Mem:");
+  await screenshot(shell, "diagram-command-has-run");
+});
 
+test("A command is taken off the key row again", async ({ shell }) => {
+  writeInitFile(freeMemory);
+  await reload(shell);
+  const key = keyRow(shell).getByRole("button", { name: "Free memory" });
+  await expect(key).toBeVisible();
+
+  await openInitFile(shell);
+  await expect(fileStatus(shell)).toHaveText("Loaded · runs at every start");
+  await tap(heading(shell, "free-memory"));
+  await expect(shell.getByTestId("toggle-key-row")).toHaveText("Take off key row");
+  await press(shell, "toggle-key-row");
+  await expect(shell.getByTestId("on-key-row")).toHaveCount(0);
+  await expect(shell.getByTestId("toggle-key-row")).toHaveText("Put on key row");
+  await expect(key).toBeVisible();
+
+  await pressInTheStatusLine(shell, "Save and load");
+  await expect(fileStatus(shell)).toHaveText("Loaded · runs at every start");
+  await expect(key).toHaveCount(0);
+  expect(readFileSync(initFile, "utf8")).not.toContain("add-to-list");
+});
+
+test("The example is drawn into an empty file, and Undo takes it back", async ({ shell }) => {
+  await openInitFile(shell);
+  await tap(shell.getByTestId("start-from-example"));
+  await expect(definitions(shell)).toHaveCount(3);
+  await expect(wordsOfTheStatus(shell)).toHaveText("Not saved · not loaded");
+  await screenshot(shell, "diagram-example");
+
+  await pressInRow(shell, "undo");
+  await expect(definitions(shell)).toHaveCount(0);
+  await expect(shell.getByTestId("start-from-example")).toBeVisible();
+  await expect(fileStatus(shell)).toHaveText("No init file yet");
+  expect(existsSync(initFile)).toBe(false);
+});
+
+test("The words of a stopped load lead to the step on its line", async ({ shell }) => {
+  writeInitFile('(defvar above t)\n\n(define-kye ctl-x-map "j" nil)\n');
+  await openInitFile(shell);
+  await expect(wordsOfTheStatus(shell)).toHaveText("Saved · not loaded");
+  await pressInTheStatusLine(shell, "Load");
+  const words = "Stopped at line 3: Symbol's function definition is void: define-kye";
+  await expect(wordsOfTheStatus(shell)).toHaveText(words);
+  await expect(shell.getByTestId("file-status-button")).toHaveText("Load again");
+
+  await tap(title(shell, "defvar"));
+  await expect(selected(shell)).toHaveText(/defvar/);
+  await screenshot(shell, "diagram-load-stopped");
+  await pressInTheStatusLine(shell, words);
+  await expect(selected(shell)).toHaveText(/define-kye/);
+  await expect(selected(shell)).toBeInViewport();
+  await expect(echo(shell)).toHaveText(
+    "init.lisp:3: Symbol's function definition is void: define-kye",
+  );
+});
+
+test("The text opens at the step that was selected", async ({ shell }) => {
+  writeInitFile(twoCommands);
   await openInitFile(shell);
   await tap(title(shell, "shell-run").last());
   await pressInRow(shell, "diagram-show-text");
-  await expect(textOf(shell).locator(".cm-activeLine")).toContainText("echo hello from a step");
+  await expectTheRowToStartWith(shell, "Load", "Diagram", "TAB");
+  await expect(textOf(shell).locator(".cm-activeLine")).toContainText("echo hello");
   await expect(textOf(shell).locator(".cm-activeLine")).toBeInViewport();
   await screenshot(shell, "diagram-back-in-the-text");
 });
@@ -107,9 +177,8 @@ test("A command of your own is made by touch, from the example to the key row", 
 test("A missing bracket leaves the rest drawn, and is closed from the bar", async ({ shell }) => {
   writeInitFile(missingBracket);
   await openInitFile(shell);
-  await load(shell);
+  await pressInTheStatusLine(shell, "Load");
   await expect(echo(shell)).toContainText("init.lisp:1:");
-  await pressInRow(shell, "diagram-show");
   await expect(definitions(shell)).toHaveCount(1);
   const broken = shell.getByTestId("unreadable");
   await expect(broken).toContainText("Line 1");
@@ -119,15 +188,12 @@ test("A missing bracket leaves the rest drawn, and is closed from the bar", asyn
   await press(shell, "close-brackets");
   await expect(definitions(shell)).toHaveCount(2);
   await expect(heading(shell, "broken")).toHaveAttribute("aria-pressed", "true");
-  await press(shell, "definition-add-step");
+  await press(shell, "add");
   await pickStep(shell, "message", "mesage");
   await type(shell, '"done"');
-  await tap(selected(shell));
-  await press(shell, "add-line");
-  await pickStep(shell, "add-to-list", "adtolist");
-  await type(shell, "'touch-row");
-  await type(shell, "'broken");
-  await load(shell);
+  await tap(heading(shell, "broken"));
+  await press(shell, "toggle-key-row");
+  await pressInTheStatusLine(shell, "Save and load");
   await expect(echo(shell)).toHaveText("Init file loaded");
   await screenshot(shell, "diagram-bracket-closed");
 
@@ -141,8 +207,7 @@ test("A missing bracket leaves the rest drawn, and is closed from the bar", asyn
 test("A Load that fails selects the step on the line it names", async ({ shell }) => {
   writeInitFile(`${twoCommands}\n(define-kye ctl-x-map "j" nil)\n`);
   await openInitFile(shell);
-  await pressInRow(shell, "diagram-show");
-  await load(shell);
+  await pressInTheStatusLine(shell, "Load");
   await expect(echo(shell)).toHaveText(
     "init.lisp:13: Symbol's function definition is void: define-kye",
   );
@@ -153,7 +218,7 @@ test("A Load that fails selects the step on the line it names", async ({ shell }
 test("A reload brings the diagram back in the style it had", async ({ shell }) => {
   writeInitFile(twoCommands);
   await openInitFile(shell);
-  await pressInRow(shell, "diagram-show");
+  await tap(heading(shell, "greet"));
   for (const style of ["blocks", "tree"]) {
     await pressInRow(shell, "diagram-cycle-style");
     await expect(diagram(shell)).toHaveAttribute("data-style", style);
@@ -164,7 +229,7 @@ test("A reload brings the diagram back in the style it had", async ({ shell }) =
   await expect(diagram(shell)).toHaveAttribute("data-style", "tree");
   await expect(nameInHeader(shell)).toHaveText("init.lisp");
   await expect(heading(shell, "greet")).toBeVisible();
-  await expect(ownButtons(shell).first()).toHaveText(/Load/);
+  await expect(ownButtons(shell).first()).toHaveText(/Text/);
   await pressInRow(shell, "diagram-show-text");
   await expect(textOf(shell)).toContainText("defcommand greet");
 });
@@ -172,8 +237,6 @@ test("A reload brings the diagram back in the style it had", async ({ shell }) =
 test("Every button of the bar lies under the diagram", async ({ shell }) => {
   writeInitFile(`${twoCommands}\n(oops\n`);
   await openInitFile(shell);
-  await pressInRow(shell, "diagram-show");
-  await tap(heading(shell, "greet"));
   const sizes = [shell.viewportSize()!, { width: 820, height: 1180 }];
   for (const size of sizes) {
     await shell.setViewportSize(size);
@@ -205,7 +268,6 @@ test.describe("the lists of the app", () => {
   test("name the diagram, its commands and its keys", async ({ shell }) => {
     writeInitFile(twoCommands);
     await openInitFile(shell);
-    await pressInRow(shell, "diagram-show");
     await expect(shell.getByRole("banner")).toContainText("Diagram");
 
     await runCommand(shell, "where-is");
@@ -221,7 +283,7 @@ test.describe("the lists of the app", () => {
     const lists: [string, string, string[]][] = [
       ["list-buffers", "init.lisp", ["Diagram", ".config/web-shell/init.lisp"]],
       ["describe-bindings", "Style", ["Style", "v"]],
-      ["list-commands", "diagram-", ["diagram-new-command", "Diagram"]],
+      ["list-commands", "diagram-", ["diagram-add", "Diagram"]],
       ["describe-mode", "Style", ["Style", "v"]],
     ];
     for (const [command, filter, expected] of lists) {
@@ -263,6 +325,10 @@ async function expectTheBarUnderTheDiagram(page: Page): Promise<void> {
     expect(edges.top).toBeGreaterThanOrEqual(bottom);
     expect(edges.bottom).toBeLessThanOrEqual(page.viewportSize()!.height);
   }
+}
+
+async function pickRow(page: Page, label: string): Promise<void> {
+  await tap(answers(page).filter({ has: page.getByText(label, { exact: true }) }));
 }
 
 async function pickStep(page: Page, name: string, letters: string): Promise<void> {

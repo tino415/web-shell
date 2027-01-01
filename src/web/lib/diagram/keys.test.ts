@@ -34,6 +34,7 @@ describe("the keys of a diagram", () => {
     ["diagram-mode-map", "C-c C-d", "diagram-show-text"],
     ["diagram-mode-map", "q", "diagram-show-text"],
     ["diagram-mode-map", "v", "diagram-cycle-style"],
+    ["diagram-mode-map", "a", "diagram-add"],
   ])("lead in and out: %s %s runs %s", async (map, key, command) => {
     const keymap = await keymapNamed(map);
     expect(keymap.lookup(parseKeySequence(key))).toEqual({ kind: "command", command });

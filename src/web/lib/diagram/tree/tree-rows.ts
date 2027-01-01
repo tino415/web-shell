@@ -21,6 +21,7 @@ export interface Fold {
 
 type Entry = { key: string; text: string } & (
   | { kind: "definition"; definition: Definition }
+  | { kind: "on-key-row"; definition: Definition }
   | { kind: "doc"; definition: Definition }
   | { kind: "parameter"; definition: Definition; parameter: DefinitionParameter }
   | { kind: "step"; step: Step }
@@ -43,8 +44,16 @@ interface Outline {
   foldBy?: string;
 }
 
-export function treeRows(items: DiagramItem[], folded: Folded): TreeRow[] {
-  return items.map(itemOutline).flatMap((outline) => flatten(outline, 0, folded));
+type IsOnTheKeyRow = (definition: Definition) => boolean;
+
+export function treeRows(
+  items: DiagramItem[],
+  folded: Folded,
+  isOnTheKeyRow: IsOnTheKeyRow = () => false,
+): TreeRow[] {
+  return items
+    .map((item) => itemOutline(item, isOnTheKeyRow))
+    .flatMap((outline) => flatten(outline, 0, folded));
 }
 
 export function canAddTo(body: Body): boolean {
@@ -61,10 +70,10 @@ function flatten(outline: Outline, depth: number, folded: Folded): TreeRow[] {
   return [row, ...outline.children.flatMap((child) => flatten(child, depth + 1, folded))];
 }
 
-function itemOutline(item: DiagramItem): Outline {
+function itemOutline(item: DiagramItem, isOnTheKeyRow: IsOnTheKeyRow): Outline {
   switch (item.type) {
     case "definition":
-      return definitionOutline(item.definition);
+      return definitionOutline(item.definition, isOnTheKeyRow(item.definition));
     case "step":
       return stepOutline(item.step);
     case "unreadable":
@@ -76,8 +85,11 @@ function unreadableOutline(part: UnreadableText): Outline {
   return leaf({ kind: "unreadable", key: `unreadable:${spanKey(part)}`, text: part.text, part });
 }
 
-function definitionOutline(definition: Definition): Outline {
+function definitionOutline(definition: Definition, isOnTheKeyRow: boolean): Outline {
   const key = `definition:${spanKey(definition)}`;
+  const onKeyRow: Outline[] = isOnTheKeyRow
+    ? [leaf({ kind: "on-key-row", key: `on-key-row:${key}`, text: "On the key row", definition })]
+    : [];
   const doc: Outline[] = definition.doc
     ? [leaf({ kind: "doc", key: `doc:${key}`, text: `"${definition.doc.text}"`, definition })]
     : [];
@@ -97,7 +109,12 @@ function definitionOutline(definition: Definition): Outline {
       text: `${definition.head} ${definition.name.text}`,
       definition,
     },
-    children: [...doc, ...parameters, ...bodyOutlines(definition.body, key, definition.name.text)],
+    children: [
+      ...onKeyRow,
+      ...doc,
+      ...parameters,
+      ...bodyOutlines(definition.body, key, definition.name.text),
+    ],
     foldBy: spanKey(definition),
   };
 }

@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { LispError } from "../lisp";
 import { defineDiagramCommands } from "./commands";
 import { spanKey, type Definition, type Diagram, type Step, type UnreadableText } from "./diagram";
 import { DiagramController, openDiagram } from "./diagram-controller.svelte";
 import { fakeEditor, type FakeEditor } from "./fake-editor.svelte";
+import { describeDiagramsOf } from "./file-status";
 import type { DiagramStyle } from "./style";
 import { slotsOf } from "./walk";
 
@@ -70,6 +70,21 @@ function brokenPart(): UnreadableText {
   return item.part;
 }
 
+function addTo(selected: Step | Definition | undefined): Promise<void> {
+  controller.select(selected);
+  return controller.add();
+}
+
+function prompts(): string[] {
+  return vi.mocked(fake.editor.minibuffer.read).mock.calls.map(([{ prompt }]) => prompt);
+}
+
+async function rowsOffered(): Promise<(string | undefined)[]> {
+  const [request] = vi.mocked(fake.editor.minibuffer.read).mock.calls.at(-1)!;
+  const rows = await request.completion!("");
+  return rows.map(({ label, value }) => label ?? value);
+}
+
 function selectedText(): string | undefined {
   const { selection } = controller;
   switch (selection?.kind) {
@@ -87,11 +102,11 @@ describe("an edit whose question was open while the buffer changed", () => {
     ["edit a step", ['(message "bye")'], () => controller.editStep(stepNamed("message"))],
     ["edit a slot", ["bye"], () => controller.editSlot(stepNamed("message").slots[0]!)],
     ["add a step", ["beep"], () => controller.addStepAt(definitionNamed("greet").body, 1)],
-    ["add a line", ["beep"], () => controller.addLine()],
-    ["add a command", ["wave"], () => controller.newCommand()],
+    ["add a line", ["beep"], () => addTo(undefined)],
+    ["add below a step", ["beep"], () => addTo(stepNamed("message"))],
+    ["add a command", ["defcommand", "wave"], () => addTo(undefined)],
     ["rename", ["wave"], () => controller.rename(definitionNamed("greet"))],
-    ["edit the doc", ["Wave."], () => controller.editDoc(definitionNamed("greet"))],
-    ["edit the label", ["Wave"], () => controller.editLabel(definitionNamed("greet"))],
+    ["edit the description", ["Wave."], () => controller.editDoc(definitionNamed("greet"))],
     [
       "add a parameter",
       ["who", "string", "Who: "],
@@ -180,21 +195,33 @@ describe("the steps of the tree", () => {
 });
 
 describe("adding below a step", () => {
-  it("is offered where a body holds the step and has room", () => {
+  it("goes into the body that holds the step", async () => {
     draw("(defun f ()\n  (a)\n  (when t (b)))", "blocks");
-    expect(controller.canAddBelow(stepNamed("a"))).toBe(true);
-    expect(controller.canAddBelow(stepNamed("b"))).toBe(true);
+    fake.answers.push("beep", "ding");
+    await addTo(stepNamed("a"));
+    await addTo(stepNamed("b"));
+    expect(fake.text.text()).toBe("(defun f ()\n  (a)\n  (beep)\n  (when t (b) (ding)))");
+    expect(prompts()).toEqual(["Add below a: ", "Add below b: "]);
   });
 
-  it("is not offered for an opened call block", () => {
+  it("offers a new command alone for an opened call block", async () => {
     draw("(defun f ()\n  (say (a (b (c (d 1))))))", "blocks");
-    expect(controller.canAddBelow(stepNamed("d"))).toBe(false);
+    fake.answers.push("defcommand", "Wave");
+    await addTo(stepNamed("d"));
+    expect(prompts()).toEqual(["Add to the file: ", "Name: "]);
+    expect(definitionNamed("wave").label?.text).toBe("Wave");
   });
 
-  it("is not offered in a body at its limit", () => {
+  it("offers a new command alone in a body at its limit", async () => {
     draw("(defun f (x)\n  (if x (a) (b)))", "blocks");
-    expect(controller.canAddBelow(stepNamed("a"))).toBe(false);
-    expect(controller.canAddBelow(stepNamed("b"))).toBe(true);
+    fake.answers.push("defcommand", "Wave");
+    await addTo(stepNamed("a"));
+    const [request] = vi.mocked(fake.editor.minibuffer.read).mock.calls[0]!;
+    expect(request.prompt).toBe("Add to the file: ");
+    expect((await request.completion!("")).map(({ label }) => label)).toEqual(["New command"]);
+    expect(fake.text.text()).toBe(
+      '(defun f (x)\n  (if x (a) (b)))\n\n(defcommand wave ()\n  :label "Wave")\n',
+    );
   });
 
   it("is offered again in a part of one step once its step is deleted", async () => {
@@ -211,7 +238,7 @@ describe("adding below a step", () => {
   it("writes after a step outside any command, and changes no command", async () => {
     draw("(setq fill-column 80)\n\n(defcommand greet ()\n  (beep))\n");
     fake.answers.push("ding");
-    await controller.addStepBelow(stepNamed("setq"));
+    await addTo(stepNamed("setq"));
     expect(fake.text.text()).toBe(
       "(setq fill-column 80)\n\n(ding)\n\n(defcommand greet ()\n  (beep))\n",
     );
@@ -219,29 +246,30 @@ describe("adding below a step", () => {
   });
 });
 
-describe("adding to the selection", () => {
+describe("what Add asks", () => {
   const TWO = "(defun one ()\n  (a)\n  (b))\n\n(defun two ()\n  (c))\n";
 
   it("adds below the selected step", async () => {
     draw(TWO);
-    controller.select(stepNamed("a"));
     fake.answers.push("beep");
-    await controller.addStepToTheSelection();
+    await addTo(stepNamed("a"));
     expect(fake.text.text()).toBe(TWO.replace("(a)", "(a)\n  (beep)"));
   });
 
   it("adds at the end of the selected command", async () => {
     draw(TWO);
-    controller.select(definitionNamed("one"));
     fake.answers.push("beep");
-    await controller.addStepToTheSelection();
+    await addTo(definitionNamed("one"));
     expect(fake.text.text()).toBe(TWO.replace("(b)", "(b)\n  (beep)"));
     expect(selectedText()).toBe("(beep)");
   });
 
-  it("asks for a selection when there is none", () => {
+  it("adds at the end of the file with nothing selected", async () => {
     draw(TWO);
-    expect(() => controller.addStepToTheSelection()).toThrow("Select a command or a step first");
+    fake.answers.push("beep");
+    await addTo(undefined);
+    expect(fake.text.text()).toBe(`${TWO}\n(beep)\n`);
+    expect(prompts()).toEqual(["Add to the file: "]);
   });
 
   it("shows the new step where its command was folded", async () => {
@@ -249,9 +277,173 @@ describe("adding to the selection", () => {
     controller.toggleFold(spanKey(definitionNamed("one")));
     controller.toggleFold(spanKey(definitionNamed("two")));
     fake.answers.push("beep");
-    await controller.addStepTo(definitionNamed("one"));
+    await addTo(definitionNamed("one"));
     expect(controller.steps.map(({ head }) => head)).toEqual(["a", "b", "beep"]);
     expect(selectedText()).toBe("(beep)");
+  });
+
+  it.each([
+    [
+      "the label of a command",
+      '(defcommand free-memory ()\n  :label "Free memory")',
+      "Free memory",
+    ],
+    ["the name of a command without one", "(defcommand free-memory ())", "free-memory"],
+    ["the name of a function", "(defun free-memory ())", "free-memory"],
+  ])("names %s", async (_what, source, title) => {
+    draw(source);
+    fake.answers.push("beep");
+    await addTo(definitionNamed("free-memory"));
+    expect(prompts()).toEqual([`Add to ${title}: `]);
+  });
+
+  it("names the step whose part it adds to", async () => {
+    draw("(defun f ()\n  (when t\n    (a)))");
+    fake.answers.push("beep");
+    await controller.addStepAt(stepNamed("when").sections[0]!.body, 1);
+    expect(prompts()).toEqual(["Add to when: "]);
+    expect(fake.text.text()).toBe("(defun f ()\n  (when t\n    (a)\n    (beep)))");
+  });
+
+  it.each([
+    ["nothing", () => undefined, ["New command", "beep"]],
+    ["a loose step", () => stepNamed("loose"), ["New command", "beep"]],
+    ["a command", () => definitionNamed("f"), ["Only when…", "Either… or…", "New command", "beep"]],
+    ["a step", () => stepNamed("a"), ["Only when…", "Either… or…", "New command", "beep"]],
+  ])("offers the rows of the place with %s selected", async (_what, selected, rows) => {
+    draw("(loose)\n(defun f ()\n  (when t (a)))");
+    fake.answers.push("beep");
+    await addTo(selected());
+    const offered = await rowsOffered();
+    expect(offered.filter((row) => rows.includes(row!))).toEqual(rows);
+    expect(offered.slice(0, rows.length - 1)).toEqual(rows.slice(0, -1));
+  });
+
+  it("writes an empty Only when… and an empty Either… or…", async () => {
+    draw("(defun f ()\n  (a))");
+    fake.answers.push("when", "if");
+    await addTo(stepNamed("a"));
+    expect(selectedText()).toBe("(when t)");
+    await addTo(stepNamed("a"));
+    expect(selectedText()).toBe("(if t nil)");
+    expect(fake.text.text()).toBe("(defun f ()\n  (a)\n  (if t nil)\n  (when t))");
+  });
+
+  it("fills both parts of an empty Either… or…", async () => {
+    draw("(defun f ()\n  (if t nil))");
+    const part = (index: number) => stepNamed("if").sections[index]!.body;
+    fake.answers.push("beep", "ding");
+    await controller.addStepAt(part(0), part(0).steps.length);
+    await controller.addStepAt(part(1), part(1).steps.length);
+    expect(fake.text.text()).toBe("(defun f ()\n  (if t (beep) (ding)))");
+  });
+});
+
+describe("a new command", () => {
+  const GREET = `(defcommand greet ()\n  (beep))\n`;
+
+  it.each([
+    ["nothing", () => undefined],
+    ["a command", () => definitionNamed("greet")],
+    ["a step", () => stepNamed("beep")],
+  ])(
+    "goes to the end of the file with %s selected, and stands selected",
+    async (_what, selected) => {
+      draw(GREET);
+      fake.answers.push("defcommand", " Free memory ");
+      await addTo(selected());
+      expect(fake.text.text()).toBe(
+        `${GREET}\n(defcommand free-memory ()\n  :label "Free memory")\n`,
+      );
+      expect(selectedText()).toBe("free-memory");
+      expect(prompts().at(-1)).toBe("Name: ");
+    },
+  );
+
+  it.each([
+    ["Greet", "This file already has greet"],
+    ["---", "A name needs a letter or a digit"],
+    ["", "A name needs a letter or a digit"],
+    ["123", "123 cannot be a name"],
+    ["T", "t cannot be a name"],
+    ["Ding", "ding is already a command of the app"],
+  ])("is refused when it is called %j", async (words, refusal) => {
+    draw(GREET);
+    fake.answers.push("defcommand", words);
+    await expect(addTo(undefined)).rejects.toMatchObject({
+      condition: "user-error",
+      message: refusal,
+    });
+    expect(fake.text.text()).toBe(GREET);
+  });
+
+  it("may have the name an earlier load of this file made", async () => {
+    draw("");
+    Object.assign(fake.buffer, { path: "/home/me/mine.lisp" });
+    await fake.editor.lisp.evaluateSource("(defcommand wave () nil)", "mine.lisp");
+    await fake.editor.lisp.evaluateSource("(defcommand shout () nil)", "other.lisp");
+    fake.answers.push("defcommand", "Wave", "defcommand", "Shout");
+    await addTo(undefined);
+    expect(definitionNamed("wave").label?.text).toBe("Wave");
+    await expect(addTo(undefined)).rejects.toThrow("shout is already a command of the app");
+  });
+});
+
+describe("the key row line of a command", () => {
+  const LINE = "(add-to-list 'touch-row 'greet)";
+
+  function drawAnInitFile(source: string): void {
+    draw(source);
+    describeDiagramsOf(fake.editor, "diagram-mode", {
+      status: () => ({ words: "Saved", tone: "plain" }),
+      example: () => undefined,
+    });
+  }
+
+  it("is written at the end of the file and taken out again, with the command still selected", () => {
+    drawAnInitFile(PROGRAM);
+    controller.select(definitionNamed("greet"));
+    controller.toggleKeyRow(definitionNamed("greet"));
+    expect(fake.text.text()).toBe(`${PROGRAM}\n${LINE}\n`);
+    expect(controller.isOnTheKeyRow(definitionNamed("greet"))).toBe(true);
+    expect(selectedText()).toBe("greet");
+    controller.toggleKeyRow(definitionNamed("greet"));
+    expect(fake.text.text()).toBe(PROGRAM);
+    expect(controller.isOnTheKeyRow(definitionNamed("greet"))).toBe(false);
+    expect(selectedText()).toBe("greet");
+  });
+
+  it("is for the commands of a file that is loaded alone", () => {
+    draw(`${PROGRAM}(defun helper ())\n${LINE}\n`);
+    expect(controller.canStandOnTheKeyRow(definitionNamed("greet"))).toBe(false);
+    expect(controller.isOnTheKeyRow(definitionNamed("greet"))).toBe(false);
+    drawAnInitFile(`${PROGRAM}(defun helper ())\n${LINE}\n`);
+    expect(controller.canStandOnTheKeyRow(definitionNamed("greet"))).toBe(true);
+    expect(controller.canStandOnTheKeyRow(definitionNamed("helper"))).toBe(false);
+  });
+
+  it("goes with its deleted command, and comes back with it in one Undo", () => {
+    const source = `${PROGRAM}\n(beep)\n\n${LINE}\n`;
+    drawAnInitFile(source);
+    controller.deletePart(definitionNamed("greet"));
+    expect(fake.text.text()).toBe("(beep)\n");
+    fake.text.undo();
+    expect(fake.text.text()).toBe(source);
+  });
+
+  it.each([
+    ["a function of the init file", drawAnInitFile, "defun"],
+    ["a command of any other file", draw, "defcommand"],
+  ])("stays when the deleted part is %s", (_what, show, head) => {
+    show(`(${head} greet ()\n  (beep))\n\n${LINE}\n`);
+    controller.deletePart(definitionNamed("greet"));
+    expect(fake.text.text()).toBe(`${LINE}\n`);
+  });
+
+  it("stays while the file still defines the command", () => {
+    drawAnInitFile(`${PROGRAM}\n${PROGRAM}\n${LINE}\n`);
+    controller.deletePart(definitionNamed("greet"));
+    expect(fake.text.text()).toBe(`${PROGRAM}\n${LINE}\n`);
   });
 });
 
@@ -259,9 +451,9 @@ describe("a new step", () => {
   it("is picked from a list that refuses every other text", async () => {
     draw("(defun own (sound) nil)\n");
     fake.answers.push("own", "'ding");
-    await controller.addLine();
+    await addTo(undefined);
     const [request] = vi.mocked(fake.editor.minibuffer.read).mock.calls[0]!;
-    expect(request).toMatchObject({ prompt: "Add line: ", requireMatch: true });
+    expect(request).toMatchObject({ prompt: "Add to the file: ", requireMatch: true });
     const offered = await request.completion!("own");
     expect(offered).toContainEqual({ value: "own", label: "own", detail: "This file" });
   });
@@ -270,7 +462,7 @@ describe("a new step", () => {
     draw("(defcommand f ()\n  (beep))");
     fake.answers.push("say");
     fake.values.push('say "hi"');
-    await controller.addStepTo(definitionNamed("f"));
+    await addTo(definitionNamed("f"));
     expect(fake.editor.readParameter).toHaveBeenCalledWith({ name: "text", kind: "string" });
     expect(fake.text.text()).toBe('(defcommand f ()\n  (beep)\n  (say "say \\"hi\\""))');
   });
@@ -296,7 +488,7 @@ describe("the folds through an edit", () => {
     draw("(defun first ()\n  (a))\n\n(defun second ()\n  (b))", "tree");
     controller.toggleFold(spanKey(definitionNamed("second")));
     fake.answers.push("beep");
-    await controller.addStepTo(definitionNamed("first"));
+    await addTo(definitionNamed("first"));
     expect(fake.text.text()).toBe("(defun first ()\n  (a)\n  (beep))\n\n(defun second ()\n  (b))");
     expect(controller.folded).toEqual({ [spanKey(definitionNamed("second"))]: true });
   });
@@ -338,14 +530,14 @@ describe("a part that does not read", () => {
   it("leaves the other definitions to edit", async () => {
     draw(BROKEN);
     fake.answers.push("beep");
-    await controller.addStepTo(definitionNamed("second"));
+    await addTo(definitionNamed("second"));
     expect(fake.text.text()).toBe("(defun first ()\n  (a)\n\n(defun second ()\n  (b)\n  (beep))\n");
   });
 
   it("does not take in a new command", async () => {
     draw("(");
-    fake.answers.push("greet");
-    await controller.newCommand();
+    fake.answers.push("defcommand", "greet");
+    await addTo(undefined);
     expect(diagram().definitions.map((each) => each.name.text)).toEqual(["greet"]);
     expect(brokenPart().text).toBe("(");
     expect(selectedText()).toBe("greet");
@@ -392,21 +584,23 @@ describe("a part that does not read", () => {
   });
 
   it.each([
-    ["new command", "'", () => controller.newCommand()],
-    ["new command", '"abc', () => controller.newCommand()],
-    ["new line", "'", () => controller.addLine()],
-    ["new line", "(beep)\n'", () => controller.addLine()],
-  ])("refuses a %s that %j would take in", async (_what, source, write) => {
+    ["new command", "'", ["defcommand", "wave"]],
+    ["new command", '"abc', ["defcommand", "wave"]],
+    ["new line", "'", ["beep"]],
+    ["new line", "(beep)\n'", ["beep"]],
+  ])("refuses a %s that %j would take in", async (_what, source, answers) => {
     draw(source);
-    fake.answers.push("beep");
+    fake.answers.push(...answers);
     const line = source.split("\n").length;
-    await expect(write()).rejects.toThrow(`Repair line ${line} first: ${brokenPart().message}`);
+    await expect(addTo(undefined)).rejects.toThrow(
+      `Repair line ${line} first: ${brokenPart().message}`,
+    );
     expect(fake.text.text()).toBe(source);
   });
 
   it.each([
-    ["step", "say", () => controller.addStepTo(definitionNamed("b"))],
-    ["doc", "(words)", () => controller.editDoc(definitionNamed("b"))],
+    ["step", "say", () => addTo(definitionNamed("b"))],
+    ["description", "(words)", () => controller.editDoc(definitionNamed("b"))],
   ])("refuses a %s that its open quote would take in", async (_what, answer, write) => {
     const source = '(defcommand a ()\n  (say "ls))\n\n(defcommand b ()\n  (beep))\n';
     draw(source);
@@ -419,7 +613,7 @@ describe("a part that does not read", () => {
   it("lets a step in below it that leaves it as it is", async () => {
     draw('(defcommand a ()\n  (say "ls))\n\n(defcommand b ()\n  (beep))\n');
     fake.answers.push("ding");
-    await controller.addStepTo(definitionNamed("b"));
+    await addTo(definitionNamed("b"));
     expect(fake.text.text()).toContain("(beep)\n  (ding))");
   });
 
@@ -495,12 +689,29 @@ describe("the selection and the cursor", () => {
 });
 
 describe("a command", () => {
-  it("gets a label, and loses it again", async () => {
+  it("gets the words of its button from Rename, and loses them again", async () => {
+    draw(`${PROGRAM}(add-to-list 'touch-row 'greet)\n`);
+    const before = fake.text.text();
+    fake.answers.push("Say hello", "");
+    await controller.rename(definitionNamed("greet"));
+    expect(definitionNamed("greet").label?.text).toBe("Say hello");
+    expect(fake.text.text()).toContain("(add-to-list 'touch-row 'greet)");
+    await controller.rename(definitionNamed("greet"));
+    expect(fake.text.text()).toBe(before);
+    expect(fake.messages).toEqual([]);
+    const initials = vi
+      .mocked(fake.editor.minibuffer.read)
+      .mock.calls.map(([request]) => [request.prompt, request.initial]);
+    expect(initials).toEqual([
+      ["Rename to: ", "greet"],
+      ["Rename to: ", "Say hello"],
+    ]);
+  });
+
+  it("stays as it is when Rename keeps its words", async () => {
     draw(PROGRAM);
-    fake.answers.push("Greet", "");
-    await controller.editLabel(definitionNamed("greet"));
-    expect(definitionNamed("greet").label?.text).toBe("Greet");
-    await controller.editLabel(definitionNamed("greet"));
+    fake.answers.push("greet");
+    await controller.rename(definitionNamed("greet"));
     expect(fake.text.text()).toBe(PROGRAM);
   });
 
@@ -510,13 +721,6 @@ describe("a command", () => {
     controller.deletePart(definitionNamed("greet"));
     expect(fake.text.text()).toBe("(beep)\n\n(ding)\n");
     expect(controller.selection).toBeUndefined();
-  });
-
-  it("is one word", async () => {
-    draw("");
-    fake.answers.push("two words");
-    const refusal: LispError = await controller.newCommand().catch((error) => error);
-    expect(refusal.message).toBe("A command name is one word");
   });
 });
 
@@ -599,27 +803,30 @@ describe("a name", () => {
   it.each(["12", "nil", "t", ":key", "&rest", "a,b", "a`b", "[a]", "'a", "two words", ""])(
     "is not %j",
     async (name) => {
-      draw(PROGRAM);
-      fake.answers.push(name, name, name);
-      await expect(controller.newCommand()).rejects.toThrow("A command name is one word");
+      const source = "(defun greet () nil)\n";
+      draw(source);
+      fake.answers.push(name, name);
       const greet = definitionNamed("greet");
       await expect(controller.rename(greet)).rejects.toThrow("A name is one word");
       await expect(controller.addParameter(greet)).rejects.toThrow("A parameter name is one word");
-      expect(fake.text.text()).toBe(PROGRAM);
+      expect(fake.text.text()).toBe(source);
     },
   );
 });
 
-describe("a renamed command", () => {
+describe("a renamed function", () => {
+  const FUNCTION = `(defun greet ()\n  "Say hello."\n  (beep))\n`;
+
   it("is named with the lines that still hold its old name", async () => {
-    draw(`${PROGRAM}(greet)\n(add-to-list 'touch-row 'greet)\n(say "greet")\n`);
+    draw(`${FUNCTION}(greet)\n(add-to-list 'touch-row 'greet)\n(say "greet")\n`);
     fake.answers.push("wave");
     await controller.rename(definitionNamed("greet"));
-    expect(fake.messages).toEqual(["greet still stands on line 5, 6"]);
+    expect(fake.text.text()).toContain("(defun wave ()");
+    expect(fake.messages).toEqual(["greet still stands on line 4, 5"]);
   });
 
   it("is renamed without a word when nothing else names it", async () => {
-    draw(PROGRAM);
+    draw(FUNCTION);
     fake.answers.push("wave");
     await controller.rename(definitionNamed("greet"));
     expect(fake.messages).toEqual([]);
@@ -631,6 +838,7 @@ describe("a parameter that offers choices", () => {
     draw("(defcommand f ()\n  (a))");
     fake.answers.push("color", "choice", "", "red, dark blue,");
     await controller.addParameter(definitionNamed("f"));
+    expect(prompts()).toEqual(["Ask for: ", "Kind: ", "Question: ", "Choices, split by commas: "]);
     expect(fake.text.text()).toBe(
       '(defcommand f ((color choice "Color: " "red" "dark blue"))\n  (a))',
     );
@@ -650,7 +858,7 @@ describe("a name defined twice", () => {
     draw("(defun twice (one two) nil)\n(defun twice (only) nil)\n");
     fake.answers.push("twice");
     fake.values.push("1");
-    await controller.addLine();
+    await addTo(undefined);
     expect(fake.text.text()).toMatch(/\n\(twice 1\)\n$/);
   });
 });

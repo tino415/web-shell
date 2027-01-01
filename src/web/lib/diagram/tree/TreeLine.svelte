@@ -17,6 +17,7 @@
       step: "step",
       slot: "slot-row",
       raw: "raw-row",
+      "on-key-row": "on-key-row",
       doc: undefined,
       parameter: undefined,
       section: undefined,
@@ -80,6 +81,9 @@
       <span>
         <span class="muted">{row.definition.head}</span>
         <strong>{row.definition.name.text}</strong>
+        {#if row.definition.label}
+          <span class="muted">{JSON.stringify(row.definition.label.text)}</span>
+        {/if}
       </span>
     </button>
   {:else if row.kind === "doc"}
@@ -105,7 +109,7 @@
     </button>
   {:else if row.kind === "section"}
     <span class="text muted">{row.text}</span>
-  {:else if row.kind === "raw"}
+  {:else if row.kind === "on-key-row" || row.kind === "raw"}
     <span class="text">{row.text}</span>
   {:else}
     <button class="text add" data-testid="add-step" onclick={() => tapText(row)}>

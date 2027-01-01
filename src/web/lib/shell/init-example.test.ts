@@ -7,11 +7,12 @@ import { MemoryStyleStore } from "../diagram/fake-editor.svelte";
 import { DIAGRAM_STYLES } from "../diagram/style";
 import { stepsInOrder } from "../diagram/walk";
 import type { Buffer } from "../kernel";
-import { createFakeMachine } from "../text/fake-machine";
+import { createFakeMachine, type FakeMachine } from "../text/fake-machine";
 import { textFeature } from "../text";
 import { createTextBuffer, textContentOf } from "../text/text-buffers";
 import { box, FakeShell, sessionOn } from "./fake-shell";
 import initExample from "./init-example.lisp?raw";
+import { installInitFile } from "./init-file";
 
 const switchBranch = `(defcommand switch-branch ()
   "Switch the shell's folder to one of its git branches."
@@ -42,6 +43,13 @@ const pushThisBranch = `(defcommand push-this-branch ()
                     (user-error "No branch is checked out"))))
 `;
 
+const madeWithTheFirstDiagram = `(defcommand free-memory ()
+  "Describe what this command does."
+  (shell-run "free -h"))
+
+(add-to-list 'touch-row 'free-memory)
+`;
+
 const examples = [
   {
     name: "of the build",
@@ -59,15 +67,22 @@ const examples = [
     inside: ["shell-run", "car", "last", "split-string"],
   },
   { name: "that pushes the branch", text: pushThisBranch, inside: ["shell-insert"] },
+  {
+    name: "made with New command and Add line",
+    text: madeWithTheFirstDiagram,
+    inside: ["shell-run", "add-to-list"],
+  },
 ];
 
 let fake: FakeShell;
 let styles: MemoryStyleStore;
+let server: FakeMachine;
 
 beforeEach(async () => {
   fake = await FakeShell.with([sessionOn(box, "s1")]);
   styles = new MemoryStyleStore();
-  for (const feature of [textFeature({ machine: createFakeMachine().machine }), diagram()])
+  server = createFakeMachine();
+  for (const feature of [textFeature({ machine: server.machine }), diagram()])
     await feature.install(fake.editor);
 });
 
@@ -77,6 +92,26 @@ afterEach(() => {
   cleanup();
   fake.stop();
 });
+
+const path = "/home/me/.config/web-shell/init.lisp";
+
+function serveAsTheInitFile(written: string): { onDisk(): string } {
+  let text = written;
+  let modifiedMs = 1;
+  server.answer("/api/machine", () => ({ home: "/home/me", user: "me", host: "box" }));
+  server.answer("/api/files/read", () => ({ path, text, modifiedMs }));
+  server.answer("/api/files/stat", () => ({}));
+  server.answer("/api/files/make-directory", () => ({}));
+  server.answer("/api/files/write", (request) => {
+    ({ text } = request as { text: string });
+    return { path, modifiedMs: ++modifiedMs };
+  });
+  return { onDisk: () => text };
+}
+
+function keyRowLinesOf(text: string): string[] {
+  return text.match(/^\(add-to-list 'touch-row .*$/gm) ?? [];
+}
 
 async function drawn(text: string): Promise<Buffer> {
   const buffer = await createTextBuffer(fake.editor, { name: "init.lisp", text });
@@ -117,5 +152,30 @@ describe.each(examples)("the file $name", ({ text, inside }) => {
     await fake.editor.runCommand("diagram-show-text");
     expect(buffer).toMatchObject({ view: "text", modified: false });
     expect(textContentOf(buffer)!.text()).toBe(text);
+  });
+
+  it("opens as the init file, loads, and keeps its key row lines through an edit", async () => {
+    const { editor } = fake;
+    const { onDisk } = serveAsTheInitFile(text);
+    installInitFile({ editor, machine: server.machine });
+    await editor.runCommand("edit-init-file");
+    const controller = diagramController(editor, editor.current!);
+    const commands = () => controller.projection.diagram.definitions;
+    const onTheRow = () => commands().filter((each) => controller.isOnTheKeyRow(each));
+    expect(onTheRow()).toHaveLength(keyRowLinesOf(text).length);
+    expect(controller.fileStatus?.words).toBe("Saved · not loaded");
+
+    await editor.runCommand("load-init-file");
+    expect(editor.echo).toBe("Init file loaded");
+    expect(onDisk()).toBe(text);
+    const row = editor.touchRow.map(({ label }) => label);
+    for (const { label, name } of onTheRow()) expect(row).toContain(label?.text ?? name.text);
+
+    const wrapped = commands()[0]!.body.steps[0]!;
+    controller.wrapInWhen(wrapped);
+    await controller.fileStatus!.button!.run();
+    expect(controller.fileStatus?.words).toBe("Loaded · runs at every start");
+    expect(onDisk()).toContain("(when t");
+    expect(keyRowLinesOf(onDisk())).toEqual(keyRowLinesOf(text));
   });
 });

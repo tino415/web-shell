@@ -166,8 +166,8 @@ describe("the slot edits", () => {
 describe("the definition edits", () => {
   it("adds a new command at the end", () => {
     const { tree } = diagramOf(PROGRAM);
-    expect(applyPatches(PROGRAM, addDefinition(tree, newCommandText("greet", "Say hi.")))).toBe(
-      `${PROGRAM}\n(defcommand greet ()\n  "Say hi.")\n`,
+    expect(applyPatches(PROGRAM, addDefinition(tree, newCommandText("greet", 'Say "hi"')))).toBe(
+      `${PROGRAM}\n(defcommand greet ()\n  :label "Say \\"hi\\"")\n`,
     );
     const empty = readSource("");
     expect(applyPatches("", addDefinition(empty, "(defun f ())"))).toBe("(defun f ())\n");

@@ -368,7 +368,7 @@ describe("text kept over a reload", () => {
       expect((initBuffer().content as TextBuffer).text()).toBe(expected);
       fake.editor.show(initBuffer());
       const row = fake.editor.touchRow.map(({ label }) => label);
-      expect(row.slice(0, 2)).toEqual(["Load", "Text"]);
+      expect(row.slice(0, 2)).toEqual(["Text", expect.not.stringMatching("Load")]);
       await fake.editor.runCommand("diagram-show-text");
       expect(initBuffer()).toMatchObject({ view: "text", mode: "init-file-mode" });
     });
