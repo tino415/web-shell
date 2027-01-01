@@ -41,6 +41,7 @@ export interface AnswerTo {
   closeSession: MessageOf<"ok">;
   attachSession: MessageOf<"sessionAttached">;
   run: MessageOf<"blockStarted">;
+  readLines: MessageOf<"linesRead">;
   removeBlock: MessageOf<"ok">;
   complete: MessageOf<"completion">;
   history: MessageOf<"historyResult">;

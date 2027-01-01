@@ -321,6 +321,28 @@ describe("sessions and blocks over the socket", () => {
     expect(exited.block.state).toMatchObject({ status: "exited", exitCode: 0 });
   });
 
+  test("the lines a line prints are read in the session and start no block", async () => {
+    const client = await connect();
+    const session = await createSession(client);
+    server.target.captured = { exitCode: 0, stdout: "main\nnext\n", timedOut: false };
+
+    client.send({
+      type: "readLines",
+      requestId: "lines",
+      sessionId: session.id,
+      line: "git branch",
+    });
+
+    expect(await client.waitFor("linesRead")).toEqual({
+      type: "linesRead",
+      requestId: "lines",
+      reading: { read: true, lines: ["main", "next"] },
+    });
+    expect(server.target.captures).toMatchObject([{ sessionId: session.id }]);
+    expect(server.target.captures[0]!.argv).toContain("git branch");
+    expect(server.target.blocks).toEqual([]);
+  });
+
   test("a browse answers with what the machine read", async () => {
     const client = await connect();
     const session = await createSession(client);
@@ -931,6 +953,17 @@ describe("liveness", () => {
 
     expect(await client.waitForClose()).toBe(loggedOutCloseCode);
     expect(server.target.blocks).toEqual([]);
+  });
+
+  test("a reading of lines after the login expired closes the socket and runs nothing", async () => {
+    const client = await connect();
+    const session = await createSession(client);
+    server.clock.advance(31 * 24 * 60 * 60_000);
+
+    client.send({ type: "readLines", requestId: "lines", sessionId: session.id, line: "ls" });
+
+    expect(await client.waitForClose()).toBe(loggedOutCloseCode);
+    expect(server.target.captures).toEqual([]);
   });
 
   test("a browse after the login expired closes the socket and answers nothing", async () => {

@@ -14,6 +14,7 @@ import { textWriteLimit, type FileRefusal } from "../../../shared/text-files";
 import type { Completer } from "../../completion/completer";
 import type { Notifications } from "../../notifications/notifications";
 import { Refusal } from "../../session/refusal";
+import { printedLines } from "../../session/printed-lines";
 import type { SavedCommands } from "../../session/saved-commands";
 import type { SessionEvent, SessionManager } from "../../session/session-manager";
 import type { Target } from "../../target/target";
@@ -172,6 +173,9 @@ export class SocketHub {
           requestId: message.requestId,
         });
         return;
+      case "readLines":
+        if (!this.options.isLoginCurrent(client.loginId)) return closeAsLoggedOut(client);
+        return this.readLines(client, message);
       case "input":
         return sessions.input(message.blockId, message.data);
       case "resize":
@@ -249,6 +253,12 @@ export class SocketHub {
     });
     for (const output of snapshot.output) this.send(client, output);
     this.send(client, { type: "sessionReplayed", sessionId: message.sessionId });
+  }
+
+  private async readLines(client: Client, message: MessageOfType<"readLines">): Promise<void> {
+    const target = this.options.sessions.targetOfSession(message.sessionId);
+    const reading = await printedLines(target, message.sessionId, message.line);
+    this.send(client, { type: "linesRead", requestId: message.requestId, reading });
   }
 
   private async complete(client: Client, message: MessageOfType<"complete">): Promise<void> {

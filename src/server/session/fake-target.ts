@@ -13,6 +13,7 @@ import type {
   BlockExit,
   BlockProcess,
   CapturedRun,
+  CaptureOptions,
   DirectoryEntry,
   Target,
 } from "../target/target";
@@ -74,6 +75,8 @@ export class FakeTarget implements Target {
   readonly files = new Map<string, FileReading>();
   readonly texts = new Map<string, string>();
   readonly writes: { path: string; text: string; expected?: ExpectedOnDisk }[] = [];
+  readonly captures: CaptureOptions[] = [];
+  captured: CapturedRun = { exitCode: 0, stdout: "", timedOut: false };
   readonly directoriesMade: string[] = [];
   private readonly statusListeners = new Set<(summary: TargetSummary) => void>();
 
@@ -177,8 +180,9 @@ export class FakeTarget implements Target {
     return { done: true };
   }
 
-  async capture(): Promise<CapturedRun> {
-    throw new Error("not faked");
+  async capture(options: CaptureOptions): Promise<CapturedRun> {
+    this.captures.push(options);
+    return this.captured;
   }
 }
 
