@@ -23,6 +23,23 @@ describe("the parameters of a definition", () => {
     expect(applyPatches(source, removeParameter(tree, definition, parameter))).toBe(after);
   });
 
+  it.each([
+    [
+      "(defcommand f ((dir directory) ; where to look\n               (text string)))",
+      "text",
+      "(defcommand f ((dir directory) ; where to look\n))",
+    ],
+    [
+      "(defun f (a\n          ; about b\n          b) b)",
+      "a",
+      "(defun f (; about b\n          b) b)",
+    ],
+  ])("keep the comments around one that goes in %j", (source, name, after) => {
+    const { tree, definition } = read(source);
+    const parameter = definition.parameters.find((each) => each.name === name)!;
+    expect(applyPatches(source, removeParameter(tree, definition, parameter))).toBe(after);
+  });
+
   it("hold the choices of a choice", () => {
     expect(
       withParameter("(defcommand f ())", {

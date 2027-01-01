@@ -60,6 +60,21 @@ describe("a step deleted before a part with another meaning", () => {
   });
 });
 
+describe("a part of one step that holds only nil", () => {
+  it.each([
+    ['(if ready nil (message "no"))', 0, '(if ready (beep) (message "no"))'],
+    ["(if ready nil)", 0, "(if ready (beep))"],
+    ["(unwind-protect nil (b))", 0, "(unwind-protect (beep) (b))"],
+    ["(condition-case e nil (error (b)))", 0, "(condition-case e (beep) (error (b)))"],
+  ])("takes a step in the place of nil in %s", (source, body, after) => {
+    expect(editing(source).add(body)).toBe(after);
+  });
+
+  it("keeps nil where the part holds any number of steps", () => {
+    expect(editing("(if ready (run) nil)").add(1)).toBe("(if ready (run) (beep) nil)");
+  });
+});
+
 describe("a step deleted below a comment that ends in a space", () => {
   it("leaves the closing bracket outside the comment", () => {
     expect(editing("(defun f ()\n  (a) ; note \n  (b))").remove("(b)")).toBe(
