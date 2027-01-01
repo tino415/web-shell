@@ -94,8 +94,9 @@
     if (swiped) onCancelled();
   }
 
-  function keepTheTapFromWhatLiesBeneath(event: TouchEvent) {
-    event.preventDefault();
+  function keepTheTapFromWhatLiesBeneath(board: HTMLElement) {
+    const evenOnceTheHideKeyRemovedTheBoard = (event: TouchEvent) => event.preventDefault();
+    board.addEventListener("touchend", evenOnceTheHideKeyRemovedTheBoard);
   }
 
   function movedTo(at: Point, before: Touch): Touch {
@@ -138,7 +139,7 @@
   onpointermove={fingerMoved}
   onpointerup={fingerLifted}
   onpointercancel={fingerTakenAway}
-  ontouchend={keepTheTapFromWhatLiesBeneath}
+  {@attach keepTheTapFromWhatLiesBeneath}
 >
   {#each keys as key (key.text)}
     <div

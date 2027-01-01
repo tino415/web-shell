@@ -31,9 +31,9 @@ function bindMinibufferKeys(editor: Editor): void {
   const keymap = editor.keymapNamed("minibuffer-map")!;
   keymap.bind("RET", "minibuffer-accept");
   keymap.bind("TAB", "minibuffer-complete");
-  keymap.bind("<down>", "minibuffer-next");
+  keymap.bind("<up>", "minibuffer-next");
   keymap.bind("C-n", "minibuffer-next");
-  keymap.bind("<up>", "minibuffer-previous");
+  keymap.bind("<down>", "minibuffer-previous");
   keymap.bind("C-p", "minibuffer-previous");
   keymap.bind("C-g", "keyboard-quit");
   keymap.bind("ESC ESC ESC", "keyboard-quit");

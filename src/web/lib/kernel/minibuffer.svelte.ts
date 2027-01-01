@@ -28,6 +28,7 @@ export class MinibufferSheet implements Minibuffer {
         input: request.initial ?? "",
         candidates: [],
         selected: -1,
+        takesOnlyAListedName: request.requireMatch === true && request.completion !== undefined,
       };
       this.askForCandidates();
     });
