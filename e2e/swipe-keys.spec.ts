@@ -8,9 +8,15 @@ import {
   edgesOf,
   expect,
   fingerOn,
+  keyOf,
+  keys,
+  moveTo,
   runLine,
   screenshot,
   status,
+  suggestions,
+  swipe,
+  swipeWithoutLifting,
   test,
 } from "./support";
 
@@ -447,18 +453,6 @@ async function lineWhenWriting(page: Page): Promise<Locator> {
   return composer(page).getByRole("combobox", { name: "Command line" });
 }
 
-async function swipe(page: Page, letters: string, board = keys(page)): Promise<void> {
-  await swipeWithoutLifting(page, letters, board);
-  await page.mouse.up();
-}
-
-async function swipeWithoutLifting(page: Page, letters: string, board = keys(page)): Promise<void> {
-  const [first, ...others] = letters;
-  await moveTo(page, first!, board);
-  await page.mouse.down();
-  for (const letter of others) await moveTo(page, letter, board);
-}
-
 async function tapKey(page: Page, text: string, board = keys(page)): Promise<void> {
   await moveTo(page, text, board);
   await page.mouse.down();
@@ -472,29 +466,12 @@ async function tapTheHideKey(page: Page, board = keys(page)): Promise<void> {
   else await page.mouse.click(...centre);
 }
 
-async function moveTo(page: Page, text: string, board: Locator): Promise<void> {
-  const { x, y, width, height } = (await keyOf(board, text).boundingBox())!;
-  await page.mouse.move(x + width / 2, y + height / 2, { steps: 8 });
-}
-
-function suggestions(page: Page): Locator {
-  return composer(page).getByRole("region", { name: "Suggestions" });
-}
-
 function words(page: Page): Locator {
   return suggestions(page).locator(".words");
 }
 
-function keys(page: Page): Locator {
-  return suggestions(page).locator(".keys");
-}
-
 function key(page: Page, text: string): Locator {
   return keyOf(keys(page), text);
-}
-
-function keyOf(board: Locator, text: string): Locator {
-  return board.locator(`[data-key="${text}"]`);
 }
 
 function sheet(page: Page): Locator {
