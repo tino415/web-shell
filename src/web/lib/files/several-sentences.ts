@@ -156,13 +156,13 @@ export function foldersHold(count: number, holds: FoldersHold): string {
   return `${theFolders} ${hold} at least ${amountWords(holds)}. Not all of it could be counted.`;
 }
 
-export function onlyTheLinksGo(links: readonly string[], othersGoToo = false): string {
+export function onlyTheLinksGo(links: readonly string[], theirTargetsMayGo = false): string {
   if (links.length === 0) return "";
   const [which, goes, stays, isMarked] =
     links.length === 1
       ? [`“${links[0]}”`, "link goes", "it points to stays", "it is"]
       : [`the ${links.length} links`, "links go", "they point to stays", "they are"];
-  const unless = othersGoToo ? `, unless ${isMarked} marked too` : "";
+  const unless = theirTargetsMayGo ? `, unless ${isMarked} marked too` : "";
   return `Of ${which} only the ${goes}. What ${stays}${unless}.`;
 }
 
@@ -183,15 +183,24 @@ export function questionAbout(
 ): QuestionAboutSeveral {
   const names = entries.map(({ name }) => name);
   const unnamed = names.length - namedInAQuestion;
-  const links = entries.filter(({ isLink }) => isLink).map(({ name }) => name);
+  const links = entries.filter(({ isLink }) => isLink);
   return {
     asks: `Delete ${theEntries(names)}?`,
     where: `in ${shownFolder}`,
     names: names.slice(0, namedInAQuestion),
     rest: unnamed > 0 ? `and ${unnamed} more` : undefined,
-    links: onlyTheLinksGo(links, links.length < names.length),
+    links: onlyTheLinksGo(
+      links.map(({ name }) => name),
+      links.some((link) => mayLoseItsTarget(link, entries)),
+    ),
     confirms: `Delete ${theEntries(names)}`,
   };
+}
+
+function mayLoseItsTarget(link: BrowsedEntry, marked: readonly BrowsedEntry[]): boolean {
+  return marked.some(
+    (other) => isRealFolder(other) || (!other.isLink && link.kind !== "directory"),
+  );
 }
 
 export function whatTheFoldersHold(

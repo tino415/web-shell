@@ -252,6 +252,17 @@ describe("the question before a delete", () => {
     );
   });
 
+  it("promises that the folder a link points to stays when no folder is marked", () => {
+    const current = entry("current", { kind: "directory", isLink: true });
+    const links = (other: BrowsedEntry) => questionAbout([current, other], "~").links;
+    expect(links(entry("notes.txt"))).toBe(
+      "Of “current” only the link goes. What it points to stays.",
+    );
+    expect(links(entry("docs", { kind: "directory" }))).toBe(
+      "Of “current” only the link goes. What it points to stays, unless it is marked too.",
+    );
+  });
+
   it("says which open files stay and which close", () => {
     expect(whatHappensInTheEditor([open("todo.txt", true), open("a"), open("b")])).toBe(
       "“todo.txt” has unsaved text and stays open in the editor. 2 other open files close.",
