@@ -79,12 +79,15 @@ class FilesBuffers {
     const files = filesIn(buffer)!;
     if (wanted.show === "thisFolder") {
       if (!files.change.isRunning) void files.open(wanted);
-    } else if (!there) void files.open({ path: wanted.folderWhenThereIsNone });
+    } else if (there) void files.comeBack();
+    else void files.open({ path: wanted.folderWhenThereIsNone });
     this.editor.show(buffer);
   }
 
   restore({ targetId, folder }: SavedFiles): Buffer | undefined {
-    const buffer = this.#bufferOf(targetId) ?? this.#newBuffer(targetId);
+    const there = this.#bufferOf(targetId);
+    if (there) return there;
+    const buffer = this.#newBuffer(targetId);
     if (buffer) void filesIn(buffer)!.open({ path: folder });
     return buffer;
   }
@@ -103,6 +106,7 @@ class FilesBuffers {
         if (directory !== undefined) buffer.directory = directory;
       },
       isKilled: () => !editor.buffers.includes(buffer),
+      isOnScreen: () => editor.current === buffer,
       tellInTheMessageLine: (says) => editor.message(says),
     });
     const buffer = editor.createBuffer({

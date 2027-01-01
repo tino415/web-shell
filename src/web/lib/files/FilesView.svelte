@@ -26,6 +26,7 @@
   const viewer = $derived(files.viewer);
   const listing = $derived(explorer.listing);
   const places = $derived(explorer.showsPlaces ? files.places : []);
+  const isCovered = $derived(files.change.panel !== undefined || viewer.file !== undefined);
   const showsEndings = $derived(
     !explorer.showsPlaces &&
       (explorer.filtersByName || explorer.ending !== undefined) &&
@@ -44,11 +45,10 @@
     entries.scrollTop = 0;
   });
 
-  let wasHeld = false;
+  let wasCovered = false;
   $effect(() => {
-    const isOverTheList = files.change.panel !== undefined || viewer.file !== undefined;
-    if (wasHeld && !isOverTheList) untrack(focusWhatArrived);
-    wasHeld = isOverTheList;
+    if (wasCovered && !isCovered) untrack(focusWhatArrived);
+    wasCovered = isCovered;
   });
 
   $effect(() => {
@@ -97,178 +97,190 @@
 </script>
 
 <section class="files" aria-label="Files" data-state={files.state}>
-  <div class="browser" inert={files.isHeld} aria-hidden={files.isHeld}>
-    <ul
-      class="entries"
-      aria-label={explorer.showsPlaces ? "Places" : "Entries"}
-      tabindex="-1"
-      bind:this={entries}
-    >
-      {#if explorer.showsPlaces}
-        {#each places as { label, path } (label + path)}
-          <li class="item">
-            <EntryButton
-              kind="directory"
-              name={label}
-              meta={shortPath(path, files.home, 48)}
-              onclick={() => goToPlace(path)}
-            />
-          </li>
-        {/each}
-      {:else}
-        {#if listing.shows === "entries"}
-          {#each listing.rows as entry (entry.name)}
-            {const isMarked = $derived(files.state === "marking" && files.isMarked(entry))}
-            {const isSetAside = $derived(files.isSetAside(entry))}
-            <li
-              class={[
-                "item",
-                { checked: isMarked, marked: files.hasArrived(entry), aside: isSetAside },
-              ]}
-            >
+  <div class="browser" inert={isCovered} aria-hidden={isCovered}>
+    <div class="part" inert={files.isHeld}>
+      <ul
+        class="entries"
+        aria-label={explorer.showsPlaces ? "Places" : "Entries"}
+        tabindex="-1"
+        bind:this={entries}
+      >
+        {#if explorer.showsPlaces}
+          {#each places as { label, path } (label + path)}
+            <li class="item">
               <EntryButton
-                kind={entry.kind}
-                name={entry.name}
-                meta={metaOf(entry, Date.now())}
-                label="{entry.name}, {kindWords(entry)}"
-                isBusy={entry === files.opening}
-                {isSetAside}
-                onclick={() => files.tap(entry)}
+                kind="directory"
+                name={label}
+                meta={shortPath(path, files.home, 48)}
+                onclick={() => goToPlace(path)}
               />
-              {#if files.canChange && files.state !== "carrying"}
-                {#if files.whyUnchangeable(entry) === undefined}
-                  <button
-                    type="button"
-                    class="check"
-                    role="checkbox"
-                    aria-checked={isMarked}
-                    aria-label="Mark {entry.name}"
-                    onclick={() => files.toggle(entry)}
-                  >
-                    <span class="box">
-                      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+            </li>
+          {/each}
+        {:else}
+          {#if listing.shows === "entries"}
+            {#each listing.rows as entry}
+              {const isMarked = $derived(files.state === "marking" && files.isMarked(entry))}
+              {const isSetAside = $derived(files.isSetAside(entry))}
+              <li
+                class={[
+                  "item",
+                  { checked: isMarked, marked: files.hasArrived(entry), aside: isSetAside },
+                ]}
+              >
+                <EntryButton
+                  kind={entry.kind}
+                  name={entry.name}
+                  meta={metaOf(entry, Date.now())}
+                  label="{entry.name}, {kindWords(entry)}"
+                  isBusy={entry === files.opening}
+                  {isSetAside}
+                  onclick={() => files.tap(entry)}
+                />
+                {#if files.canChange && files.state !== "carrying"}
+                  {#if files.whyUnchangeable(entry) === undefined}
+                    <button
+                      type="button"
+                      class="check"
+                      role="checkbox"
+                      aria-checked={isMarked}
+                      aria-label="Mark {entry.name}"
+                      onclick={() => files.toggle(entry)}
+                    >
+                      <span class="box">
+                        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                          <path
+                            d="M5 12.5 10 17.5 19 7"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="3"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                          />
+                        </svg>
+                      </span>
+                    </button>
+                  {:else}
+                    <button
+                      type="button"
+                      class="locked"
+                      aria-label="Why {entry.name} cannot be changed"
+                      onclick={() => files.toggle(entry)}
+                    >
+                      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
                         <path
-                          d="M5 12.5 10 17.5 19 7"
+                          d="M8 11V8a4 4 0 0 1 8 0v3 M6.5 11h11v8.5h-11z"
                           fill="none"
                           stroke="currentColor"
-                          stroke-width="3"
-                          stroke-linecap="round"
+                          stroke-width="1.8"
                           stroke-linejoin="round"
                         />
                       </svg>
-                    </span>
-                  </button>
-                {:else}
-                  <button
-                    type="button"
-                    class="locked"
-                    aria-label="Why {entry.name} cannot be changed"
-                    onclick={() => files.toggle(entry)}
-                  >
-                    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-                      <path
-                        d="M8 11V8a4 4 0 0 1 8 0v3 M6.5 11h11v8.5h-11z"
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="1.8"
-                        stroke-linejoin="round"
-                      />
-                    </svg>
-                  </button>
+                    </button>
+                  {/if}
                 {/if}
-              {/if}
-            </li>
-          {/each}
+              </li>
+            {/each}
+          {/if}
+          <ListingNotices {explorer} />
         {/if}
-        <ListingNotices {explorer} />
+      </ul>
+      {#if files.carried}
+        <p class="carries">{carriedWords(files.carried)}</p>
       {/if}
-    </ul>
-    {#if files.carried}
-      <p class="carries">{carriedWords(files.carried)}</p>
-    {/if}
-    <p class={["said", { why: files.said.isWhyNot }]} role="status">{files.said.words}</p>
-    {#if showsEndings}
-      <div class="endings" role="group" aria-label="Files ending in">
-        <EndingChips {explorer} isHeld={files.state === "marking"} />
-      </div>
-    {/if}
-    {#if files.state === "marking"}
-      <div class="marks">
-        <span class="count">{markedCount(files.marks.length)}</span>
-        <button type="button" class="toggle" onclick={() => files.markAll()}>All</button>
-        <button type="button" class="toggle" onclick={() => files.clearMarks()}>Clear</button>
-      </div>
-    {:else if explorer.filtersByName}
-      <form class="ask" onsubmit={closeTheKeyboard}>
-        <NameFilter bind:this={search} {explorer} onStop={stopFiltering} />
-      </form>
-    {:else}
-      <nav class="trail" aria-label="Folder">
-        <PathCrumbs {explorer} home={files.home} isOnScreen={true} />
-        {#if files.canChange}
+    </div>
+    <div class="says">
+      <p class={["said", { why: files.said.isWhyNot }]} role="status">{files.said.words}</p>
+      {#if files.blockGoingOn !== undefined && files.canShowTheBlock}
+        {const blockId = $derived(files.blockGoingOn)}
+        <button type="button" class="toggle" onclick={() => void files.showBlock(blockId)}>
+          Show it
+        </button>
+      {/if}
+    </div>
+    <div class="part" inert={files.isHeld}>
+      {#if showsEndings}
+        <div class="endings" role="group" aria-label="Files ending in">
+          <EndingChips {explorer} isHeld={files.state === "marking"} />
+        </div>
+      {/if}
+      {#if files.state === "marking"}
+        <div class="marks">
+          <span class="count">{markedCount(files.marks.length)}</span>
+          <button type="button" class="toggle" onclick={() => files.markAll()}>All</button>
+          <button type="button" class="toggle" onclick={() => files.clearMarks()}>Clear</button>
+        </div>
+      {:else if explorer.filtersByName}
+        <form class="ask" onsubmit={closeTheKeyboard}>
+          <NameFilter bind:this={search} {explorer} onStop={stopFiltering} />
+        </form>
+      {:else}
+        <nav class="trail" aria-label="Folder">
+          <PathCrumbs {explorer} home={files.home} isOnScreen={true} />
+          {#if files.canChange}
+            <button
+              type="button"
+              class="add"
+              disabled={listing.shows !== "entries"}
+              onclick={() => files.askForAFolderName()}
+            >
+              New folder
+            </button>
+          {:else}
+            <button
+              type="button"
+              class="go"
+              disabled={files.isStartingAShell}
+              onclick={() => files.startAShell()}
+            >
+              {newShellLabel}
+            </button>
+          {/if}
+        </nav>
+      {/if}
+      {#if files.state === "marking"}
+        <div class="bar" role="toolbar" aria-label="The marked entries">
+          <button type="button" onclick={() => files.carry("move")}>Move</button>
+          <button type="button" onclick={() => files.carry("copy")}>Copy</button>
           <button
             type="button"
-            class="add"
-            disabled={listing.shows !== "entries"}
-            onclick={() => files.askForAFolderName()}
+            disabled={files.marks.length !== 1}
+            onclick={() => files.askForANewName()}
           >
-            New folder
+            Rename
           </button>
-        {:else}
+          <button type="button" class="asks-delete" onclick={() => files.askWhetherToDelete()}>
+            Delete…
+          </button>
+        </div>
+      {:else if files.carried}
+        <div class="bar" role="toolbar" aria-label="Where they go">
+          <button type="button" onclick={() => void files.putBack()}>Cancel</button>
+          {@render placesToggle()}
           <button
             type="button"
-            class="go"
-            disabled={files.isStartingAShell}
-            onclick={() => files.startAShell()}
+            class="does"
+            disabled={!files.canPutHere}
+            onclick={() => void files.putHere()}
           >
-            {newShellLabel}
+            {hereLabels[files.carried.does]}
           </button>
-        {/if}
-      </nav>
-    {/if}
-    {#if files.state === "marking"}
-      <div class="bar" role="toolbar" aria-label="The marked entries">
-        <button type="button" onclick={() => files.carry("move")}>Move</button>
-        <button type="button" onclick={() => files.carry("copy")}>Copy</button>
-        <button
-          type="button"
-          disabled={files.marks.length !== 1}
-          onclick={() => files.askForANewName()}
-        >
-          Rename
-        </button>
-        <button type="button" class="asks-delete" onclick={() => files.askWhetherToDelete()}>
-          Delete…
-        </button>
-      </div>
-    {:else if files.carried}
-      <div class="bar" role="toolbar" aria-label="Where they go">
-        <button type="button" onclick={() => void files.putBack()}>Cancel</button>
-        {@render placesToggle()}
-        <button
-          type="button"
-          class="does"
-          disabled={!files.canPutHere}
-          onclick={() => void files.putHere()}
-        >
-          {hereLabels[files.carried.does]}
-        </button>
-      </div>
-    {:else}
-      <div class="bar" role="toolbar" aria-label="The list">
-        <button type="button" aria-pressed={explorer.filtersByName} onclick={toggleNameFilter}>
-          Filter
-        </button>
-        {@render placesToggle()}
-        <button
-          type="button"
-          aria-pressed={explorer.showsHidden}
-          onclick={() => (explorer.showsHidden = !explorer.showsHidden)}
-        >
-          Hidden
-        </button>
-      </div>
-    {/if}
+        </div>
+      {:else}
+        <div class="bar" role="toolbar" aria-label="The list">
+          <button type="button" aria-pressed={explorer.filtersByName} onclick={toggleNameFilter}>
+            Filter
+          </button>
+          {@render placesToggle()}
+          <button
+            type="button"
+            aria-pressed={explorer.showsHidden}
+            onclick={() => (explorer.showsHidden = !explorer.showsHidden)}
+          >
+            Hidden
+          </button>
+        </div>
+      {/if}
+    </div>
   </div>
   {#if viewer.file}
     <FileViewer
@@ -285,7 +297,7 @@
       change={files.change}
       panel={files.change.panel}
       home={files.home}
-      onShowBlock={(blockId) => files.showBlock(blockId)}
+      onShowBlock={files.canShowTheBlock ? (blockId) => void files.showBlock(blockId) : undefined}
     />
   {/if}
 </section>
@@ -397,19 +409,48 @@
     color: var(--color-muted);
   }
 
+  .part {
+    display: contents;
+  }
+
+  .says {
+    display: flex;
+    flex: none;
+    align-items: center;
+    border-block-start: 1px solid var(--color-border);
+  }
+
+  .says:has(> .said:only-child:empty) {
+    border: 0;
+  }
+
+  .said {
+    flex: 1 1 auto;
+  }
+
+  .says > .toggle {
+    margin-inline-end: var(--space-3);
+  }
+
   .carries,
   .said {
-    flex: none;
     margin: 0;
     padding: var(--space-1) var(--space-3);
-    border-block-start: 1px solid var(--color-border);
     font-size: 0.8125rem;
     overflow-wrap: anywhere;
   }
 
-  .carries + .said {
+  .carries {
+    flex: none;
+    border-block-start: 1px solid var(--color-border);
+  }
+
+  .part:has(> .carries) + .says {
+    border: 0;
+  }
+
+  .part:has(> .carries) + .says > .said {
     padding-block-start: 0;
-    border-block-start: 0;
   }
 
   .said {
@@ -422,7 +463,6 @@
 
   .said:empty {
     padding: 0;
-    border: 0;
   }
 
   .trail {

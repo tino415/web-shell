@@ -116,7 +116,7 @@ export class FileExplorerState {
   }
 
   retry(): void {
-    void this.show(this.path);
+    void this.#request.ask(this.path, { now: true });
   }
 
   async readAgain(): Promise<void> {

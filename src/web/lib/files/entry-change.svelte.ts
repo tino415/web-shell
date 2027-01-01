@@ -151,6 +151,7 @@ export class EntryChange {
   typed = $state("");
   #panel = $state.raw<ChangePanel | undefined>();
   #isPutAway = $state(false);
+  #ranIn = $state.raw<SessionId | undefined>();
   #lookingFor = $state.raw<ChangePanel | undefined>();
   #refusal = $state.raw<{ name: string; why: string } | undefined>();
   readonly #several: SeveralEntries;
@@ -174,6 +175,10 @@ export class EntryChange {
 
   get running(): RunningPanel | undefined {
     return this.#panel?.shows === "running" ? this.#panel : undefined;
+  }
+
+  get ranIn(): SessionId | undefined {
+    return this.#ranIn;
   }
 
   get isRunning(): boolean {
@@ -423,6 +428,7 @@ export class EntryChange {
 
   async #run(change: Change): Promise<void> {
     const { folder, doing, names } = change;
+    this.#ranIn = folder.sessionId;
     this.#panel = runningPanel(doing, names);
     const slow = setTimeout(() => this.#updateRunning({ isSlow: true }), offersTheBlockAfterMs);
     const { end, outcome } = await this.#changeTheDisk(change);

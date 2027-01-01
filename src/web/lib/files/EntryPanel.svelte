@@ -21,7 +21,7 @@
     change: EntryChange;
     panel: ChangePanel;
     home: string | undefined;
-    onShowBlock(blockId: BlockId): void;
+    onShowBlock: ((blockId: BlockId) => void) | undefined;
     onMarkMore?(name: string): void;
   }
 
@@ -63,7 +63,7 @@
 
 {#snippet shownOrClosed(blockId: BlockId | undefined)}
   <div class="choices">
-    {#if blockId !== undefined}
+    {#if blockId !== undefined && onShowBlock}
       <button type="button" onclick={() => onShowBlock(blockId)}>Show it</button>
     {/if}
     <button type="button" onclick={() => change.putAway()} {@attach takeFocus}>Close</button>
@@ -235,7 +235,7 @@
       {const { blockId } = $derived(panel)}
       <p class="calm">It runs in the shell and goes on when you close Files.</p>
       <div class="choices">
-        {#if blockId !== undefined}
+        {#if blockId !== undefined && onShowBlock}
           <button type="button" onclick={() => onShowBlock(blockId)}>Show it</button>
         {/if}
         <button type="button" onclick={() => change.putAway()}>Close</button>
