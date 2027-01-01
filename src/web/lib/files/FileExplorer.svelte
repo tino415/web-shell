@@ -1,11 +1,11 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
-  import type { BrowsedEntry, UnopenedReason } from "../../../shared/files";
+  import type { BrowsedEntry } from "../../../shared/files";
   import type { BlockId } from "../../../shared/protocol";
   import { shortPath } from "../../../shared/short-path";
   import type { ShellState } from "../shell/shell-state.svelte";
-  import { childOf, crumbsOf } from "./crumbs";
+  import { childOf } from "./crumbs";
   import {
     EntryChange,
     type EndedChange,
@@ -13,14 +13,16 @@
     type FolderOfChange,
   } from "./entry-change.svelte";
   import { kindWords, metaOf } from "./entry-format";
-  import EntryIcon from "./EntryIcon.svelte";
+  import EndingChips from "./EndingChips.svelte";
+  import EntryButton from "./EntryButton.svelte";
   import EntryPanel from "./EntryPanel.svelte";
   import { FileExplorerState } from "./file-explorer.svelte";
   import { FileViewerState } from "./file-viewer.svelte";
-  import FileName from "./FileName.svelte";
   import FileViewer from "./FileViewer.svelte";
   import type { FolderToOpen } from "./folder-to-open";
-  import { notConnected } from "./not-connected";
+  import ListingNotices from "./ListingNotices.svelte";
+  import NameFilter from "./NameFilter.svelte";
+  import PathCrumbs from "./PathCrumbs.svelte";
   import { placesOf } from "./places";
   import { recallFolders, rememberFolder } from "./recent-folders";
   import { spellFromHome, spellFromSession } from "./spelled-path";
@@ -59,18 +61,10 @@
   );
   const added = new SvelteSet<string>();
 
-  const whyUnopened: Record<UnopenedReason, string> = {
-    notConnected,
-    missing: "This folder is no longer there.",
-    notADirectory: "This is not a folder.",
-    denied: "No permission to open this folder.",
-  };
-
   let dialog: HTMLDialogElement;
-  let trail: HTMLOListElement;
   let entries: HTMLUListElement;
   let newFolder = $state<HTMLButtonElement>();
-  let search = $state<HTMLInputElement>();
+  let search = $state<NameFilter>();
   let shown = $state.raw<FolderToOpen | undefined>();
   let followedSession: string | undefined;
   let followed: string | undefined;
@@ -87,7 +81,6 @@
       ? shell.session.cwd
       : undefined,
   );
-  const crumbs = $derived(crumbsOf(explorer.path, home));
   const listing = $derived(explorer.listing);
   const opened = $derived(listing.shows === "entries");
   const reading = $derived(viewer.file !== undefined);
@@ -97,9 +90,6 @@
   );
   const showsEndings = $derived(
     !explorer.showsPlaces && (explorer.endings.length > 1 || explorer.ending !== undefined),
-  );
-  const noFileHasTheEnding = $derived(
-    explorer.endings.some(({ ending, count }) => ending === explorer.ending && count === 0),
   );
   const places = $derived(
     explorer.showsPlaces
@@ -116,10 +106,6 @@
     if (!shown?.followsSession) return;
     if (shell.sessionId !== followedSession) onClose();
     else if (viewer.file === undefined && sessionDirectory !== followed) untrack(followTheSession);
-  });
-
-  $effect(() => {
-    if (shown && crumbs.length > 0) trail.scrollLeft = trail.scrollWidth;
   });
 
   $effect(() => {
@@ -231,26 +217,9 @@
     search?.focus();
   }
 
-  function stopFilteringOnEscape(event: KeyboardEvent) {
-    if (event.key !== "Escape" || event.isComposing) return;
-    event.preventDefault();
-    showPlainList();
-  }
-
   function closeTheKeyboard(event: SubmitEvent) {
     event.preventDefault();
-    search?.blur();
-  }
-
-  function toggleEnding(ending: string) {
-    explorer.ending = ending === explorer.ending ? undefined : ending;
-  }
-
-  function whatIsMissing(shownRows: number): string | undefined {
-    if (noFileHasTheEnding) return `No ${explorer.ending} files here.`;
-    if (shownRows > 0) return undefined;
-    const kind = explorer.ending === undefined ? "name" : `${explorer.ending} name`;
-    return `No ${kind} here contains “${explorer.nameFilter}”.`;
+    search?.closeTheKeyboard();
   }
 
   function enterFolder(name: string) {
@@ -396,42 +365,11 @@
         <button type="button" class="close" aria-label="Close files" onclick={onClose}>✕</button>
       </div>
       <nav class="trail" aria-label="Folder">
-        <button
-          type="button"
-          class="up"
-          aria-label="Up one folder"
-          disabled={explorer.path === "/"}
-          onclick={() => explorer.up()}
-        >
-          ↑
-        </button>
-        <ol class="crumbs" bind:this={trail}>
-          {#each crumbs as crumb, index (crumb.path)}
-            <li class={{ root: crumb.path === "/" }}>
-              <button
-                type="button"
-                class="crumb"
-                aria-current={index === crumbs.length - 1 ? "true" : undefined}
-                onclick={() => explorer.show(crumb.path)}
-              >
-                <FileName name={crumb.label} />
-              </button>
-            </li>
-          {/each}
-        </ol>
+        <PathCrumbs {explorer} {home} isOnScreen={shown !== undefined} />
       </nav>
       {#if showsEndings}
         <div class="endings" role="group" aria-label="Files ending in">
-          {#each explorer.endings as { ending, count } (ending)}
-            <button
-              type="button"
-              class="ending"
-              aria-pressed={ending === explorer.ending}
-              onclick={() => toggleEnding(ending)}
-            >
-              {opened ? `${ending} ${count}` : ending}
-            </button>
-          {/each}
+          <EndingChips {explorer} />
         </div>
       {/if}
       <ul
@@ -443,135 +381,62 @@
         {#if explorer.showsPlaces}
           {#each places as { label, path } (label + path)}
             <li class="item">
-              <button
-                type="button"
-                class="entry"
-                data-kind="directory"
+              <EntryButton
+                kind="directory"
+                name={label}
+                meta={shortPath(path, home, 48)}
                 onclick={() => goToPlace(path)}
-              >
-                <span class="icon"><EntryIcon kind="directory" /></span>
-                <span class="names">
-                  <span class="name"><FileName name={label} /></span>
-                  <span class="meta">{shortPath(path, home, 48)}</span>
-                </span>
-                <span class="chevron" aria-hidden="true">›</span>
-              </button>
+              />
             </li>
           {/each}
-        {:else if listing.shows === "loading"}
-          {#if listing.slow}
-            <li class="notice">Still asking the machine…</li>
-          {/if}
-        {:else if listing.shows === "failed"}
-          <li class="notice">
-            <span>Could not read this folder.</span>
-            <button type="button" onclick={() => explorer.retry()}>Try again</button>
-          </li>
-        {:else if listing.shows === "unopened"}
-          <li class="notice">{whyUnopened[listing.reason]}</li>
         {:else}
-          {#each listing.rows as entry}
-            {const path = $derived(childOf(explorer.path, entry.name))}
-            <li
-              class={[
-                "item",
-                { marked: path === marked, "asked-about": path === askedAbout, lit: panel },
-              ]}
-            >
-              <button
-                type="button"
-                class="entry"
-                data-kind={entry.kind}
-                aria-busy={entry === asked}
-                aria-label="{entry.name}, {kindWords(entry)}"
-                onclick={() => tapEntry(entry)}
+          {#if listing.shows === "entries"}
+            {#each listing.rows as entry}
+              {const path = $derived(childOf(explorer.path, entry.name))}
+              <li
+                class={[
+                  "item",
+                  { marked: path === marked, "asked-about": path === askedAbout, lit: panel },
+                ]}
               >
-                <span class="icon"><EntryIcon kind={entry.kind} /></span>
-                <span class="names">
-                  <span class="name"><FileName name={entry.name} /></span>
-                  <span class="meta">{metaOf(entry, Date.now())}</span>
-                </span>
-                {#if entry.kind === "directory"}
-                  <span class="chevron" aria-hidden="true">›</span>
+                <EntryButton
+                  kind={entry.kind}
+                  name={entry.name}
+                  meta={metaOf(entry, Date.now())}
+                  label="{entry.name}, {kindWords(entry)}"
+                  isBusy={entry === asked}
+                  onclick={() => tapEntry(entry)}
+                />
+                {#if entry.kind !== "directory" && sessionDirectory !== undefined}
+                  <button
+                    type="button"
+                    class="put"
+                    aria-label="Add {entry.name}"
+                    disabled={added.has(path)}
+                    onclick={() => addPath(path)}
+                  >
+                    {added.has(path) ? "✓" : "+"}
+                  </button>
                 {/if}
-              </button>
-              {#if entry.kind !== "directory" && sessionDirectory !== undefined}
-                <button
-                  type="button"
-                  class="put"
-                  aria-label="Add {entry.name}"
-                  disabled={added.has(path)}
-                  onclick={() => addPath(path)}
-                >
-                  {added.has(path) ? "✓" : "+"}
-                </button>
-              {/if}
-              {#if sessionDirectory !== undefined}
-                <button
-                  type="button"
-                  class="more"
-                  aria-label="More for {entry.name}"
-                  onclick={() => askAbout(entry)}
-                >
-                  ⋯
-                </button>
-              {/if}
-            </li>
-          {/each}
-          {#if listing.received === 0}
-            <li class="notice">This folder is empty.</li>
-          {:else if listing.received === listing.hidden}
-            <li class="notice">
-              <span>Only hidden entries here.</span>
-              <button type="button" onclick={() => (explorer.showsHidden = true)}>
-                Show hidden
-              </button>
-            </li>
-          {:else}
-            {const nothing = $derived(whatIsMissing(listing.rows.length))}
-            {#if nothing}
-              <li class="notice">
-                <span>{nothing}</span>
-                {#if explorer.ending !== undefined}
-                  <button type="button" onclick={() => (explorer.ending = undefined)}>
-                    Show all files
+                {#if sessionDirectory !== undefined}
+                  <button
+                    type="button"
+                    class="more"
+                    aria-label="More for {entry.name}"
+                    onclick={() => askAbout(entry)}
+                  >
+                    ⋯
                   </button>
                 {/if}
               </li>
-            {/if}
+            {/each}
           {/if}
-          {#if listing.notDrawn > 0}
-            <li class="notice">
-              <button type="button" onclick={() => explorer.drawAll()}>
-                Show all {listing.rows.length + listing.notDrawn}
-              </button>
-            </li>
-          {/if}
-          {#if listing.truncated}
-            <li class="notice">
-              The machine sent the first {listing.received} entries.
-            </li>
-          {/if}
+          <ListingNotices {explorer} />
         {/if}
       </ul>
       {#if explorer.filtersByName}
         <form class="ask" onsubmit={closeTheKeyboard}>
-          <input
-            bind:this={search}
-            bind:value={explorer.nameFilter}
-            class="search"
-            type="search"
-            aria-label="Part of a name"
-            placeholder="Part of a name"
-            autocapitalize="off"
-            autocomplete="off"
-            spellcheck="false"
-            enterkeyhint="search"
-            onkeydown={stopFilteringOnEscape}
-          />
-          <button type="button" class="close" aria-label="Stop filtering" onclick={showPlainList}>
-            ✕
-          </button>
+          <NameFilter bind:this={search} {explorer} onStop={showPlainList} />
           {#if added.size > 0}
             {@render done()}
           {/if}
@@ -713,8 +578,7 @@
     font-size: 0.8125rem;
   }
 
-  .toggle[aria-pressed="true"],
-  .ending[aria-pressed="true"] {
+  .toggle[aria-pressed="true"] {
     border-color: var(--color-accent);
     background: color-mix(in srgb, var(--color-accent) 14%, var(--color-surface));
     color: var(--color-text);
@@ -742,71 +606,6 @@
     border-block-end: 1px solid var(--color-border);
   }
 
-  .up {
-    flex: none;
-    inline-size: var(--size-tap);
-    block-size: var(--size-tap);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius);
-    background: var(--color-raised);
-  }
-
-  .up:disabled {
-    color: var(--color-muted);
-    opacity: 0.5;
-  }
-
-  .crumbs {
-    display: flex;
-    flex: 1 1 auto;
-    align-items: center;
-    min-inline-size: 0;
-    margin: 0;
-    padding: 0;
-    overflow-x: auto;
-    list-style: none;
-    scrollbar-width: none;
-  }
-
-  .crumbs li {
-    display: flex;
-    flex: none;
-    align-items: center;
-  }
-
-  .crumbs li + li::before {
-    content: "/";
-    color: var(--color-muted);
-    font-family: var(--font-mono);
-  }
-
-  .crumbs li.root + li::before {
-    content: none;
-  }
-
-  .crumb {
-    min-block-size: var(--size-tap);
-    min-inline-size: 32px;
-    padding: 0 var(--space-2);
-    border: 0;
-    border-radius: var(--radius);
-    background: none;
-    color: var(--color-muted);
-    font-family: var(--font-mono);
-    font-size: 0.875rem;
-    white-space: nowrap;
-  }
-
-  .crumb:focus-visible,
-  .entry:focus-visible {
-    outline-offset: -2px;
-  }
-
-  .crumb[aria-current="true"] {
-    color: var(--color-text);
-    font-weight: 600;
-  }
-
   .endings {
     display: flex;
     flex: none;
@@ -815,18 +614,6 @@
     border-block-end: 1px solid var(--color-border);
     overflow-x: auto;
     scrollbar-width: none;
-  }
-
-  .ending {
-    flex: none;
-    min-block-size: var(--size-tap);
-    padding: 0 var(--space-3);
-    border: 1px solid var(--color-border);
-    border-radius: 999px;
-    background: none;
-    color: var(--color-muted);
-    font-family: var(--font-mono);
-    font-size: 0.8125rem;
   }
 
   .entries {
@@ -853,73 +640,6 @@
 
   .item.marked {
     box-shadow: inset 3px 0 0 var(--color-accent);
-  }
-
-  .entry {
-    display: flex;
-    flex: 1 1 auto;
-    align-items: center;
-    gap: var(--space-3);
-    min-inline-size: 0;
-    min-block-size: 52px;
-    padding: var(--space-1) var(--space-3);
-    border: 0;
-    background: none;
-    text-align: start;
-  }
-
-  .entry[aria-busy="true"] {
-    opacity: 0.5;
-    transition: opacity 0.2s 0.3s;
-  }
-
-  .entry:active {
-    background: var(--color-raised);
-  }
-
-  @media (hover: hover) {
-    .entry:hover {
-      background: var(--color-raised);
-    }
-  }
-
-  .icon {
-    display: inline-flex;
-    flex: none;
-    color: var(--color-muted);
-  }
-
-  .entry[data-kind="directory"] .icon {
-    color: var(--color-kind-directory);
-  }
-
-  .names {
-    display: flex;
-    flex: 1 1 auto;
-    flex-direction: column;
-    min-inline-size: 0;
-  }
-
-  .name {
-    color: var(--color-kind-file);
-    font-family: var(--font-mono);
-    font-size: 0.9375rem;
-    overflow-wrap: anywhere;
-  }
-
-  .entry[data-kind="directory"] .name {
-    color: var(--color-kind-directory);
-  }
-
-  .meta {
-    color: var(--color-muted);
-    font-size: 0.75rem;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .chevron {
-    flex: none;
-    color: var(--color-muted);
   }
 
   .put,
@@ -951,45 +671,12 @@
     font-size: 1rem;
   }
 
-  .notice {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2);
-    padding: var(--space-4) var(--space-3);
-    color: var(--color-muted);
-    font-size: 0.875em;
-  }
-
-  .notice button {
-    min-block-size: var(--size-tap);
-    padding: 0 var(--space-3);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius);
-    background: var(--color-raised);
-    color: var(--color-text);
-  }
-
   .ask {
     display: flex;
     flex: none;
     gap: var(--space-2);
     padding: var(--space-2) var(--space-3) var(--space-3);
     border-block-start: 1px solid var(--color-border);
-  }
-
-  .search {
-    box-sizing: border-box;
-    flex: 1 1 auto;
-    min-inline-size: 0;
-    min-block-size: var(--size-tap);
-    padding: 0 var(--space-3);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius);
-    background: var(--color-bg);
-    color: var(--color-text);
-    font-family: var(--font-mono);
-    font-size: 1em;
   }
 
   .foot {
