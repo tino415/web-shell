@@ -41,6 +41,7 @@ export class Evaluator implements LibraryHost {
   private formsSincePause = 0;
   private runningEvaluations = 0;
   private quitRequested = false;
+  private readonly waitsAQuitEnds = new Set<() => void>();
 
   async run<T>(task: () => Promise<T>): Promise<T> {
     this.runningEvaluations += 1;
@@ -53,7 +54,20 @@ export class Evaluator implements LibraryHost {
   }
 
   requestQuit(): void {
-    if (this.runningEvaluations > 0) this.quitRequested = true;
+    if (this.runningEvaluations === 0) return;
+    if (this.waitsAQuitEnds.size === 0) this.quitRequested = true;
+    for (const end of [...this.waitsAQuitEnds]) end();
+  }
+
+  waitOrQuit<T>(wait: Promise<T>): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      const end = () => {
+        this.waitsAQuitEnds.delete(end);
+        reject(quit());
+      };
+      this.waitsAQuitEnds.add(end);
+      wait.then(resolve, reject).finally(() => this.waitsAQuitEnds.delete(end));
+    });
   }
 
   async evaluate(form: LispValue, scope: Scope): Promise<LispValue> {

@@ -182,6 +182,51 @@ describe("the interpreter", () => {
     expect(await interpreter.evaluateSource("(+ 1 1)", "t.el")).toBe(2);
   });
 
+  describe("a wait of a native that Quit may end", () => {
+    function interpreterThatWaitsFor(wait: Promise<unknown>) {
+      const interpreter = createInterpreter();
+      interpreter.defineFunction({
+        name: "wait",
+        doc: "",
+        parameters: [],
+        run: () => interpreter.waitOrQuit(wait),
+      });
+      return interpreter;
+    }
+
+    it("is ended by requestQuit, and a later evaluation runs to its end", async () => {
+      const interpreter = interpreterThatWaitsFor(new Promise(() => undefined));
+      const waiting = interpreter.evaluateSource("(wait)", "t.el");
+      setTimeout(() => interpreter.requestQuit(), 1);
+      await expect(waiting).rejects.toMatchObject({ condition: "quit", message: "Quit" });
+      expect(await interpreter.evaluateSource("(+ 1 1)", "t.el")).toBe(2);
+    });
+
+    it("leaves no Quit behind for the forms that catch it", async () => {
+      const interpreter = interpreterThatWaitsFor(new Promise(() => undefined));
+      const source = "(condition-case nil (wait) (quit (let ((n 0)) (setq n (1+ n)) n)))";
+      const waiting = interpreter.evaluateSource(source, "t.el");
+      setTimeout(() => interpreter.requestQuit(), 1);
+      expect(await waiting).toBe(1);
+    });
+
+    it("gives its value or its failure when nobody quits", async () => {
+      expect(await interpreterThatWaitsFor(later(7)).evaluateSource("(wait)", "t.el")).toBe(7);
+      const failing = interpreterThatWaitsFor(Promise.reject(new Error("no")));
+      await expect(failing.evaluateSource("(wait)", "t.el")).rejects.toMatchObject({
+        condition: "error",
+        message: "no",
+      });
+    });
+
+    it("once over, leaves Quit to stop the forms behind it", async () => {
+      const interpreter = interpreterThatWaitsFor(later(null));
+      const running = interpreter.evaluateSource("(wait) (while t)", "t.el");
+      setTimeout(() => interpreter.requestQuit(), 30);
+      await expect(running).rejects.toMatchObject({ condition: "quit" });
+    });
+  });
+
   it("gives the event loop a turn during a long evaluation", async () => {
     const interpreter = createInterpreter();
     let timerRan = false;
