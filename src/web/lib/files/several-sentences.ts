@@ -156,11 +156,14 @@ export function foldersHold(count: number, holds: FoldersHold): string {
   return `${theFolders} ${hold} at least ${amountWords(holds)}. Not all of it could be counted.`;
 }
 
-export function onlyTheLinksGo(links: readonly string[]): string {
+export function onlyTheLinksGo(links: readonly string[], othersGoToo = false): string {
   if (links.length === 0) return "";
-  return links.length === 1
-    ? `Of “${links[0]}” only the link goes. What it points to stays.`
-    : `Of the ${links.length} links only the links go. What they point to stays.`;
+  const [which, goes, stays, isMarked] =
+    links.length === 1
+      ? [`“${links[0]}”`, "link goes", "it points to stays", "it is"]
+      : [`the ${links.length} links`, "links go", "they point to stays", "they are"];
+  const unless = othersGoToo ? `, unless ${isMarked} marked too` : "";
+  return `Of ${which} only the ${goes}. What ${stays}${unless}.`;
 }
 
 export interface QuestionAboutSeveral {
@@ -180,12 +183,13 @@ export function questionAbout(
 ): QuestionAboutSeveral {
   const names = entries.map(({ name }) => name);
   const unnamed = names.length - namedInAQuestion;
+  const links = entries.filter(({ isLink }) => isLink).map(({ name }) => name);
   return {
     asks: `Delete ${theEntries(names)}?`,
     where: `in ${shownFolder}`,
     names: names.slice(0, namedInAQuestion),
     rest: unnamed > 0 ? `and ${unnamed} more` : undefined,
-    links: onlyTheLinksGo(entries.filter(({ isLink }) => isLink).map(({ name }) => name)),
+    links: onlyTheLinksGo(links, links.length < names.length),
     confirms: `Delete ${theEntries(names)}`,
   };
 }

@@ -259,9 +259,11 @@ export class EntryChange {
   async confirmDelete(): Promise<void> {
     const asked = this.#panel;
     if (!this.isQuestionComplete || this.isLooking) return;
-    if (asked?.shows === "severalQuestion") {
+    if (asked?.shows !== "severalQuestion" && asked?.shows !== "question") return;
+    if (!(await this.#stillSaysWhatStaysOpen(asked))) return;
+    if (asked.shows === "severalQuestion") {
       await this.#changeSeveral({ does: "delete", marked: asked.marked });
-    } else if (asked?.shows === "question") {
+    } else {
       const mayStart = asked.marked
         ? await this.#passesTheLastChecks({ does: "delete", marked: asked.marked })
         : await this.#isNoneBeingSaved(asked);
@@ -409,6 +411,23 @@ export class EntryChange {
     return false;
   }
 
+  async #stillSaysWhatStaysOpen(asked: QuestionPanel | SeveralQuestionPanel): Promise<boolean> {
+    this.#lookingFor = asked;
+    try {
+      const open =
+        asked.shows === "question"
+          ? await this.files.openAt(asked.folder.targetId, asked.path)
+          : await this.#several.openAmong(asked.marked);
+      if (this.#panel !== asked) return false;
+      if (open.some(({ isBeingSaved }) => isBeingSaved)) return true;
+      if (namesOfUnsaved(open) === namesOfUnsaved(asked.open!)) return true;
+      this.#panel = { ...asked, open };
+      return false;
+    } finally {
+      this.#stopLookingFor(asked);
+    }
+  }
+
   async #isNoneBeingSaved(asked: QuestionPanel): Promise<boolean> {
     this.#lookingFor = asked;
     try {
@@ -492,6 +511,11 @@ function whatToTellOf(outcome: Outcome): Omit<EndedChange, "folder"> {
     return { says: outcome.report.heading, arrived: outcome.arrived };
   }
   return { says: outcome.says, changedName: outcome.changedName, arrived: outcome.arrived };
+}
+
+function namesOfUnsaved(open: readonly OpenFile[]): string {
+  const unsaved = open.filter(({ hasUnsavedText }) => hasUnsavedText).map(({ name }) => name);
+  return JSON.stringify(unsaved.sort());
 }
 
 const staysWhereItIs: WhereNow = async (path) => ({ path });

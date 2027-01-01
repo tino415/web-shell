@@ -212,6 +212,19 @@ describe("marking", () => {
     expect(on.files.marks).toHaveLength(320);
   });
 
+  it("draws every marked row again when new names push one past the first 300", async () => {
+    const many = Array.from({ length: 300 }, (_, index) => file(`b${1000 + index}.txt`));
+    on.shell.disk.holds(docs, many);
+    await walkTo(docs);
+    mark(many[299]!);
+    on.shell.disk.put(docs, file("a.txt"));
+    await on.files.refresh();
+    const { listing } = on.files.explorer;
+    const drawn = listing.shows === "entries" ? listing.rows.map(({ name }) => name) : [];
+    expect(on.files.marks).toEqual(["b1299.txt"]);
+    expect(drawn).toContain("b1299.txt");
+  });
+
   it("is dropped by a walk", async () => {
     mark(notes);
     await walkTo(docs);
