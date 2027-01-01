@@ -19,6 +19,7 @@ const validMessages: ClientMessage[] = [
   { type: "closeSession", requestId: "r", sessionId: "s" },
   { type: "attachSession", requestId: "r", sessionId: "s" },
   { type: "run", requestId: "r", sessionId: "s", line: "ls -la", size },
+  { type: "readLines", requestId: "r", sessionId: "s", line: "git branch" },
   { type: "input", blockId: "b", data: "\u0003" },
   { type: "resize", blockId: "b", size },
   { type: "signal", blockId: "b", signal: "INT" },
@@ -57,7 +58,7 @@ describe("valid messages", () => {
     expect(parseClientMessage(JSON.stringify(message))).toEqual(message);
   });
 
-  test.each(["run", "saveCommand", "forgetCommand"] as const)(
+  test.each(["run", "readLines", "saveCommand", "forgetCommand"] as const)(
     "%s takes a line as long as the shared limit",
     (type) => {
       const line = "x".repeat(maxLineLength);
@@ -106,7 +107,7 @@ describe("invalid messages", () => {
 describe("refused requests", () => {
   const tooLongPath = "/" + "x".repeat(4096);
 
-  test.each(["run", "saveCommand", "forgetCommand", "complete"] as const)(
+  test.each(["run", "readLines", "saveCommand", "forgetCommand", "complete"] as const)(
     "%s with a line over the shared limit answers why",
     (type) => {
       const line = "x".repeat(maxLineLength + 1);

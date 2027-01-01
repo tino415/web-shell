@@ -1,5 +1,6 @@
 import type { CompletionRequest, CompletionResult } from "./completion";
 import type { DirectoryReading, FileReading, FolderMeasuring } from "./files";
+import type { LinesReading } from "./lines";
 import type { TargetSummary } from "./machine";
 import type {
   DirectoryMaking,
@@ -67,6 +68,7 @@ export type ClientMessage =
   | { type: "closeSession"; requestId: RequestId; sessionId: SessionId }
   | { type: "attachSession"; requestId: RequestId; sessionId: SessionId }
   | { type: "run"; requestId: RequestId; sessionId: SessionId; line: string; size: TerminalSize }
+  | { type: "readLines"; requestId: RequestId; sessionId: SessionId; line: string }
   | { type: "input"; blockId: BlockId; data: string }
   | { type: "resize"; blockId: BlockId; size: TerminalSize }
   | { type: "signal"; blockId: BlockId; signal: BlockSignal }
@@ -118,6 +120,7 @@ export type ServerMessage =
   | { type: "blockOutput"; blockId: BlockId; offset: number; data: string }
   | { type: "blockExited"; block: BlockSummary }
   | { type: "blockRemoved"; blockId: BlockId }
+  | { type: "linesRead"; requestId: RequestId; reading: LinesReading }
   | { type: "completion"; requestId: RequestId; result: CompletionResult }
   | { type: "historyResult"; requestId: RequestId; entries: HistoryEntry[] }
   | { type: "browsed"; requestId: RequestId; reading: DirectoryReading }

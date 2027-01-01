@@ -67,6 +67,12 @@ const parsers: { [K in ClientMessage["type"]]: ParserOf<K> } = {
     line: line(m),
     size: terminalSize(m.size),
   }),
+  readLines: (m) => ({
+    type: "readLines",
+    requestId: identifier(m, "requestId"),
+    sessionId: identifier(m, "sessionId"),
+    line: line(m),
+  }),
   input: (m) => ({
     type: "input",
     blockId: identifier(m, "blockId"),
