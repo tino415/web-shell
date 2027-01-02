@@ -1,134 +1,122 @@
 import { LispError } from "../lisp/contract";
-import { longestCommonPrefix } from "./completion";
-import type { ActiveMinibuffer, Candidate, Minibuffer, MinibufferRequest } from "./contract";
-
-interface OpenRead {
-  request: MinibufferRequest;
-  resolve: (text: string) => void;
-  reject: (error: unknown) => void;
-  generation: number;
-}
+import type { LispValue } from "../lisp/values";
+import type {
+  ActiveForm,
+  ActiveMinibuffer,
+  Candidate,
+  FormQuestion,
+  Minibuffer,
+  MinibufferRequest,
+} from "./contract";
+import { OpenForm } from "./form.svelte";
+import { OpenQuestion } from "./open-question.svelte";
 
 export class MinibufferSheet implements Minibuffer {
-  active = $state.raw<ActiveMinibuffer | undefined>(undefined);
-  private open: OpenRead | undefined;
+  private question = $state.raw<OpenQuestion | undefined>(undefined);
+  private openForm = $state.raw<OpenForm | undefined>(undefined);
+  private resolveRead: (text: string) => void = () => {};
+  private reject: (error: unknown) => void = () => {};
 
   constructor(private readonly say: (text: string) => void) {}
 
+  get active(): ActiveMinibuffer | undefined {
+    return this.open?.active;
+  }
+
+  get form(): ActiveForm | undefined {
+    return this.openForm?.shown;
+  }
+
   read(request: MinibufferRequest): Promise<string> {
-    if (this.open) {
-      return Promise.reject(
-        new LispError("error", "Command attempted to use minibuffer while in minibuffer"),
-      );
-    }
+    if (this.open) return refusal();
     return new Promise((resolve, reject) => {
-      this.open = { request, resolve, reject, generation: 0 };
-      this.active = {
-        prompt: request.prompt,
-        input: request.initial ?? "",
-        candidates: [],
-        selected: -1,
-        takesOnlyAListedName: request.requireMatch === true && request.completion !== undefined,
-      };
-      this.askForCandidates();
+      this.resolveRead = resolve;
+      this.reject = reject;
+      this.question = new OpenQuestion(request, this.say);
+      this.question.askForCandidates();
+    });
+  }
+
+  readForm(title: string, questions: readonly FormQuestion[]): Promise<LispValue[]> {
+    if (this.open) return refusal();
+    if (questions.length === 0) return Promise.resolve([]);
+    return new Promise((resolve, reject) => {
+      this.reject = reject;
+      this.openForm = new OpenForm(title, questions, this.say, (answers) => {
+        this.close();
+        resolve(answers);
+      });
     });
   }
 
   setInput(text: string): void {
-    if (!this.active) return;
-    this.active = { ...this.active, input: text, selected: -1 };
-    this.askForCandidates();
+    this.open?.setInput(text);
   }
 
   moveSelection(delta: number): void {
-    const active = this.active;
-    if (!active || active.candidates.length === 0) return;
-    const count = active.candidates.length;
-    const start = active.selected === -1 ? (delta > 0 ? -1 : count) : active.selected;
-    this.active = { ...active, selected: (((start + delta) % count) + count) % count };
+    this.open?.moveSelection(delta);
   }
 
   complete(): void {
-    const active = this.active;
-    if (!active) return;
-    const common = longestCommonPrefix(active.candidates.map((candidate) => candidate.value));
-    if (common.length > active.input.length) this.setInput(common);
-    else if (active.candidates.length === 1) this.setInput(active.candidates[0]!.value);
+    this.open?.complete();
   }
 
   accept(): void {
-    const active = this.active;
-    const open = this.open;
-    if (!active || !open) return;
-    const selected = active.candidates[active.selected];
-    if (!open.request.requireMatch) {
-      this.finish(selected?.value ?? active.input);
-      return;
-    }
-    const match =
-      selected ??
-      active.candidates.find((candidate) => candidate.value === active.input) ??
-      active.candidates[0];
-    if (match) this.finish(match.value);
-    else this.say("No match");
+    if (this.openForm) this.openForm.accept();
+    else if (this.question) this.finish(this.question.answer);
   }
 
   pick(candidate: Candidate): void {
-    if (candidate.continues) this.setInput(candidate.value);
+    if (this.openForm) this.openForm.pick(candidate);
+    else if (candidate.continues) this.setInput(candidate.value);
     else this.finish(candidate.value);
   }
 
   quit(): void {
-    const open = this.close();
-    open?.reject(new LispError("quit", "Quit"));
+    if (!this.open) return;
+    this.close();
+    this.reject(new LispError("quit", "Quit"));
   }
 
-  private finish(text: string): void {
-    this.close()?.resolve(text);
+  useField(index: number): void {
+    this.openForm?.useField(index);
   }
 
-  private close(): OpenRead | undefined {
-    const open = this.open;
-    this.open = undefined;
-    this.active = undefined;
-    return open;
+  useTheFieldBefore(): void {
+    this.openForm?.useTheFieldBefore();
   }
 
-  private askForCandidates(): void {
-    const open = this.open;
-    const source = open?.request.completion;
-    if (!open || !source || !this.active) return;
-    const generation = ++open.generation;
-    const isCurrent = () => this.open === open && open.generation === generation;
-    const showCandidates = (candidates: readonly Candidate[]) => {
-      if (isCurrent() && this.active) this.active = { ...this.active, candidates, selected: -1 };
-    };
-    let answer: ReturnType<typeof source>;
-    try {
-      answer = source(this.active.input);
-    } catch (error) {
-      this.say(error instanceof Error ? error.message : String(error));
-      return;
-    }
-    if (answer instanceof Promise) {
-      this.keepCandidatesThatFitTheInput();
-      answer.then(showCandidates, (error: unknown) => {
-        if (isCurrent()) this.say(error instanceof Error ? error.message : String(error));
-      });
-    } else {
-      showCandidates(answer);
-    }
+  pressButton(index: number, value: string): void {
+    this.openForm?.pressButton(index, value);
   }
 
-  private keepCandidatesThatFitTheInput(): void {
-    if (!this.active) return;
-    const { input, candidates } = this.active;
-    const fitting = candidates.filter(({ value }) => isOneStepFrom(input, value));
-    this.active = { ...this.active, candidates: fitting };
+  unfold(): void {
+    this.openForm?.unfold();
+  }
+
+  run(): void {
+    this.openForm?.run();
+  }
+
+  private get open(): OpenQuestion | OpenForm | undefined {
+    return this.question ?? this.openForm;
+  }
+
+  private finish(answer: string | undefined): void {
+    if (answer === undefined) return this.say("No match");
+    this.close();
+    this.resolveRead(answer);
+  }
+
+  private close(): void {
+    this.open?.close();
+    this.question = undefined;
+    this.openForm = undefined;
   }
 }
 
-function isOneStepFrom(input: string, value: string): boolean {
-  const goesInsideAnotherFolder = value.slice(input.length, -1).includes("/");
-  return value.startsWith(input) && !goesInsideAnotherFolder;
+function refusal(): Promise<never> {
+  return Promise.reject(
+    new LispError("error", "Command attempted to use minibuffer while in minibuffer"),
+  );
 }

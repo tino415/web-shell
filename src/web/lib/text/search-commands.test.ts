@@ -63,10 +63,18 @@ describe("search", () => {
     expect(replaceFromPoint(text, "a", "b")).toBe("Replaced 2 occurrences");
     expect(text.text()).toBe("a a b b");
     const fake = createFakeEditor();
-    fake.answers.push("b", "c");
+    fake.parameterAnswers.push("b", "c");
     const other = textWithPoint("|b");
     expect(await replaceString(fake.editor, other)).toBe("Replaced 1 occurrence");
     expect(other.text()).toBe("c");
-    expect(fake.prompts).toEqual(["Replace string: ", "Replace string b with: "]);
+    expect(fake.prompts).toEqual(["Replace: ", "With: "]);
+  });
+
+  it("deletes the matches when With is left empty", async () => {
+    const fake = createFakeEditor();
+    fake.parameterAnswers.push("a", null);
+    const text = textWithPoint("|banana");
+    expect(await replaceString(fake.editor, text)).toBe("Replaced 3 occurrences");
+    expect(text.text()).toBe("bnn");
   });
 });

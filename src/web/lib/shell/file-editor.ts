@@ -51,7 +51,7 @@ export async function installFileEditor(
   await feature.install(editor);
   await diagram.install(editor);
   const { loadAtStart } = installInitFile({ editor, machine });
-  editor.registerParameterReader(
+  editor.registerQuestion(
     "file",
     fileNameReader(onceItsMachinesAreNamed(machine, machines), () => knownHomeOf(machines)),
   );

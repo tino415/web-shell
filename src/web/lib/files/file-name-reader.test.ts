@@ -156,7 +156,7 @@ describe("file name reader", () => {
 
   beforeEach(() => {
     editor = createEditor();
-    editor.registerParameterReader(
+    editor.registerQuestion(
       "file",
       fileNameReader(machineWithFolders().machine, () => home),
     );
@@ -231,7 +231,7 @@ describe("file name reader", () => {
   });
 
   it("opens at once while the home folder is not known", async () => {
-    editor.registerParameterReader(
+    editor.registerQuestion(
       "file",
       fileNameReader(createFakeMachine().machine, () => undefined),
     );
@@ -263,7 +263,7 @@ describe("the requests of a file name", () => {
   it("are one `browse` for ten letters typed in one folder", async () => {
     const editor = createEditor();
     const machine = socketMachine({ connection, targets: () => [nas] });
-    editor.registerParameterReader(
+    editor.registerQuestion(
       "file",
       fileNameReader(machine, () => home),
     );

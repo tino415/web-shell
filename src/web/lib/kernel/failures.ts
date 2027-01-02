@@ -9,7 +9,11 @@ export function failureOf(error: unknown): Failure {
   if (error instanceof LispError && error.condition === "user-error") {
     return { kind: "user-error", text: error.message };
   }
-  return { kind: "error", text: error instanceof Error ? error.message : String(error) };
+  return { kind: "error", text: failureText(error) };
+}
+
+export function failureText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 export function userError(text: string): LispError {

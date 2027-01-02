@@ -23,7 +23,7 @@ function isPressingButton(event: KeyboardEvent, target: Element): boolean {
 }
 
 function isInMinibuffer(target: Element): boolean {
-  return target.closest('[data-testid="minibuffer"]') !== null;
+  return target.closest('[data-testid="minibuffer"], [data-testid="form"]') !== null;
 }
 
 function takesEnterItself(target: Element): boolean {

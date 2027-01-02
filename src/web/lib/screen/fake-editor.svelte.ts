@@ -8,12 +8,15 @@ import type {
 } from "../lisp/contract";
 import type { LispFunction, LispValue } from "../lisp/values";
 import type {
+  ActiveForm,
   ActiveMinibuffer,
   Buffer,
   BufferKind,
   BufferSpec,
   Candidate,
   Editor,
+  FormField,
+  FormQuestion,
   KeyOutcome,
   KeyReader,
   KillRing,
@@ -22,8 +25,8 @@ import type {
   MinibufferRequest,
   Mode,
   ModeSpec,
-  ParameterReader,
   PrefixChoice,
+  QuestionOfKind,
   TouchButton,
   TouchRowEntry,
 } from "../kernel/contract";
@@ -148,10 +151,14 @@ export class FakeEditor implements Editor {
     await this.runCommand(name, args);
   }
 
-  registerParameterReader(_kind: ParameterKind, _reader: ParameterReader): void {}
+  registerQuestion(_kind: ParameterKind, _question: QuestionOfKind): void {}
 
   async readParameter(parameter: Parameter): Promise<LispValue> {
     throw new Error(`The fake reads no ${parameter.kind}`);
+  }
+
+  async readForm(title: string): Promise<LispValue[]> {
+    throw new Error(`The fake reads no form: ${title}`);
   }
 
   message(text: string): void {
@@ -265,6 +272,7 @@ export class FakeKeyReader implements KeyReader {
 
 export class FakeMinibuffer implements Minibuffer {
   active = $state<ActiveMinibuffer | undefined>(undefined);
+  form = $state<ActiveForm | undefined>(undefined);
 
   readonly inputs: string[] = [];
   readonly picked: Candidate[] = [];
@@ -272,6 +280,10 @@ export class FakeMinibuffer implements Minibuffer {
   accepted = 0;
   quitted = 0;
   completed = 0;
+  readonly fieldsUsed: number[] = [];
+  readonly buttonsPressed: { index: number; value: string }[] = [];
+  unfolded = 0;
+  ran = 0;
 
   open(
     prompt: string,
@@ -283,8 +295,17 @@ export class FakeMinibuffer implements Minibuffer {
     this.active = { prompt, input, candidates, selected, takesOnlyAListedName };
   }
 
+  openForm(
+    fields: FormField[],
+    { folded = false, canRun = true, candidates = [] as Candidate[] } = {},
+  ): void {
+    this.form = { title: "Find text", fields, inUse: 0, folded, canRun };
+    this.open(fields[0]!.label, candidates, -1, fields[0]!.input);
+  }
+
   close(): void {
     this.active = undefined;
+    this.form = undefined;
   }
 
   read(request: MinibufferRequest): Promise<string> {
@@ -319,6 +340,29 @@ export class FakeMinibuffer implements Minibuffer {
   quit(): void {
     this.quitted++;
     this.close();
+  }
+
+  readForm(title: string, _questions: readonly FormQuestion[]): Promise<LispValue[]> {
+    throw new Error(`The fake reads no form: ${title}`);
+  }
+
+  useField(index: number): void {
+    this.fieldsUsed.push(index);
+    if (this.form) this.form = { ...this.form, inUse: index };
+  }
+
+  useTheFieldBefore(): void {}
+
+  pressButton(index: number, value: string): void {
+    this.buttonsPressed.push({ index, value });
+  }
+
+  unfold(): void {
+    this.unfolded++;
+  }
+
+  run(): void {
+    this.ran++;
   }
 }
 

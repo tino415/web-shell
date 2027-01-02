@@ -38,12 +38,11 @@ export function searchFor(
 }
 
 export async function replaceString(editor: Editor, text: TextBuffer): Promise<string> {
-  const query = await editor.minibuffer.read({ prompt: "Replace string: " });
-  if (query === "") throw userError("Nothing to replace");
-  const replacement = await editor.minibuffer.read({
-    prompt: `Replace string ${query} with: `,
-  });
-  return replaceFromPoint(text, query, replacement);
+  const [query, replacement] = (await editor.readForm("Replace", [
+    { name: "replace", kind: "string", prompt: "Replace: " },
+    { name: "with", kind: "string", prompt: "With: ", optional: true },
+  ])) as [string, string | null];
+  return replaceFromPoint(text, query, replacement ?? "");
 }
 
 export function replaceFromPoint(text: TextBuffer, query: string, replacement: string): string {

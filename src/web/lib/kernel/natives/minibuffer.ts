@@ -1,4 +1,5 @@
-import { isTruthy } from "../../lisp/values";
+import { parseCommandParameters } from "../../lisp/command-parameters";
+import { intern, isTruthy, list } from "../../lisp/values";
 import { completionFrom } from "../completion";
 import type { KernelEditor } from "../editor.svelte";
 import { yOrNo } from "../parameter-readers";
@@ -42,11 +43,27 @@ export function minibufferNatives(editor: KernelEditor): KernelNative[] {
       category: "Minibuffer",
       run: (question) => yOrNo(editor, stringArgument(question)),
     },
+    {
+      name: "read-form",
+      doc: "Ask QUESTIONS on one form named TITLE. Each question is written as a parameter of defcommand. Return the answers as a property list, each under the name of its question.",
+      parameters: [expression("title"), expression("questions")],
+      category: "Minibuffer",
+      run: async (title, questions) => {
+        const { parameters } = parseCommandParameters(questions);
+        const answers = await editor.readForm(stringArgument(title), parameters);
+        return list(
+          ...parameters.flatMap(({ name }, index) => [intern(`:${name}`), answers[index]!]),
+        );
+      },
+    },
     minibufferCommand("accept-answer", "Accept the input or the chosen candidate.", () =>
       editor.minibuffer.accept(),
     ),
     minibufferCommand("complete-answer", "Complete the input as far as the candidates agree.", () =>
       editor.minibuffer.complete(),
+    ),
+    minibufferCommand("previous-question", "Go back to the question before on the form.", () =>
+      editor.minibuffer.useTheFieldBefore(),
     ),
     minibufferCommand("select-next-answer", "Choose the next candidate.", () =>
       editor.minibuffer.moveSelection(1),

@@ -107,7 +107,7 @@ touch screen at least 560 pixels high. A swipe spells the name or the words of
 its row and fills the field, erase takes that back, and OK runs it. The hide key
 puts the keyboard away for that question, and Swipe beside the field until it is
 tapped again, apart from the choice made in the shell. A question for a path or
-for free text keeps the phone's own keyboard.
+for free text keeps the phone's own keyboard, and so does a form.
 
 Around the shell is a small frame in the manner of Emacs. Each session is a
 buffer named `*shell* <machine>`, and lists such as the buffers, the keys and
@@ -194,6 +194,15 @@ elsewhere, as in `>/dev/null 2>&1 &`. Quit ends the wait, and the program runs o
 to its end or to the ten seconds. What a line prints is text: put a picked name
 back into a line as a word, `(shell-run "git switch --" branch)`, and never with
 `concat`.
+
+A command with one question asks it on a sheet, and a command with more asks them
+all on one form. Enter goes to the next field and runs from the last one. An
+optional field left empty gives `nil`, and Run waits for every other field. In a
+form of more than four fields the optional ones wait behind one row, which a tap
+or Tab in the last field opens. A command that asks for a key still asks its
+questions one after another. `(read-form "New note" '((title string "Title: ")
+(folder directory "In folder: ")))` opens a form from inside a command and returns
+the answers as a property list, read with `(plist-get answers :title)`.
 
 Menu, Show messages also lists the commands that ran, between what the app said, newest last. Each
 has the key, button or command that started it and the file it comes from. A line that one of

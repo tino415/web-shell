@@ -34,6 +34,7 @@ function bindMinibufferKeys(editor: Editor): void {
   const keymap = editor.keymapNamed("minibuffer-map")!;
   keymap.bind("RET", "accept-answer");
   keymap.bind("TAB", "complete-answer");
+  keymap.bind("S-TAB", "previous-question");
   keymap.bind("<up>", "select-next-answer");
   keymap.bind("C-n", "select-next-answer");
   keymap.bind("<down>", "select-previous-answer");
