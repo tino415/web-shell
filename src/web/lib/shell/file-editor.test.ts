@@ -83,8 +83,8 @@ describe("the editor of files", () => {
     });
 
     it("runs no command that opens one", async () => {
-      void fake.editor.runCommand("find-file", ["/y"]);
-      void fake.editor.runCommand("scratch-buffer");
+      void fake.editor.runCommand("open-file", ["/y"]);
+      void fake.editor.runCommand("open-scratch");
       await fake.settle();
       expect(() => fake.asked("readTextFile")).toThrow();
       expect(fake.shown).toBe("*shell* box");
@@ -96,8 +96,8 @@ describe("the editor of files", () => {
     it("leaves the user on the shell chosen meanwhile", async () => {
       fake.stop();
       await startWith(undefined, new Promise((resolve) => (bring = resolve)));
-      await fake.editor.runCommand("view-messages");
-      const running = fake.editor.runCommand("scratch-buffer");
+      await fake.editor.runCommand("show-messages");
+      const running = fake.editor.runCommand("open-scratch");
       await fake.settle();
       fake.editor.show(fake.buffers.bufferOf("s1")!);
       bring();
@@ -106,7 +106,7 @@ describe("the editor of files", () => {
     });
 
     it("goes to scratch over the file that came back", async () => {
-      const running = fake.editor.runCommand("scratch-buffer");
+      const running = fake.editor.runCommand("open-scratch");
       await fake.settle();
       const spec = { path: "/x", text: "one" };
       fake.editor.show(await textBuffers.createTextBuffer(fake.editor, spec));
@@ -117,20 +117,20 @@ describe("the editor of files", () => {
 
     it("says that the server cannot be reached", async () => {
       fake.loseTheServer();
-      await fake.editor.runCommand("scratch-buffer");
+      await fake.editor.runCommand("open-scratch");
       expect(fake.editor.echo).toBe("The server cannot be reached. Try again once it is.");
     });
 
     it("asks for the name of a file already", async () => {
-      void fake.editor.runCommand("find-file");
+      void fake.editor.runCommand("open-file");
       await fake.settle();
-      expect(fake.editor.minibuffer.active?.prompt).toBe("Find file: ");
+      expect(fake.editor.minibuffer.active?.prompt).toBe("Open file: ");
     });
   });
 
   it("lists the folder of the shell on screen, on that shell's machine, for a file's name", async () => {
     await startWith(undefined, Promise.resolve(), sessionOn(far, "s1", { cwd: "/srv" }));
-    void fake.editor.runCommand("find-file");
+    void fake.editor.runCommand("open-file");
     await fake.settle();
     expect(fake.editor.minibuffer.active?.input).toBe("/far:/srv/");
     const { targetId, path } = fake.asked("browse");
@@ -141,8 +141,8 @@ describe("the editor of files", () => {
     expect(fake.asked("readTextFile")).toMatchObject({ targetId: "ssh:far", path: "/srv/notes" });
   });
 
-  it.each(["write-file", "save-buffer"])("lists the names for %s of a new buffer", async (save) => {
-    await fake.editor.runCommand("scratch-buffer");
+  it.each(["save-as", "save"])("lists the names for %s of a new buffer", async (save) => {
+    await fake.editor.runCommand("open-scratch");
     void fake.editor.runCommand(save);
     await fake.settle();
     await answerBrowse();
@@ -153,7 +153,7 @@ describe("the editor of files", () => {
   it("lists the names once the server is reached, with no letter typed", async () => {
     fake.loseTheServer();
     await fake.settle();
-    void fake.editor.runCommand("find-file");
+    void fake.editor.runCommand("open-file");
     await fake.settle();
     expect(() => fake.asked("browse")).toThrow();
     await fake.reachTheServerAgain();
@@ -226,7 +226,7 @@ describe("the hooks of a file", () => {
 
   it("find-file-hook runs once when C-x C-f and Files open one file during a slow read", async () => {
     await lisp("(defvar runs 0) (add-hook 'find-file-hook (lambda () (setq runs (1+ runs))))");
-    const byName = fake.editor.runCommand("find-file", ["/x"]);
+    const byName = fake.editor.runCommand("open-file", ["/x"]);
     await fake.settle();
     const first = fake.asked("readTextFile");
     const fromFiles = files.open("/x", () => true);
@@ -267,7 +267,7 @@ describe("the hooks of a file", () => {
     await answerRead(read);
     await opening;
     (fake.editor.current!.content as TextBuffer).insertAtPoint("typed ");
-    const saving = fake.editor.runCommand("save-buffer");
+    const saving = fake.editor.runCommand("save");
     await fake.settle();
     fake.buffers.showSession();
     const { requestId } = fake.asked("writeTextFile");
@@ -369,7 +369,7 @@ describe("text kept over a reload", () => {
       fake.editor.show(initBuffer());
       const row = fake.editor.touchRow.map(({ label }) => label);
       expect(row.slice(0, 2)).toEqual(["Text", expect.not.stringMatching("Load")]);
-      await fake.editor.runCommand("diagram-show-text");
+      await fake.editor.runCommand("show-as-text");
       expect(initBuffer()).toMatchObject({ view: "text", mode: "init-file-mode" });
     });
   });
@@ -377,8 +377,8 @@ describe("text kept over a reload", () => {
   it("brings the style back that was used last", async () => {
     localStorage.clear();
     await startWith();
-    await fake.editor.runCommand("diagram-cycle-style");
-    await fake.editor.runCommand("diagram-cycle-style");
+    await fake.editor.runCommand("switch-diagram-style");
+    await fake.editor.runCommand("switch-diagram-style");
     await startWith();
     expect(fake.editor.lisp.variable("diagram-style")).toBe(intern("tree"));
   });

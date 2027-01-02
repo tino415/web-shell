@@ -1,6 +1,7 @@
 import type { Parameter, ParameterKind } from "./contract";
 import { errorWithMessage, wrongType } from "./errors";
 import { lambdaListOf, parseParameterItems, type LambdaList } from "./lambda-list";
+import { nameAsWords } from "./shown-name";
 import { listToArray, LispSymbol, type LispValue } from "./values";
 
 const PARAMETER_KINDS: Record<ParameterKind, true> = {
@@ -36,8 +37,7 @@ export function parseCommandParameters(value: LispValue): CommandParameters {
 }
 
 export function promptFor(name: string): string {
-  const words = name.replaceAll("-", " ");
-  return `${words.charAt(0).toUpperCase()}${words.slice(1)}: `;
+  return `${nameAsWords(name)}: `;
 }
 
 function parseCommandParameter(item: LispValue): { symbol: LispSymbol; item: Parameter } {

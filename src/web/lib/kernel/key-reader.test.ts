@@ -6,7 +6,7 @@ import { editorWithBuffers, evaluate, settle } from "./test-support";
 async function withCounter(editor: Editor, name: string, keys: string): Promise<void> {
   await evaluate(
     editor,
-    `(defvar ${name}-count 0) (defcommand ${name} () :label "${name} label" (setq ${name}-count (1+ ${name}-count)))`,
+    `(defvar ${name}-count 0) (defcommand ${name} () (setq ${name}-count (1+ ${name}-count)))`,
   );
   editor.globalMap.bind(keys, name);
 }
@@ -33,7 +33,7 @@ describe("pressFromKeyboard", () => {
     editor.keys.pressFromKeyboard("C-c");
     expect(editor.keys.pending).toEqual(["C-c"]);
     expect(editor.keys.continuations).toEqual([
-      { key: "b", label: "bump label", isPrefix: false },
+      { key: "b", label: "Bump", isPrefix: false },
       { key: "x", label: "C-c x", isPrefix: true },
     ]);
   });
@@ -48,7 +48,7 @@ describe("pressFromKeyboard", () => {
 
   it("says an unbound key after a prefix is undefined and still handles it", () => {
     const editor = createEditor();
-    editor.globalMap.bind("C-x C-s", "save-buffer");
+    editor.globalMap.bind("C-x C-s", "save");
     editor.keys.pressFromKeyboard("C-x");
     expect(editor.keys.pressFromKeyboard("q")).toBe("handled");
     expect(editor.echo).toBe("C-x q is undefined");
@@ -65,7 +65,7 @@ describe("pressFromKeyboard", () => {
 
   it("clears the echo area for a handled key", () => {
     const editor = createEditor();
-    editor.globalMap.bind("C-x C-s", "save-buffer");
+    editor.globalMap.bind("C-x C-s", "save");
     editor.message("hello");
     editor.keys.pressFromKeyboard("C-x");
     expect(editor.echo).toBe("");
@@ -91,7 +91,7 @@ describe("pressFromKeyboard", () => {
 
   it("gives the key to a waiting readKey first", async () => {
     const editor = createEditor();
-    editor.globalMap.bind("C-x C-s", "save-buffer");
+    editor.globalMap.bind("C-x C-s", "save");
     editor.keys.toggleSticky("control");
     const reading = editor.keys.readKey();
     expect(editor.keys.pressFromKeyboard("C-x")).toBe("handled");
@@ -127,7 +127,7 @@ describe("pressFromButton", () => {
 
   it("does not give a key that ended a prefix to the buffer", () => {
     const { editor, kind } = editorWithBuffers("a");
-    editor.globalMap.bind("C-x C-s", "save-buffer");
+    editor.globalMap.bind("C-x C-s", "save");
     editor.keys.pressFromButton("C-x");
     editor.keys.pressFromButton("q");
     expect(kind.received).toEqual([]);
@@ -186,10 +186,10 @@ describe("offerTypedText", () => {
   });
 });
 
-describe("cancel and keyboard-quit", () => {
+describe("cancel and quit", () => {
   it("cancel clears the sequence and the sticky modifiers and rejects readKey with a quit", async () => {
     const editor = createEditor();
-    editor.globalMap.bind("C-x C-s", "save-buffer");
+    editor.globalMap.bind("C-x C-s", "save");
     editor.keys.pressFromKeyboard("C-x");
     editor.keys.toggleSticky("meta");
     editor.keys.cancel();
@@ -201,10 +201,10 @@ describe("cancel and keyboard-quit", () => {
     await expect(reading).rejects.toThrow("Quit");
   });
 
-  it("C-g after a prefix runs keyboard-quit, which says Quit", async () => {
+  it("C-g after a prefix runs quit, which says Quit", async () => {
     const editor = createEditor();
-    editor.globalMap.bind("C-g", "keyboard-quit");
-    editor.globalMap.bind("C-x C-g", "keyboard-quit");
+    editor.globalMap.bind("C-g", "quit");
+    editor.globalMap.bind("C-x C-g", "quit");
     editor.keys.pressFromKeyboard("C-x");
     editor.keys.pressFromKeyboard("C-g");
     await settle();
@@ -212,9 +212,9 @@ describe("cancel and keyboard-quit", () => {
     expect(editor.keys.pending).toEqual([]);
   });
 
-  it("keyboard-quit stops a running command", async () => {
+  it("quit stops a running command", async () => {
     const editor = createEditor();
-    editor.globalMap.bind("C-g", "keyboard-quit");
+    editor.globalMap.bind("C-g", "quit");
     await evaluate(
       editor,
       "(defvar ticks 0) (defcommand spin () (while t (setq ticks (1+ ticks))))",

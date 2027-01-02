@@ -328,6 +328,8 @@ export class FakeInterpreter implements Interpreter {
 
   defineVariable(_variable: NativeVariable): void {}
 
+  acceptFormerName(): void {}
+
   isBound(): boolean {
     return false;
   }
@@ -414,7 +416,7 @@ function describeNative(native: NativeFunction): FunctionDescription {
     kind: native.interactive ? "command" : "function",
     doc: native.doc,
     parameters: native.parameters,
-    label: native.label,
+    button: native.button,
     category: native.category,
     native: true,
   };

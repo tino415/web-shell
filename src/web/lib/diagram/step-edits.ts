@@ -1,5 +1,6 @@
 import { formatForm, type Span, type SyntaxNode, type SyntaxTree } from "../lisp";
 import type { TextPatch } from "../text/contract";
+import { isDefinitionForm } from "./definitions";
 import type { Body, Step } from "./diagram";
 import { insertion } from "./patches";
 import {
@@ -67,6 +68,7 @@ function bodyColumn(source: string, body: Body): number {
 
 function fitsInline(source: string, body: Body, previous: SyntaxNode, form: string): boolean {
   if (!body.container || !isOneLine(source, body.container) || form.includes("\n")) return false;
+  if (isDefinitionForm(body.container) && body.steps.length === 0) return false;
   const lineEnd = source.indexOf("\n", body.container.end);
   const lineLength = (lineEnd === -1 ? source.length : lineEnd) - lineStart(source, previous.end);
   return lineLength + form.length + 1 <= MAX_WIDTH;

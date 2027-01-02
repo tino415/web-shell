@@ -81,8 +81,8 @@
       <span>
         <span class="muted">{row.definition.head}</span>
         <strong>{row.definition.name.text}</strong>
-        {#if row.definition.label}
-          <span class="muted">{JSON.stringify(row.definition.label.text)}</span>
+        {#if row.definition.button}
+          <span class="muted">{JSON.stringify(row.definition.button.text)}</span>
         {/if}
       </span>
     </button>

@@ -58,9 +58,9 @@ function factsWithHome(home: string): MachineFacts {
 
 describe("the shell command", () => {
   it("asks for the machine and shows the session it opened there", async () => {
-    const running = fake.editor.runCommand("shell");
+    const running = fake.editor.runCommand("start-shell");
     await fake.settle();
-    expect(fake.editor.minibuffer.active?.prompt).toBe("New session on: ");
+    expect(fake.editor.minibuffer.active?.prompt).toBe("Start shell on: ");
     fake.editor.minibuffer.pick({ value: "far" });
     await fake.settle();
 
@@ -82,7 +82,7 @@ describe("the shell command", () => {
     fake.stop();
     const alias = { ...far, id: "ssh:box", label: "box" };
     fake = await FakeShell.with([sessionOn(box, "s1")], { targets: [box, alias] });
-    void fake.editor.runCommand("shell");
+    void fake.editor.runCommand("start-shell");
     await fake.settle();
     const candidates = fake.editor.minibuffer.active!.candidates;
     expect(candidates.map(({ label, detail }) => [label, detail])).toEqual([
@@ -98,7 +98,7 @@ describe("the shell command", () => {
     fake.stop();
     const alias = { ...far, id: "ssh:local", label: "local" };
     fake = await FakeShell.with([sessionOn(box, "s1")], { targets: [box, alias] });
-    void fake.editor.runCommand("shell");
+    void fake.editor.runCommand("start-shell");
     await fake.settle();
     const named = fake.editor.minibuffer.active!.candidates.find(({ label }) => label === "local");
     fake.editor.minibuffer.pick(named!);
@@ -107,9 +107,9 @@ describe("the shell command", () => {
   });
 
   it("leaves the user on the list opened while the machine connects", async () => {
-    const running = fake.editor.runCommand("shell", ["ssh:far"]);
+    const running = fake.editor.runCommand("start-shell", ["ssh:far"]);
     await fake.settle();
-    await fake.editor.runCommand("view-messages");
+    await fake.editor.runCommand("show-messages");
     await fake.settle();
     const { requestId } = fake.asked("createSession");
     fake.receive({ type: "sessionCreated", requestId, session: sessionOn(far, "s2") });
@@ -123,11 +123,11 @@ describe("the shell command", () => {
     });
     await running;
     expect(fake.shown).toBe("*Messages*");
-    expect(fake.editor.echo).toBe("The session on far is ready under Buffers.");
+    expect(fake.editor.echo).toBe("The session on far is ready under Show buffers.");
   });
 
   it("says why a session did not start", async () => {
-    const running = fake.editor.runCommand("shell", ["ssh:far"]);
+    const running = fake.editor.runCommand("start-shell", ["ssh:far"]);
     await fake.settle();
     await fake.refuse("createSession", "no route");
     await running;
@@ -137,7 +137,7 @@ describe("the shell command", () => {
   it("starts at once with one machine", async () => {
     fake.stop();
     fake = await FakeShell.with([], { targets: [box] });
-    void fake.editor.runCommand("shell");
+    void fake.editor.runCommand("start-shell");
     await fake.settle();
     expect(fake.editor.minibuffer.active).toBeUndefined();
     expect(fake.asked("createSession")).toMatchObject({ targetId: "local" });
@@ -146,10 +146,10 @@ describe("the shell command", () => {
   it("starts one session when it is asked for twice", async () => {
     fake.stop();
     fake = await FakeShell.with([], { targets: [box] });
-    void fake.editor.runCommand("shell");
+    void fake.editor.runCommand("start-shell");
     await fake.settle();
     const { requestId } = fake.asked("createSession");
-    await fake.editor.runCommand("shell");
+    await fake.editor.runCommand("start-shell");
     expect(fake.asked("createSession").requestId).toBe(requestId);
     expect(fake.editor.echo).toBe("A session on box is starting already.");
   });
@@ -157,18 +157,18 @@ describe("the shell command", () => {
   it("says that a server has no machine", async () => {
     fake.stop();
     fake = await FakeShell.with([], { targets: [] });
-    await fake.editor.runCommand("shell");
+    await fake.editor.runCommand("start-shell");
     expect(fake.editor.echo).toBe("The server has no machine to run commands on.");
   });
 
   it("starts by C-x t", async () => {
     press("C-x", "t");
     await fake.settle();
-    expect(fake.editor.minibuffer.active?.prompt).toBe("New session on: ");
+    expect(fake.editor.minibuffer.active?.prompt).toBe("Start shell on: ");
   });
 
   it("names the machine it does not know", async () => {
-    await fake.editor.runCommand("shell", ["nowhere"]);
+    await fake.editor.runCommand("start-shell", ["nowhere"]);
     expect(fake.editor.echo).toContain("No machine named nowhere");
   });
 });
@@ -208,7 +208,7 @@ describe("opening a folder", () => {
   it("opens the folder of another buffer on its machine", async () => {
     const spec = { kind: "text", name: "notes", mode: "text-mode", content: "" };
     fake.editor.show(fake.editor.createBuffer({ ...spec, path: "/far:/srv/notes" }));
-    await fake.editor.runCommand("open-directory");
+    await fake.editor.runCommand("open-folder");
     expect(onOpenFolder).toHaveBeenCalledExactlyOnceWith({
       targetId: "ssh:far",
       path: "/srv",
@@ -220,7 +220,7 @@ describe("opening a folder", () => {
     fake.stop();
     const off = { ...box, status: "disconnected" as const };
     fake = await FakeShell.with([], { targets: [far, off], onOpenFolder });
-    void fake.editor.runCommand("open-directory");
+    void fake.editor.runCommand("open-folder");
     await fake.settle();
     const { requestId, targetId } = fake.asked("connectTarget");
     expect(targetId).toBe("local");
@@ -241,7 +241,7 @@ describe("opening a folder", () => {
     ["/far:/etc", "ssh:far", "/etc"],
     ["src", "local", "/home/me/src"],
   ])("opens the folder %s it is given", async (path, targetId, opened) => {
-    await fake.editor.runCommand("open-directory", [path]);
+    await fake.editor.runCommand("open-folder", [path]);
     expect(onOpenFolder).toHaveBeenCalledExactlyOnceWith({
       targetId,
       path: opened,
@@ -250,7 +250,7 @@ describe("opening a folder", () => {
   });
 
   it("names the machine it does not know", async () => {
-    await fake.editor.runCommand("open-directory", ["/nowhere:/etc"]);
+    await fake.editor.runCommand("open-folder", ["/nowhere:/etc"]);
     expect(onOpenFolder).not.toHaveBeenCalled();
     expect(fake.editor.echo).toContain("There is no machine named nowhere.");
   });
@@ -265,7 +265,7 @@ describe("opening a file before the file editor has loaded", () => {
     fake = await FakeShell.with([], { fileEditorLoaded: () => fileEditorLoaded });
   });
 
-  it.each(["find-file", "scratch-buffer", "edit-init-file"])(
+  it.each(["open-file", "open-scratch", "open-init-file"])(
     "%s waits and then runs",
     async (name) => {
       const run = vi.fn();
@@ -280,23 +280,19 @@ describe("opening a file before the file editor has loaded", () => {
   );
 
   it("keeps one row in Messages for the command that waited", async () => {
-    const running = fake.editor.runCommand("scratch-buffer", undefined, "menu");
+    const running = fake.editor.runCommand("open-scratch", undefined, "menu");
     await fake.settle();
-    await fake.editor.load(`(defcommand scratch-buffer () (error "no room"))`, "text.lisp");
+    await fake.editor.load(`(defcommand open-scratch () (error "no room"))`, "text.lisp");
     loaded(true);
     await running;
     expect(await fake.rowsOfMessages()).toEqual([
-      [
-        "Scratch",
-        expect.stringMatching(/^scratch-buffer, Built in, [\d:]+\. Failed: no room$/),
-        "menu",
-      ],
+      ["Open scratch", expect.stringMatching(/^Built in, [\d:]+\. Failed: no room$/), "menu"],
       ["no room", undefined, undefined],
-      ["Messages", expect.stringMatching(/^view-messages, Built in, [\d:]+$/), "app"],
+      ["Show messages", expect.stringMatching(/^Built in, [\d:]+$/), "app"],
     ]);
   });
 
-  it.each(["find-file", "scratch-buffer", "edit-init-file"])(
+  it.each(["open-file", "open-scratch", "open-init-file"])(
     "%s says in Messages that the editor did not load",
     async (name) => {
       loaded(false);
@@ -304,17 +300,17 @@ describe("opening a file before the file editor has loaded", () => {
       expect(fake.editor.echo).toBe(editorDidNotLoad);
       const [row] = await fake.rowsOfMessages();
       expect(row![1]!.replace(/\d\d:\d\d:\d\d/, "<time>")).toBe(
-        `${name}, Built in, <time>. Failed: ${editorDidNotLoad}`,
+        `Built in, <time>. Failed: ${editorDidNotLoad}`,
       );
     },
   );
 
-  it("find-file hands on the file it was given", async () => {
+  it("open-file hands on the file it was given", async () => {
     const run = vi.fn();
-    void fake.editor.runCommand("find-file", ["/etc/hosts"]);
+    void fake.editor.runCommand("open-file", ["/etc/hosts"]);
     const parameters = [{ name: "file", kind: "file" as const }];
     fake.editor.lisp.defineFunction({
-      name: "find-file",
+      name: "open-file",
       doc: "",
       parameters,
       interactive: true,
@@ -338,7 +334,7 @@ describe("opening a file before the file editor has loaded", () => {
 
 describe("the settings as commands", () => {
   it("opens the machines and the settings", async () => {
-    await fake.editor.runCommand("machines-and-settings");
+    await fake.editor.runCommand("show-machines-and-settings");
     expect(onOpenSettings).toHaveBeenCalledOnce();
   });
 
@@ -392,7 +388,7 @@ describe("a line that Lisp gives the shell", () => {
   it("stands in Messages under the command that sent it", async () => {
     await runOwnCommand(`(shell-run "tail -n" 5 "my notes") (shell-insert "ls")`);
     expect((await fake.rowsOfMessages()).slice(0, 3)).toEqual([
-      ["own", expect.stringMatching(/^own, init\.lisp, \d\d:\d\d:\d\d$/), "app"],
+      ["Own", expect.stringMatching(/^init\.lisp, \d\d:\d\d:\d\d$/), "app"],
       ["$ tail -n 5 'my notes'", "shell-run", undefined],
       ["$ ls", "shell-insert", undefined],
     ]);
@@ -405,13 +401,13 @@ describe("a line that Lisp gives the shell", () => {
     expect(rows[0]![1]).toMatch(
       /\. Failed: The server cannot be reached\. Try again once it is\.$/,
     );
-    expect(rows.map(([title]) => title)).toEqual(["own", "Messages"]);
+    expect(rows.map(([title]) => title)).toEqual(["Own", "Show messages"]);
   });
 
   it("is no command that M-x offers", () => {
     const functions = fake.editor.lisp.describeFunctions();
     const names = functions.filter(({ kind }) => kind === "command").map(({ name }) => name);
-    expect(names).toContain("shell");
+    expect(names).toContain("start-shell");
     expect(names).not.toContain("shell-run");
     expect(names).not.toContain("shell-insert");
   });
@@ -436,7 +432,9 @@ describe("a line that Lisp gives the shell", () => {
     fake.stop();
     fake = await FakeShell.with([], { onRunLine });
     await runOwnCommand(`(shell-run "ls")`);
-    expect(fake.editor.echo).toBe("No shell is in use. Open one with New shell or under Buffers.");
+    expect(fake.editor.echo).toBe(
+      "No shell is in use. Start shell opens one, and Show buffers lists those that run.",
+    );
     expect(onRunLine).not.toHaveBeenCalled();
   });
 
@@ -513,7 +511,9 @@ describe("the lines a line of Lisp gets back", () => {
     fake.stop();
     fake = await FakeShell.with([]);
     await startOwnCommand(`(shell-lines "ls")`);
-    expect(fake.editor.echo).toBe("No shell is in use. Open one with New shell or under Buffers.");
+    expect(fake.editor.echo).toBe(
+      "No shell is in use. Start shell opens one, and Show buffers lists those that run.",
+    );
     expect(() => fake.asked("readLines")).toThrow();
   });
 
@@ -538,7 +538,7 @@ describe("the lines a line of Lisp gets back", () => {
 
   it("are no longer waited for after Quit", async () => {
     const { done } = await startOwnCommand(`(shell-lines "sleep 8")`);
-    await fake.editor.runCommand("keyboard-quit");
+    await fake.editor.runCommand("quit");
     await done;
     expect(fake.editor.busy).toBe(false);
     expect(fake.editor.echo).toBe("Quit");
@@ -639,7 +639,7 @@ describe("logging out with text only the browser holds", () => {
 
 describe.each([
   ["C-x k", () => press("C-x", "k")],
-  ["kill-buffer", () => void fake.editor.runCommand("kill-buffer")],
+  ["close-buffer", () => void fake.editor.runCommand("close-buffer")],
 ])("%s in a session", (_, close) => {
   it("closes the session", async () => {
     await listBlocks();
@@ -692,7 +692,7 @@ describe.each([
   });
 });
 
-describe("kill-buffer of a shell that is not on screen", () => {
+describe("close-buffer of a shell that is not on screen", () => {
   beforeEach(async () => {
     fake.stop();
     fake = await FakeShell.with([sessionOn(box, "s1"), sessionOn(far, "s2")]);
@@ -701,7 +701,7 @@ describe("kill-buffer of a shell that is not on screen", () => {
 
   async function killTheOther() {
     await closeWith(
-      () => void fake.editor.runCommand("kill-buffer", [fake.buffers.bufferOf("s2")!]),
+      () => void fake.editor.runCommand("close-buffer", [fake.buffers.bufferOf("s2")!]),
     );
   }
 
@@ -760,9 +760,9 @@ async function startProgram() {
 
 describe("the keys of a session's buffer", () => {
   it("may differ behind C-x from the keys of the other buffers", async () => {
-    await fake.editor.load(`(define-key shell-mode-map "C-x k" 'shell)`, "init.lisp");
+    await fake.editor.load(`(define-key shell-mode-map "C-x k" 'start-shell)`, "init.lisp");
     const { globalMap } = fake.editor;
-    expect(globalMap.lookup(["C-x", "k"])).toMatchObject({ command: "kill-buffer" });
+    expect(globalMap.lookup(["C-x", "k"])).toMatchObject({ command: "close-buffer" });
   });
 
   it("leaves every plain key to the command line", () => {
@@ -795,7 +795,7 @@ describe("the keys of a session's buffer", () => {
     await quit();
     expect(fake.editor.keys.pending).toEqual([]);
 
-    void fake.editor.runCommand("shell");
+    void fake.editor.runCommand("start-shell");
     await fake.settle();
     expect(fake.editor.minibuffer.active).toBeDefined();
     await quit();

@@ -36,7 +36,7 @@ const controller = () => diagramController(editor, editor.current!);
 describe("a buffer shown as a diagram and back", () => {
   it("evaluates nothing of its text", async () => {
     await open("(setq diagram-ran t)\n(defun f ()\n  (setq diagram-ran t))\n");
-    await editor.runCommand("diagram-show");
+    await editor.runCommand("show-as-diagram");
     expect(editor.current).toMatchObject({ view: "diagram", mode: "diagram-mode" });
     const [definition] = controller().projection.diagram.definitions;
     controller().select(definition);
@@ -46,7 +46,7 @@ describe("a buffer shown as a diagram and back", () => {
     expect(textOnScreen().text()).toBe(
       "(setq diagram-ran t)\n(defun f ()\n  (setq diagram-ran t)\n  (ding))\n",
     );
-    await editor.runCommand("diagram-show-text");
+    await editor.runCommand("show-as-text");
     expect(editor.current).toMatchObject({ view: "text", mode: "lisp-mode" });
     expect(editor.lisp.isBound("diagram-ran")).toBe(false);
   });
@@ -58,10 +58,10 @@ describe("a buffer shown as a diagram and back", () => {
        (defun goto-char (place) (setq goto-char-called t) nil)`,
       "init.lisp",
     );
-    await editor.runCommand("diagram-show");
+    await editor.runCommand("show-as-diagram");
     expect(controller().selectedStep?.head).toBe("one");
-    await editor.runCommand("diagram-next-step");
-    await editor.runCommand("diagram-show-text");
+    await editor.runCommand("select-next-step");
+    await editor.runCommand("show-as-text");
     expect(editor.lisp.isBound("point-called")).toBe(false);
     expect(editor.lisp.isBound("goto-char-called")).toBe(false);
     expect(textOnScreen().text().slice(textOnScreen().point)).toBe("(two))\n");
@@ -69,7 +69,7 @@ describe("a buffer shown as a diagram and back", () => {
 
   it("takes no letter of the key row into its text", async () => {
     await open("(one)");
-    await editor.runCommand("diagram-show");
+    await editor.runCommand("show-as-diagram");
     await editor.keys.pressFromButton("z");
     await settle();
     expect(textOnScreen().text()).toBe("(one)");
@@ -77,8 +77,8 @@ describe("a buffer shown as a diagram and back", () => {
 
   it("takes an edit back with Undo", async () => {
     await open("(defun f ()\n  (one))\n", 16);
-    await editor.runCommand("diagram-show");
-    await editor.runCommand("diagram-delete-step");
+    await editor.runCommand("show-as-diagram");
+    await editor.runCommand("delete-step");
     expect(textOnScreen().text()).not.toContain("(one)");
     await editor.runCommand("undo");
     expect(textOnScreen().text()).toBe("(defun f ()\n  (one))\n");
@@ -89,7 +89,7 @@ describe("a buffer shown as a diagram and back", () => {
     ["/srv/other.lisp", "lisp-mode"],
   ])("shows as text once it is saved as %s", async (path, mode) => {
     const buffer = await open("(one)");
-    await editor.runCommand("diagram-show");
+    await editor.runCommand("show-as-diagram");
     server.answer("/api/files/stat", () => ({}));
     server.answer("/api/files/write", () => ({ path, modifiedMs: 1 }));
     const target = { editor, buffer, text: textOnScreen() };
@@ -116,7 +116,7 @@ describe("the variable diagram-first-steps", () => {
 
 describe("the rows of the Lisp modes", () => {
   it.each(["lisp-mode", "init-file-mode"])("start with Diagram in %s", (mode) => {
-    expect(editor.modeNamed(mode)?.touchRow[0]).toEqual({ command: "diagram-show" });
+    expect(editor.modeNamed(mode)?.touchRow[0]).toEqual({ command: "show-as-diagram" });
   });
 });
 
@@ -128,7 +128,7 @@ describe("what the file defines", () => {
 (defun f ()
   (ding))
 `);
-    await editor.runCommand("diagram-show");
+    await editor.runCommand("show-as-diagram");
     controller().select(controller().projection.diagram.definitions[1]);
     const adding = controller().add();
     await answer(editor, "paint");
@@ -144,7 +144,7 @@ describe("what the file defines", () => {
   it("is drawn with its new parameters before any Load", async () => {
     await editor.load("(defcommand greet ((who string)) (message who))", "init.lisp");
     await open('(defcommand greet ((name string) (times number))\n  (ding))\n(greet "you" 2)\n');
-    await editor.runCommand("diagram-show");
+    await editor.runCommand("show-as-diagram");
     const call = stepsInOrder(controller().projection.diagram, () => []).at(-1)!;
     expect(call.slots.map(({ parameter }) => parameter?.name)).toEqual(["name", "times"]);
   });

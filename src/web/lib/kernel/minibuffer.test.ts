@@ -170,16 +170,16 @@ describe("the minibuffer", () => {
     const { minibuffer } = sheet();
     void minibuffer.read({
       prompt: "Command: ",
-      completion: completionFrom(["switch-to-buffer", "switch-mode", "kill-buffer"]),
+      completion: completionFrom(["switch-to-buffer", "switch-mode", "close-buffer"]),
     });
     minibuffer.setInput("sw");
     minibuffer.complete();
     expect(minibuffer.active?.input).toBe("switch-");
     minibuffer.complete();
     expect(minibuffer.active?.input).toBe("switch-");
-    minibuffer.setInput("KILL");
+    minibuffer.setInput("CLOSE");
     minibuffer.complete();
-    expect(minibuffer.active?.input).toBe("kill-buffer");
+    expect(minibuffer.active?.input).toBe("close-buffer");
   });
 
   it("rejects with a quit on quit", async () => {

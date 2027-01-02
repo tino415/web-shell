@@ -20,25 +20,23 @@ function valuesSwiped(letters: string, candidates: readonly Candidate[]): string
   return candidatesSwiped(trailOver(letters), candidates, layout).map(({ value }) => value);
 }
 
-const close: Candidate = { value: "kill-buffer", label: "Close" };
-const closeList: Candidate = { value: "list-quit", label: "Close" };
+const close: Candidate = { value: "Close buffer" };
+const closeList: Candidate = { value: "Close list" };
 
 describe("a swipe among the listed names", () => {
   it("may spell the name or the words its row shows", () => {
-    const listed = [{ value: "save-buffer", label: "Save" }, close, { value: "log-out" }];
-    expect(valuesSwiped("close", listed)[0]).toBe("kill-buffer");
-    expect(valuesSwiped("kil", listed)[0]).toBe("kill-buffer");
+    const listed = [{ value: "save" }, { value: "zoom-in", label: "Larger text" }, close];
+    expect(valuesSwiped("zoom", listed)[0]).toBe("zoom-in");
+    expect(valuesSwiped("larger", listed)[0]).toBe("zoom-in");
   });
 
   it("gives a name once when both of its spellings fit", () => {
-    expect(valuesSwiped("save", [{ value: "save-buffer", label: "Save" }])).toEqual([
-      "save-buffer",
-    ]);
+    expect(valuesSwiped("save", [{ value: "save", label: "Save" }])).toEqual(["save"]);
   });
 
-  it("gives the first listed of two rows with the same words, then the other", () => {
-    expect(valuesSwiped("close", [close, closeList])).toEqual(["kill-buffer", "list-quit"]);
-    expect(valuesSwiped("close", [closeList, close])).toEqual(["list-quit", "kill-buffer"]);
+  it("gives the first listed of two rows that start alike, then the other", () => {
+    expect(valuesSwiped("close", [close, closeList])).toEqual(["Close buffer", "Close list"]);
+    expect(valuesSwiped("close", [closeList, close])).toEqual(["Close list", "Close buffer"]);
   });
 
   it("reads the letters of a name with signs around them", () => {

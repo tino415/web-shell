@@ -588,7 +588,7 @@ async function writeInFront(page: Page, text: string): Promise<void> {
 }
 
 async function save(page: Page): Promise<void> {
-  await page.locator('[data-command="save-buffer"]').click();
+  await page.locator('[data-command="save"]').click();
 }
 
 function textOf(page: Page): Locator {

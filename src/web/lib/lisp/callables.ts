@@ -11,7 +11,7 @@ export type ClosureKind = "function" | "command" | "macro";
 export interface ClosureDetails {
   doc: string;
   parameters: readonly Parameter[];
-  label?: string;
+  button?: string;
   category?: string;
   definedAt?: SourceLocation;
 }
@@ -53,13 +53,13 @@ export class NativeProcedure implements LispFunction {
   }
 
   describe(): FunctionDescription {
-    const { name, doc, parameters, label, category, interactive } = this.native;
+    const { name, doc, parameters, button, category, interactive } = this.native;
     return {
       name,
       kind: interactive ? "command" : "function",
       doc,
       parameters,
-      label,
+      button,
       category,
       native: true,
     };

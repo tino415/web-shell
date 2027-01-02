@@ -190,14 +190,14 @@ test.describe("a swipe across the keys of the sheet picks the name", () => {
     await expect(field(shell)).toHaveAttribute("inputmode", "none");
     await screenshot(shell, "swipe-names");
 
-    await swipeWithoutLifting(shell, "scratch", sheetKeys(shell));
+    await swipeWithoutLifting(shell, "openscratch", sheetKeys(shell));
     await expect(markedRows(shell)).toHaveCount(1);
     await expect(sheetWords(shell).locator(".word.first")).toHaveText(
       await markedRows(shell).locator(".value").innerText(),
     );
     await expect(field(shell)).toHaveValue("");
     await shell.mouse.up();
-    await expect(field(shell)).toHaveValue("scratch-buffer");
+    await expect(field(shell)).toHaveValue("Open scratch");
     await expect(field(shell)).toBeFocused();
     await expect(markedRows(shell)).toHaveCount(0);
     await expect(sheet(shell)).toBeVisible();
@@ -208,22 +208,22 @@ test.describe("a swipe across the keys of the sheet picks the name", () => {
     await expect(bar(shell)).toContainText("*scratch*");
   });
 
-  test("the words of a row are swiped as well as its name", async ({ shell }) => {
+  test("a swipe of its first word takes a name, and the row offers the next ones", async ({
+    shell,
+  }) => {
     await openCommandWithTheKeys(shell);
-    await swipe(shell, "kilbufer", sheetKeys(shell));
-    await expect(field(shell)).toHaveValue("kill-buffer");
-    await tapKey(shell, "⌫", sheetKeys(shell));
-    await expect(field(shell)).toHaveValue("");
-
+    const closing = ["Close buffer", "Close list"];
     await swipeWithoutLifting(shell, "close", sheetKeys(shell));
-    await expect(markedRows(shell).locator(".value")).toHaveText("Close");
+    await expect(markedRows(shell).locator(".value")).toHaveText(/^Close (buffer|list)$/);
     await screenshot(shell, "swipe-names-swiping");
     await shell.mouse.up();
-    await expect(field(shell)).toHaveValue("kill-buffer");
-    await sheetWords(shell).getByRole("button", { name: "list-quit" }).click();
-    await expect(field(shell)).toHaveValue("list-quit");
+    await expect(field(shell)).toHaveValue(/^Close (buffer|list)$/);
+    const taken = await field(shell).inputValue();
+    const offered = closing.find((name) => name !== taken)!;
+    await sheetWords(shell).getByRole("button", { name: offered, exact: true }).click();
+    await expect(field(shell)).toHaveValue(offered);
     await expect(field(shell)).toBeFocused();
-    await expect(sheetWords(shell).getByRole("button", { name: "kill-buffer" })).toBeVisible();
+    await expect(sheetWords(shell).getByRole("button", { name: taken, exact: true })).toBeVisible();
   });
 
   test("taps narrow the names, and erase takes a swiped one back to them", async ({ shell }) => {
@@ -235,8 +235,8 @@ test.describe("a swipe across the keys of the sheet picks the name", () => {
     await expect(sheetWords(shell)).toHaveText("No listed name fits that swipe");
     await expect(field(shell)).toHaveValue("bu");
 
-    await swipe(shell, "scratch", sheetKeys(shell));
-    await expect(field(shell)).toHaveValue("scratch-buffer");
+    await swipe(shell, "close", sheetKeys(shell));
+    await expect(field(shell)).toHaveValue("Close buffer");
     await swipe(shell, "log", sheetKeys(shell));
     await expect(sheetWords(shell)).toHaveText(
       "No listed name fits that swipe. ⌫ takes the name back",
@@ -251,8 +251,8 @@ test.describe("a swipe across the keys of the sheet picks the name", () => {
     shell,
   }) => {
     await openCommandWithTheKeys(shell);
-    await field(shell).fill("list-buffers");
-    await swipeWithoutLifting(shell, "list", sheetKeys(shell));
+    await field(shell).fill("Show buffers");
+    await swipeWithoutLifting(shell, "show", sheetKeys(shell));
     await expect(markedRows(shell)).toHaveCount(1);
     const { x, y } = (await sheetKeys(shell).boundingBox())!;
     await shell.mouse.move(x + 100, y - 80, { steps: 5 });
@@ -260,7 +260,7 @@ test.describe("a swipe across the keys of the sheet picks the name", () => {
     await expect(markedRows(shell)).toHaveCount(0);
     await shell.mouse.up();
     await expect(markedRows(shell)).toHaveCount(0);
-    await expect(field(shell)).toHaveValue("list-buffers");
+    await expect(field(shell)).toHaveValue("Show buffers");
     await shell.getByTestId("minibuffer-accept").click();
     await expect(bar(shell)).toContainText("*Buffers*");
   });
@@ -271,7 +271,7 @@ test.describe("a swipe across the keys of the sheet picks the name", () => {
     await list.evaluate((scrolled) => (scrolled.scrollTop = -200));
     const before = await list.evaluate(({ scrollTop }) => scrollTop);
     expect(before).toBeLessThan(0);
-    await swipeWithoutLifting(shell, "scratch", sheetKeys(shell));
+    await swipeWithoutLifting(shell, "openscratch", sheetKeys(shell));
     await expect(markedRows(shell)).toBeInViewport({ ratio: 1 });
     const { x, y } = (await sheetKeys(shell).boundingBox())!;
     await shell.mouse.move(x + 100, y - 80, { steps: 5 });
@@ -315,8 +315,8 @@ test.describe("a swipe across the keys of the sheet picks the name", () => {
   });
 
   test("a prompt for a file keeps the phone's keyboard", async ({ shell }) => {
-    await chooseFromTheMenu(shell, "Open a file");
-    await expect(sheet(shell)).toContainText("Find file:");
+    await chooseFromTheMenu(shell, "Open file");
+    await expect(sheet(shell)).toContainText("Open file:");
     await expect(sheetKeys(shell)).toHaveCount(0);
     await expect(swipeSwitch(shell)).toHaveCount(0);
     expect(await field(shell).getAttribute("inputmode")).toBeNull();
@@ -353,7 +353,7 @@ test.describe("a swipe across the keys of the sheet picks the name", () => {
     await swipeSwitch(shell).click();
     await expect(sheetKeys(shell)).toBeVisible();
     await tapTheHideKey(shell, sheetKeys(shell));
-    await field(shell).fill("describe-function");
+    await field(shell).fill("describe function");
     await shell.getByTestId("minibuffer-accept").click();
     await expect(sheet(shell)).toContainText("Describe function:");
     await expect(sheetKeys(shell)).toBeVisible();
@@ -366,7 +366,7 @@ test.describe("a swipe across the keys of the sheet picks the name", () => {
     test.skip(!isMobile, "the keyboard is the phone's");
     await leaveTheWindowAHeightOf(shell, 500);
     await bar(shell).getByRole("button", { name: "Menu" }).click();
-    await shell.getByRole("button", { name: "Run a command" }).click();
+    await shell.getByRole("button", { name: "Run command" }).click();
     await expect(field(shell)).toHaveAttribute("inputmode", "none");
     await expect(sheetKeys(shell)).toBeInViewport({ ratio: 1 });
     await expect(shell.getByTestId("minibuffer-accept")).toBeInViewport({ ratio: 1 });
@@ -379,7 +379,7 @@ test.describe("a swipe across the keys of the sheet picks the name", () => {
     test.skip(!isMobile, "the keyboard is the phone's");
     await leaveTheWindowAHeightOf(shell, 400);
     await bar(shell).getByRole("button", { name: "Menu" }).click();
-    await shell.getByRole("button", { name: "Run a command" }).click();
+    await shell.getByRole("button", { name: "Run command" }).click();
     await expect(swipeSwitch(shell)).toHaveAttribute("aria-pressed", "false");
     await expect(sheetKeys(shell)).toHaveCount(0);
     expect(await field(shell).getAttribute("inputmode")).toBeNull();
@@ -392,13 +392,13 @@ test.describe("a swipe across the keys of the sheet picks the name", () => {
 
   test("a swipe to the name the field holds takes the mark off another one", async ({ shell }) => {
     await openCommandWithTheKeys(shell);
-    await field(shell).fill("yank");
+    await field(shell).fill("Paste");
     await expect(sheet(shell).getByRole("option")).toHaveCount(2);
     await shell.keyboard.press("ArrowUp");
     await shell.keyboard.press("ArrowUp");
     await expect(markedRows(shell)).toHaveCount(1);
-    await swipe(shell, "yank", sheetKeys(shell));
-    await expect(field(shell)).toHaveValue("yank");
+    await swipe(shell, "paste", sheetKeys(shell));
+    await expect(field(shell)).toHaveValue("Paste");
     await expect(markedRows(shell)).toHaveCount(0);
   });
 
@@ -429,7 +429,7 @@ async function leaveTheWindowAHeightOf(page: Page, height: number): Promise<void
 
 async function openCommandWithTheKeys(page: Page): Promise<void> {
   await commandRow(page).getByRole("button", { name: "Command" }).click();
-  await expect(sheet(page)).toContainText("M-x");
+  await expect(sheet(page)).toContainText("Run command:");
   const isTouchScreen = test.info().project.use.hasTouch === true;
   await expect(swipeSwitch(page)).toHaveAttribute("aria-pressed", String(isTouchScreen));
   if (!isTouchScreen) await swipeSwitch(page).click();

@@ -1,5 +1,6 @@
 import type { Candidate } from "../kernel/contract";
 import type { FunctionDescription } from "../lisp";
+import { nameAsWords, shownNameOf } from "../lisp/shown-name";
 
 export interface PaletteGroup {
   category: string;
@@ -65,7 +66,7 @@ function functionCandidates(
   return palette(withThoseOfTheFile(described, ofTheFile), query).flatMap((group) =>
     group.entries.map((entry) => ({
       value: entry.name,
-      label: entry.label ?? entry.name,
+      label: shownNameOf(entry),
       detail: [group.category, firstLine(entry.doc)].filter(Boolean).join(" · "),
     })),
   );
@@ -98,7 +99,7 @@ function matching(query: string): (description: FunctionDescription) => boolean 
   const needle = query.trim().toLowerCase();
   return (description) =>
     needle === "" ||
-    [description.name, description.label ?? "", description.doc].some((field) =>
+    [description.name, nameAsWords(description.name), description.doc].some((field) =>
       field.toLowerCase().includes(needle),
     );
 }

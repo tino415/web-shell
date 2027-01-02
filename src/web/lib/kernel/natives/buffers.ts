@@ -139,7 +139,7 @@ export function bufferNatives(editor: KernelEditor): KernelNative[] {
       doc: "Show BUFFER.",
       parameters: [{ name: "buffer", kind: "buffer", prompt: "Switch to buffer: " }],
       interactive: true,
-      label: "Buffer",
+      button: "Buffer",
       category: "Buffers",
       run: (buffer) => {
         const target = existingBuffer(editor, buffer);
@@ -148,11 +148,11 @@ export function bufferNatives(editor: KernelEditor): KernelNative[] {
       },
     },
     {
-      name: "kill-buffer",
+      name: "close-buffer",
       doc: "Close BUFFER, by default the current one, asking first when that loses changes or ends a program.",
       parameters: [optionalBuffer],
       interactive: true,
-      label: "Close",
+      button: "Close",
       category: "Buffers",
       run: async (buffer = null) => {
         const target = existingBuffer(editor, buffer);
@@ -163,20 +163,18 @@ export function bufferNatives(editor: KernelEditor): KernelNative[] {
       },
     },
     {
-      name: "next-buffer",
+      name: "switch-to-next-buffer",
       doc: "Show the next buffer of the list; the one on screen goes to its end.",
       parameters: [],
       interactive: true,
-      label: "Next",
       category: "Buffers",
       run: () => editor.showNextBuffer(),
     },
     {
-      name: "previous-buffer",
+      name: "switch-to-previous-buffer",
       doc: "Show the last buffer of the list.",
       parameters: [],
       interactive: true,
-      label: "Previous",
       category: "Buffers",
       run: () => editor.showPreviousBuffer(),
     },

@@ -78,7 +78,7 @@
   }
 
   async function newSession(targetId: string) {
-    await onCommand("shell", targetId);
+    await onCommand("start-shell", targetId);
     if (!shell.startFailures.has(targetId)) onClose();
   }
 
@@ -126,7 +126,7 @@
             type="button"
             class="end"
             aria-label="Close session on {label} in {directory}"
-            onclick={() => runOnSession("kill-buffer", id)}
+            onclick={() => runOnSession("close-buffer", id)}
           >
             Close
           </button>
@@ -156,7 +156,7 @@
             {#if status.failure}
               Try again on {target.label}
             {:else}
-              New session on {target.label}
+              Start shell on {target.label}
             {/if}
           </button>
         </li>

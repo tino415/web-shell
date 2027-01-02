@@ -18,9 +18,9 @@ const kernelFunctions = [
   "buffer-local-value",
   "set-buffer-local",
   "switch-to-buffer",
-  "kill-buffer",
-  "next-buffer",
-  "previous-buffer",
+  "close-buffer",
+  "switch-to-next-buffer",
+  "switch-to-previous-buffer",
   "kill-new",
   "current-kill",
   "kbd",
@@ -31,8 +31,8 @@ const kernelFunctions = [
   "global-unset-key",
   "commandp",
   "call-interactively",
-  "keyboard-quit",
-  "execute-extended-command",
+  "quit",
+  "run-command",
   "define-mode",
   "add-hook",
   "remove-hook",
@@ -42,20 +42,20 @@ const kernelFunctions = [
   "y-or-n-p",
   "message",
   "describe-key",
-  "where-is",
-  "eval-expression",
+  "find-key",
+  "evaluate-expression",
 ];
 
 const kernelCommands = [
   "switch-to-buffer",
-  "kill-buffer",
-  "next-buffer",
-  "previous-buffer",
-  "keyboard-quit",
-  "execute-extended-command",
+  "close-buffer",
+  "switch-to-next-buffer",
+  "switch-to-previous-buffer",
+  "quit",
+  "run-command",
   "describe-key",
-  "where-is",
-  "eval-expression",
+  "find-key",
+  "evaluate-expression",
 ];
 
 async function startedEditor() {
@@ -78,12 +78,11 @@ describe("the kernel's natives", () => {
     }
   });
 
-  it("make the commands commands, each with a short label", async () => {
+  it("make the commands commands", async () => {
     const editor = createEditor();
     for (const name of kernelCommands) {
       const description = editor.lisp.describeFunction(name)!;
       expect(description.kind, name).toBe("command");
-      expect(description.label?.length, name).toBeGreaterThan(0);
       expect(await evaluate(editor, `(commandp '${name})`), name).toBe(true);
     }
     expect(await evaluate(editor, "(commandp 'buffer-name)")).toBeNull();
@@ -94,7 +93,7 @@ describe("the kernel's natives", () => {
 describe("the help commands", () => {
   it("describe-key reads keys and says the command they run", async () => {
     const editor = await startedEditor();
-    editor.globalMap.bind("C-x C-s", "save-buffer");
+    editor.globalMap.bind("C-x C-s", "save");
     editor.keys.pressFromKeyboard("C-h");
     editor.keys.pressFromKeyboard("k");
     await settle();
@@ -102,25 +101,25 @@ describe("the help commands", () => {
     editor.keys.pressFromKeyboard("C-x");
     editor.keys.pressFromKeyboard("C-s");
     await settle();
-    expect(editor.echo).toBe("C-x C-s runs save-buffer");
+    expect(editor.echo).toBe("C-x C-s runs save");
     await editor.runCommand("describe-key", ["C-x q"]);
     expect(editor.echo).toBe("C-x q is undefined");
   });
 
-  it("where-is says the keys of a command", async () => {
+  it("find-key says the keys of a command", async () => {
     const editor = await startedEditor();
-    const first = editor.runCommand("where-is");
-    await answer(editor, "execute-extended-command");
+    const first = editor.runCommand("find-key");
+    await answer(editor, "run-command");
     await first;
-    expect(editor.echo).toBe("execute-extended-command is on M-x, C-x M-x");
+    expect(editor.echo).toBe("Run command is on M-x, C-x M-x");
     await evaluate(editor, "(defcommand lonely () nil)");
-    const running = editor.runCommand("where-is");
+    const running = editor.runCommand("find-key");
     await answer(editor, "lonely");
     await running;
-    expect(editor.echo).toBe("lonely is not on any key");
+    expect(editor.echo).toBe("Lonely is not on any key");
   });
 
-  it("eval-expression evaluates the text and says the printed value", async () => {
+  it("evaluate-expression evaluates the text and says the printed value", async () => {
     const editor = await startedEditor();
     editor.keys.pressFromKeyboard("M-:");
     await answer(editor, '(list 1 "two" (quote three))');
@@ -128,7 +127,7 @@ describe("the help commands", () => {
     expect(editor.echo).toBe('(1 "two" three)');
   });
 
-  it("execute-extended-command runs the chosen command, reading its parameters", async () => {
+  it("run-command runs the chosen command, reading its parameters", async () => {
     const editor = await startedEditor();
     await evaluate(
       editor,
@@ -136,7 +135,7 @@ describe("the help commands", () => {
     );
     editor.keys.pressFromKeyboard("M-x");
     await minibufferOpens(editor);
-    expect(editor.minibuffer.active?.prompt).toBe("M-x ");
+    expect(editor.minibuffer.active?.prompt).toBe("Run command: ");
     editor.minibuffer.setInput("greet");
     editor.minibuffer.accept();
     await answer(editor, "world");
@@ -152,12 +151,12 @@ describe("a command written in Lisp", () => {
       editor,
       `(defcommand shout-name ()
          "Say the name of the buffer in capitals."
-         :label "Shout" :category "Buffers"
+         :button "Shout" :category "Buffers"
          (message "%s!" (upcase (buffer-name))))
        (global-set-key "C-c s" 'shout-name)`,
     );
     editor.keys.pressFromKeyboard("C-c");
-    expect(editor.keys.continuations).toEqual([{ key: "s", label: "Shout", isPrefix: false }]);
+    expect(editor.keys.continuations).toEqual([{ key: "s", label: "Shout name", isPrefix: false }]);
     editor.keys.pressFromKeyboard("s");
     await settle();
     expect(editor.echo).toBe("A!");

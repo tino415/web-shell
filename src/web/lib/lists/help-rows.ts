@@ -3,6 +3,7 @@ import { bindingsAfter, whereIs, type KeyBinding, type Keymap } from "../kernel/
 import { formatKeySequence, type KeySequence } from "../kernel/keys";
 import type { LineSender, LogEntry, RanCommand, SentLine } from "../kernel/ran-log";
 import type { FunctionDescription, Parameter } from "../lisp/contract";
+import { nameAsWords, shownNameIn } from "../lisp/shown-name";
 import { intern } from "../lisp/values";
 import type { CalledFrom } from "./called-from";
 import type { ListRow } from "./list-content.svelte";
@@ -34,7 +35,7 @@ export function commandListRows(editor: Editor, from: CalledFrom): ListRow[] {
     .filter((description) => description.kind === "command")
     .sort((left, right) => left.name.localeCompare(right.name))
     .map((description) => ({
-      title: description.name,
+      title: nameAsWords(description.name),
       detail: description.category,
       keys: shortestKeys(from.keymaps, description.name),
       run: () => runFrom(editor, from, description.name),
@@ -54,7 +55,7 @@ export function functionRows(editor: Editor, name: string, from: CalledFrom): Li
   return [
     ...rows,
     {
-      title: description.label ?? description.name,
+      title: nameAsWords(description.name),
       detail: "Run it",
       keys: shortestKeys(from.keymaps, description.name),
       run: () => runFrom(editor, from, description.name),
@@ -84,10 +85,10 @@ function rowsOfEntry(editor: Editor, entry: LogEntry): ListRow[] {
 
 function ranCommandRow(editor: Editor, ran: RanCommand): ListRow {
   const { command, startedBy, at, times } = ran;
-  const label = command.label ?? command.name;
-  const origin = [command.name, definedAtText(command), timeOfDay(at)].join(", ");
+  const shown = nameAsWords(command.name);
+  const origin = [definedAtText(command), timeOfDay(at)].join(", ");
   return {
-    title: times === 1 ? label : `${label}, ${times} times`,
+    title: times === 1 ? shown : `${shown}, ${times} times`,
     detail: `${origin}${endingOf(ran)}`,
     keys: startedBy,
     run: () => editor.runCommand("describe-function", [intern(command.name)], "list"),
@@ -137,7 +138,7 @@ function commandOf(binding: KeyBinding): string {
 function commandRow(editor: Editor, from: CalledFrom, keys: KeySequence, command: string): ListRow {
   const description = editor.lisp.describeFunction(command);
   return {
-    title: description?.label ?? command,
+    title: shownNameIn(editor.lisp, command),
     detail: firstLine(description?.doc ?? ""),
     keys: formatKeySequence(keys),
     run: () => runFrom(editor, from, command),

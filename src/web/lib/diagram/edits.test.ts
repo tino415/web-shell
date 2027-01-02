@@ -7,8 +7,8 @@ import {
   newCommandText,
   removeParameter,
   renameDefinition,
+  renameEverywhere,
   setDoc,
-  setOption,
 } from "./definition-edits";
 import type { Definition, Diagram, Step } from "./diagram";
 import { applyPatches } from "./patches";
@@ -19,7 +19,7 @@ import { deleteStep, insertStep, moveStep, wrapInWhen } from "./step-edits";
 const PROGRAM = `(defcommand test-here ()
   "Save, then run the tests."
   :label "Test"
-  (save-buffer) ; first save
+  (save) ; first save
   ;; then run
   (let ((root (project-root (buffer-file))))
     (terminal-run (concat "cd " root " && pnpm test"))))
@@ -55,7 +55,7 @@ describe("the step edits", () => {
     expect(result).toBe(`(defcommand test-here ()
   "Save, then run the tests."
   :label "Test"
-  (save-buffer) ; first save
+  (save) ; first save
   (message "hi")
   ;; then run
   (let ((root (project-root (buffer-file))))
@@ -76,9 +76,15 @@ describe("the step edits", () => {
   it("inserts into an empty body on a new line", () => {
     expect(
       edit('(defcommand go ()\n  "Go.")', (tree, found) =>
-        insertStep(tree, found.body, 0, "(save-buffer)"),
+        insertStep(tree, found.body, 0, "(save)"),
       ),
-    ).toBe('(defcommand go ()\n  "Go."\n  (save-buffer))');
+    ).toBe('(defcommand go ()\n  "Go."\n  (save))');
+  });
+
+  it("puts the first step of a definition of one line on a line of its own", () => {
+    expect(
+      edit("(defcommand go ())", (tree, found) => insertStep(tree, found.body, 0, "(save)")),
+    ).toBe("(defcommand go ()\n  (save))");
   });
 
   it("keeps a short form on one line", () => {
@@ -108,7 +114,7 @@ describe("the step edits", () => {
       `(defcommand test-here ()
   "Save, then run the tests."
   :label "Test"
-  (save-buffer) ; first save
+  (save) ; first save
   ;; then run)
 `.replace(";; then run)", ";; then run\n)"),
     );
@@ -119,7 +125,7 @@ describe("the step edits", () => {
     expect(up).toContain(`  (let ((root (project-root (buffer-file))))
     (terminal-run (concat "cd " root " && pnpm test"))) ; first save
   ;; then run
-  (save-buffer))`);
+  (save))`);
     expect(edit(PROGRAM, (tree, found) => moveStep(tree, step(found, 1), 1))).toBe(PROGRAM);
     expect(edit(up, (tree, found) => moveStep(tree, step(found, 0), 1))).toBe(PROGRAM);
   });
@@ -135,7 +141,7 @@ describe("the step edits", () => {
       insertStep(tree, found.body, 2, '(message "done")'),
     );
     const again = definition(changed).definition;
-    expect(again.body.steps.map((each) => each.head)).toEqual(["save-buffer", "let", "message"]);
+    expect(again.body.steps.map((each) => each.head)).toEqual(["save", "let", "message"]);
   });
 });
 
@@ -166,8 +172,8 @@ describe("the slot edits", () => {
 describe("the definition edits", () => {
   it("adds a new command at the end", () => {
     const { tree } = diagramOf(PROGRAM);
-    expect(applyPatches(PROGRAM, addDefinition(tree, newCommandText("greet", 'Say "hi"')))).toBe(
-      `${PROGRAM}\n(defcommand greet ()\n  :label "Say \\"hi\\"")\n`,
+    expect(applyPatches(PROGRAM, addDefinition(tree, newCommandText("greet")))).toBe(
+      `${PROGRAM}\n(defcommand greet ())\n`,
     );
     const empty = readSource("");
     expect(applyPatches("", addDefinition(empty, "(defun f ())"))).toBe("(defun f ())\n");
@@ -184,15 +190,10 @@ describe("the definition edits", () => {
     );
   });
 
-  it("sets the label and category", () => {
-    expect(edit(PROGRAM, (tree, found) => setOption(tree, found, "label", "Run tests"))).toContain(
-      ':label "Run tests"\n',
-    );
-    expect(edit(PROGRAM, (tree, found) => setOption(tree, found, "category", "Project"))).toContain(
-      ':label "Test"\n  :category "Project"\n  (save-buffer)',
-    );
-    expect(edit(PROGRAM, (tree, found) => setOption(tree, found, "label", ""))).toContain(
-      '"Save, then run the tests."\n  (save-buffer)',
+  it("renames every symbol of a name and no text", () => {
+    const source = `(defcommand go () (when t (go)))\n(bind 'go "go" going)`;
+    expect(applyPatches(source, renameEverywhere(readSource(source), "go", "run"))).toBe(
+      `(defcommand run () (when t (run)))\n(bind 'run "go" going)`,
     );
   });
 

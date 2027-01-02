@@ -9,7 +9,7 @@ import { runRow } from "./open-list";
 
 describe("a list opened from a list", () => {
   it.each([
-    ["describe-bindings", "Keys of notes"],
+    ["show-keys", "Keys of notes"],
     ["describe-mode", "Mode of notes"],
   ])("%s asked for twice keeps the buffer of the first", async (command, title) => {
     const editor = await editorOn("notes");
@@ -19,14 +19,13 @@ describe("a list opened from a list", () => {
   });
 
   it.each([
-    ["describe-bindings", "Kill"],
-    ["list-commands", "kill-buffer"],
+    ["show-keys", "Close buffer"],
+    ["show-commands", "Close buffer"],
   ])("a row of %s asked for twice acts on the buffer of the first", async (command, row) => {
     const editor = await editorOn("notes");
     const killed: (string | undefined)[] = [];
     editor.lisp.defineFunction({
-      name: "kill-buffer",
-      label: "Kill",
+      name: "close-buffer",
       doc: "",
       parameters: [],
       interactive: true,
@@ -39,8 +38,8 @@ describe("a list opened from a list", () => {
   });
 
   it.each([
-    ["*Commands* of the start screen", "list-commands", [], "list-run-row"],
-    ["*Help* of the start screen", "describe-function", [intern("list-run-row")], "Run"],
+    ["*Commands* of the start screen", "show-commands", [], "Run row"],
+    ["*Help* of the start screen", "describe-function", [intern("run-row")], "Run row"],
   ])("the row Run of %s ends", async (_, command, args, row) => {
     const editor = await editorOn();
     await editor.runCommand(command, args);
@@ -51,8 +50,8 @@ describe("a list opened from a list", () => {
 
   it("*Bindings* asked for twice lists no row Run", async () => {
     const editor = await editorOn("notes");
-    await editor.runCommand("describe-bindings");
-    await editor.runCommand("describe-bindings");
+    await editor.runCommand("show-keys");
+    await editor.runCommand("show-keys");
     expect(shownList(editor).rows.map(({ title }) => title)).not.toContain("Run");
   });
 });

@@ -315,7 +315,7 @@
     menuOpen={openPanel === "menu"}
     filesOpen={folder !== undefined}
     onMenu={() => letGoOfTheSheetAnd(openMenu)}
-    onFiles={() => letGoOfTheSheetAnd(() => runFromAButton("open-directory"))}
+    onFiles={() => letGoOfTheSheetAnd(() => runFromAButton("open-folder"))}
     onBuffers={() => letGoOfTheSheetAnd(() => runFromAButton("switch-to-buffer"))}
   />
   <div class={["stage", { "above-the-row": showsKeyRow }]}>

@@ -13,7 +13,7 @@ type Category = "Editing" | "Search" | "Files";
 
 interface CommandSpec {
   name: string;
-  label: string;
+  button?: string;
   doc: string;
   category: Category;
   parameters?: readonly Parameter[];
@@ -50,7 +50,7 @@ function define(editor: Editor, spec: CommandSpec, run: (...args: LispValue[]) =
   editor.lisp.defineFunction({
     name: spec.name,
     doc: spec.doc,
-    label: spec.label,
+    button: spec.button,
     category: spec.category,
     parameters: spec.parameters ?? [],
     interactive: true,
@@ -66,19 +66,16 @@ async function reported(editor: Editor, result: unknown): Promise<null> {
 
 const moving = (
   name: string,
-  label: string,
   doc: string,
   run: (text: TextTarget["text"]) => void,
-): TextCommand => ({ name, label, doc, category: "Editing", run: ({ text }) => run(text) });
+): TextCommand => ({ name, doc, category: "Editing", run: ({ text }) => run(text) });
 
 const editingWith = (
   name: string,
-  label: string,
   doc: string,
   run: (text: TextTarget["text"]) => unknown,
 ): TextCommand => ({
   name,
-  label,
   doc,
   category: "Editing",
   edits: true,
@@ -87,13 +84,11 @@ const editingWith = (
 
 const killing = (
   name: string,
-  label: string,
   doc: string,
   run: (text: TextTarget["text"], ring: Editor["killRing"]) => void,
   edits = true,
 ): TextCommand => ({
   name,
-  label,
   doc,
   category: "Editing",
   edits,
@@ -103,189 +98,136 @@ const killing = (
 function textCommands({ machine, editor, search }: CommandContext): TextCommand[] {
   const files = { editor, machine };
   return [
-    moving("forward-char", "Right", "Move the point one character forward.", motion.forwardChar),
-    moving("backward-char", "Left", "Move the point one character back.", motion.backwardChar),
-    moving("next-line", "Down", "Move the point to the next line.", motion.nextLine),
-    moving("previous-line", "Up", "Move the point to the previous line.", motion.previousLine),
+    moving("move-right", "Move the cursor one character forward.", motion.forwardChar),
+    moving("move-left", "Move the cursor one character back.", motion.backwardChar),
+    moving("move-down", "Move the cursor to the next line.", motion.nextLine),
+    moving("move-up", "Move the cursor to the previous line.", motion.previousLine),
+    {
+      ...moving(
+        "move-to-line-start",
+        "Move the cursor to the start of the line.",
+        motion.moveBeginningOfLine,
+      ),
+      button: "Home",
+    },
+    {
+      ...moving(
+        "move-to-line-end",
+        "Move the cursor to the end of the line.",
+        motion.moveEndOfLine,
+      ),
+      button: "End",
+    },
+    moving("move-to-next-word", "Move the cursor after the next word.", motion.forwardWord),
     moving(
-      "move-beginning-of-line",
-      "Home",
-      "Move the point to the start of the line.",
-      motion.moveBeginningOfLine,
-    ),
-    moving(
-      "move-end-of-line",
-      "End",
-      "Move the point to the end of the line.",
-      motion.moveEndOfLine,
-    ),
-    moving("forward-word", "Word right", "Move the point after the next word.", motion.forwardWord),
-    moving(
-      "backward-word",
-      "Word left",
-      "Move the point to the start of the word.",
+      "move-to-previous-word",
+      "Move the cursor to the start of the word.",
       motion.backwardWord,
     ),
-    moving(
-      "beginning-of-buffer",
-      "Top",
-      "Move the point to the start of the buffer.",
-      motion.beginningOfBuffer,
-    ),
-    moving(
-      "end-of-buffer",
-      "Bottom",
-      "Move the point to the end of the buffer.",
-      motion.endOfBuffer,
-    ),
-    moving("scroll-up-command", "Page down", "Show the next page of text.", motion.scrollUpCommand),
-    moving(
-      "scroll-down-command",
-      "Page up",
-      "Show the previous page of text.",
-      motion.scrollDownCommand,
-    ),
-    moving("recenter", "Recenter", "Scroll so that the point is in the middle.", motion.recenter),
+    moving("move-to-top", "Move the cursor to the start of the buffer.", motion.beginningOfBuffer),
+    moving("move-to-bottom", "Move the cursor to the end of the buffer.", motion.endOfBuffer),
+    moving("move-to-next-page", "Show the next page of text.", motion.scrollUpCommand),
+    moving("move-to-previous-page", "Show the previous page of text.", motion.scrollDownCommand),
+    moving("center-view", "Scroll so that the cursor is in the middle.", motion.recenter),
     {
-      name: "goto-line",
-      label: "Go to line",
-      doc: "Move the point to the start of line LINE.",
+      name: "move-to-line",
+      doc: "Move the cursor to the start of line LINE.",
       category: "Editing",
-      parameters: [{ name: "line", kind: "number", prompt: "Goto line: " }],
+      parameters: [{ name: "line", kind: "number", prompt: "Move to line: " }],
       run: ({ text }, line) => motion.gotoLine(text, Number(line)),
     },
-    editingWith(
-      "delete-char",
-      "Delete",
-      "Delete the character after the point.",
-      editing.deleteChar,
-    ),
+    editingWith("delete-character", "Delete the character after the cursor.", editing.deleteChar),
+    killing("cut-word", "Cut the text up to the end of the next word.", kills.killWord),
+    killing("cut-word-back", "Cut the text back to the start of the word.", kills.backwardKillWord),
     killing(
-      "kill-word",
-      "Kill word",
-      "Kill the text up to the end of the next word.",
-      kills.killWord,
-    ),
-    killing(
-      "backward-kill-word",
-      "Kill word back",
-      "Kill the text back to the start of the word.",
-      kills.backwardKillWord,
-    ),
-    killing(
-      "kill-line",
-      "Kill line",
-      "Kill the rest of the line, or the newline when only blanks follow.",
+      "cut-to-line-end",
+      "Cut the rest of the line, or the newline when only blanks follow.",
       kills.killLine,
     ),
+    killing("cut", "Cut the text between the mark and the cursor.", kills.killRegion),
+    killing("copy", "Copy the text between the mark and the cursor.", kills.killRingSave, false),
+    killing("paste", "Insert the text that was cut or copied last.", kills.yank),
     killing(
-      "kill-region",
-      "Cut",
-      "Kill the text between the mark and the point.",
-      kills.killRegion,
-    ),
-    killing(
-      "kill-ring-save",
-      "Copy",
-      "Save the region in the kill ring without deleting it.",
-      kills.killRingSave,
-      false,
-    ),
-    killing("yank", "Paste", "Insert the last killed text.", kills.yank),
-    killing(
-      "yank-pop",
-      "Paste older",
-      "Replace the text just yanked with an older kill.",
+      "paste-older",
+      "Replace the text just pasted with one cut or copied before it.",
       kills.yankPop,
     ),
-    moving("set-mark-command", "Mark", "Set the mark at the point and start a region.", (text) => {
-      editor.message(editing.setMarkCommand(text));
-    }),
+    {
+      ...moving("set-mark", "Set the mark at the cursor and start a region.", (text) => {
+        editor.message(editing.setMarkCommand(text));
+      }),
+      button: "Mark",
+    },
     moving(
-      "exchange-point-and-mark",
-      "Swap mark",
-      "Put the point where the mark is and the mark where the point was.",
+      "swap-cursor-and-mark",
+      "Put the cursor where the mark is and the mark where the cursor was.",
       editing.exchangePointAndMark,
     ),
     moving(
-      "mark-whole-buffer",
-      "Select all",
-      "Put the point at the start and the mark at the end.",
+      "select-all",
+      "Put the cursor at the start and the mark at the end.",
       editing.markWholeBuffer,
     ),
     {
-      name: "text-keyboard-quit",
-      label: "Quit",
+      name: "quit-and-deselect",
+      button: "Quit",
       doc: "Deactivate the mark, clear the search matches and quit.",
       category: "Editing",
       run: async ({ editor: e, text }) => {
         text.deactivateMark();
         text.highlight(undefined);
-        if (e.lisp.functionNamed("keyboard-quit")) await e.lisp.call("keyboard-quit", []);
+        if (e.lisp.functionNamed("quit")) await e.lisp.call("quit", []);
       },
     },
-    editingWith("open-line", "Open line", "Insert a newline after the point.", editing.openLine),
+    editingWith("insert-newline-after", "Insert a newline after the cursor.", editing.openLine),
     editingWith(
-      "transpose-chars",
-      "Transpose",
-      "Swap the characters around the point.",
+      "swap-characters",
+      "Swap the characters around the cursor.",
       editing.transposeCharacters,
     ),
-    editingWith("undo", "Undo", "Undo the last change.", editing.undoChange),
-    editingWith("redo", "Redo", "Redo the last undone change.", editing.redoChange),
+    editingWith("undo", "Undo the last change.", editing.undoChange),
+    editingWith("redo", "Redo the last undone change.", editing.redoChange),
     editingWith(
-      "comment-dwim",
-      "Comment",
+      "toggle-comment",
       "Comment or uncomment the line or the region.",
       editing.commentDwim,
     ),
-    editingWith(
-      "indent-for-tab-command",
-      "Indent",
-      "Indent the line, or insert a tab.",
-      editing.indentForTabCommand,
-    ),
-    editingWith("newline", "Newline", "Insert a newline and indent.", editing.newline),
+    editingWith("indent", "Indent the line, or insert a tab.", editing.indentForTabCommand),
+    editingWith("insert-newline", "Insert a newline and indent.", editing.newline),
     {
-      name: "isearch-forward",
-      label: "Search",
+      name: "search",
       doc: "Search forward for a text read in the minibuffer.",
       category: "Search",
       run: ({ editor: e, text }) => isearch(e, text, search, "forward"),
     },
     {
-      name: "isearch-backward",
-      label: "Search back",
+      name: "search-back",
       doc: "Search backward for a text read in the minibuffer.",
       category: "Search",
       run: ({ editor: e, text }) => isearch(e, text, search, "backward"),
     },
     {
-      name: "replace-string",
-      label: "Replace",
-      doc: "Replace a text with another from the point to the end.",
+      name: "replace",
+      doc: "Replace a text with another from the cursor to the end.",
       category: "Search",
       edits: true,
       run: ({ editor: e, text }) => replaceString(e, text),
     },
     {
-      name: "save-buffer",
-      label: "Save",
+      name: "save",
       doc: "Save the buffer in its file, then call each function of after-save-hook with the buffer.",
       category: "Files",
       run: (target) => saveBuffer(files, target),
     },
     {
-      name: "write-file",
-      label: "Save as",
+      name: "save-as",
       doc: "Write the buffer to FILE and visit it.",
       category: "Files",
-      parameters: [{ name: "file", kind: "file", prompt: "Write file: " }],
+      parameters: [{ name: "file", kind: "file", prompt: "Save as: " }],
       run: (target, file) => writeFile(files, target, String(file)),
     },
     {
-      name: "revert-buffer",
-      label: "Revert",
+      name: "revert",
       doc: "Read the buffer's file again, dropping unsaved changes.",
       category: "Files",
       run: (target) => revertBuffer(files, target),
@@ -296,19 +238,17 @@ function textCommands({ machine, editor, search }: CommandContext): TextCommand[
 function globalCommands({ editor, machine }: CommandContext): GlobalCommand[] {
   return [
     {
-      name: "find-file",
-      label: "Open",
+      name: "open-file",
       doc: "Open FILE in a buffer, or the folder it names.",
       category: "Files",
-      parameters: [{ name: "file", kind: "file", prompt: "Find file: " }],
+      parameters: [{ name: "file", kind: "file", prompt: "Open file: " }],
       run: async (file) => {
         await findFile({ editor, machine }, String(file));
         return null;
       },
     },
     {
-      name: "scratch-buffer",
-      label: "Scratch",
+      name: "open-scratch",
       doc: "Show the *scratch* buffer for Lisp.",
       category: "Files",
       run: async () => {

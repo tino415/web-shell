@@ -383,7 +383,7 @@ interface WaitingPoint {
 }
 
 export function readyUnderBuffers(target: TargetSummary | undefined): string {
-  return `The session on ${target?.label ?? "the machine"} is ready under Buffers.`;
+  return `The session on ${target?.label ?? "the machine"} is ready under Show buffers.`;
 }
 
 function upsert<T extends { id: string }>(items: T[], item: T): T[] {

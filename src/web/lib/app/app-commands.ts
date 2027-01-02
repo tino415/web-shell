@@ -14,11 +14,10 @@ export function defineAppCommands(editor: Editor, app: AppActions): void {
     get: () => app.buildId,
   });
   editor.lisp.defineFunction({
-    name: "web-shell-version",
+    name: "show-version",
     doc: "Show the build of web-shell this page runs.",
     parameters: [],
     interactive: true,
-    label: "Version",
     category: "App",
     run: () => editor.message(`web-shell build ${app.buildId}`),
   });
@@ -27,7 +26,6 @@ export function defineAppCommands(editor: Editor, app: AppActions): void {
     doc: "Load the page again, with the new version when one is ready.",
     parameters: [],
     interactive: true,
-    label: "Reload",
     category: "App",
     run: () => {
       if (editor.loading)
@@ -43,7 +41,6 @@ export function defineAppCommands(editor: Editor, app: AppActions): void {
     doc: "Connect to the server again now.",
     parameters: [],
     interactive: true,
-    label: "Reconnect",
     category: "App",
     run: () => app.reconnect(),
   });

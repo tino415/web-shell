@@ -61,7 +61,7 @@ describe("the bar under the diagram", () => {
     expect(labels()).toEqual(["+ Add", "Rename", "Description", "Ask for…", "Delete"]);
     fake.answers.push("Effs");
     await press("rename-definition");
-    await waitFor(() => expect(fake.text.text()).toBe('(defcommand f ()\n  :label "Effs"\n  (a))'));
+    await waitFor(() => expect(fake.text.text()).toBe("(defcommand effs ()\n  (a))"));
     await press("delete-definition");
     await waitFor(() => expect(fake.text.text()).toBe(""));
     expect(labels()).toEqual(["+ Add"]);

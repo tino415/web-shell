@@ -34,17 +34,13 @@ export interface Definition extends Span {
   parameterList: SyntaxNode;
   parameters: DefinitionParameter[];
   doc: TextField | undefined;
-  label: OptionField | undefined;
-  category: OptionField | undefined;
+  button: TextField | undefined;
+  category: TextField | undefined;
   body: Body;
 }
 
 export interface TextField extends Span {
   text: string;
-}
-
-export interface OptionField extends TextField {
-  keyword: Span;
 }
 
 export interface DefinitionParameter extends Span {

@@ -128,7 +128,7 @@ function bodyOutlines(body: Body, parentKey: string, owner: string): Outline[] {
 
 function stepOutline(step: Step): Outline {
   return {
-    entry: { kind: "step", key: `step:${spanKey(step)}`, text: step.title, step },
+    entry: { kind: "step", key: `step:${spanKey(step)}`, text: lispSpellingOf(step), step },
     children: stepChildren(step),
     foldBy: spanKey(step),
   };
@@ -166,7 +166,7 @@ function sectionFoldKey(step: Step, index: number): string {
 function slotOutline(slot: Slot): Outline {
   const name = slot.parameter?.name ?? slot.label;
   const children = slot.call ? stepChildren(slot.call) : [];
-  const value = slot.call ? callText(slot.call.title, children) : slot.text;
+  const value = slot.call ? callText(lispSpellingOf(slot.call), children) : slot.text;
   return {
     entry: {
       kind: "slot",
@@ -177,6 +177,10 @@ function slotOutline(slot: Slot): Outline {
     children,
     foldBy: spanKey(slot),
   };
+}
+
+function lispSpellingOf(step: Step): string {
+  return step.type === "call" ? step.head : step.title;
 }
 
 function callText(title: string, children: Outline[]): string {

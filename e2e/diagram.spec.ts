@@ -30,7 +30,6 @@ import {
 } from "./support";
 
 const freeMemory = `(defcommand free-memory ()
-  :label "Free memory"
   (shell-run "free -h"))
 
 (add-to-list 'touch-row 'free-memory)
@@ -167,7 +166,7 @@ test("The text opens at the step that was selected", async ({ shell }) => {
   writeInitFile(twoCommands);
   await openInitFile(shell);
   await tap(title(shell, "shell-run").last());
-  await pressInRow(shell, "diagram-show-text");
+  await pressInRow(shell, "show-as-text");
   await expectTheRowToStartWith(shell, "Load", "Diagram", "TAB");
   await expect(textOf(shell).locator(".cm-activeLine")).toContainText("echo hello");
   await expect(textOf(shell).locator(".cm-activeLine")).toBeInViewport();
@@ -200,7 +199,7 @@ test("A missing bracket leaves the rest drawn, and is closed from the bar", asyn
   await keyRow(shell).getByRole("button", { name: "Broken" }).click();
   await expect(output(block(shell, "echo mended"))).toHaveText("mended");
   await openInitFile(shell);
-  await pressInRow(shell, "diagram-show-text");
+  await pressInRow(shell, "show-as-text");
   await expect(textOf(shell)).toContainText('(message "done"))');
 });
 
@@ -220,7 +219,7 @@ test("A reload brings the diagram back in the style it had", async ({ shell }) =
   await openInitFile(shell);
   await tap(heading(shell, "greet"));
   for (const style of ["blocks", "tree"]) {
-    await pressInRow(shell, "diagram-cycle-style");
+    await pressInRow(shell, "switch-diagram-style");
     await expect(diagram(shell)).toHaveAttribute("data-style", style);
     await expect(heading(shell, "greet")).toHaveAttribute("aria-pressed", "true");
     await screenshot(shell, `diagram-${style}`);
@@ -230,7 +229,7 @@ test("A reload brings the diagram back in the style it had", async ({ shell }) =
   await expect(nameInHeader(shell)).toHaveText("init.lisp");
   await expect(heading(shell, "greet")).toBeVisible();
   await expect(ownButtons(shell).first()).toHaveText(/Text/);
-  await pressInRow(shell, "diagram-show-text");
+  await pressInRow(shell, "show-as-text");
   await expect(textOf(shell)).toContainText("defcommand greet");
 });
 
@@ -257,7 +256,7 @@ test("Every button of the bar lies under the diagram", async ({ shell }) => {
         await tap(part);
       }
       await screenshot(shell, `diagram-${style}-${size.width}`);
-      await pressInRow(shell, "diagram-cycle-style");
+      await pressInRow(shell, "switch-diagram-style");
     }
   }
 });
@@ -270,21 +269,21 @@ test.describe("the lists of the app", () => {
     await openInitFile(shell);
     await expect(shell.getByRole("banner")).toContainText("Diagram");
 
-    await runCommand(shell, "where-is");
-    await type(shell, "diagram-show-text");
+    await runCommand(shell, "find-key");
+    await type(shell, "show-as-text");
     await expect(echo(shell)).toContainText("C-c C-d");
 
-    await pressInRow(shell, "execute-extended-command");
-    await shell.getByTestId("minibuffer-input").fill("diagram-show-text");
-    await expect(answers(shell).first()).toContainText("Text");
+    await pressInRow(shell, "run-command");
+    await shell.getByTestId("minibuffer-input").fill("show-as-text");
+    await expect(answers(shell).first()).toContainText("Show as text");
     await expect(answers(shell).first()).toContainText("q");
     await shell.getByTestId("minibuffer-quit").click();
 
     const lists: [string, string, string[]][] = [
-      ["list-buffers", "init.lisp", ["Diagram", ".config/web-shell/init.lisp"]],
-      ["describe-bindings", "Style", ["Style", "v"]],
-      ["list-commands", "diagram-", ["diagram-add", "Diagram"]],
-      ["describe-mode", "Style", ["Style", "v"]],
+      ["show-buffers", "init.lisp", ["Diagram", ".config/web-shell/init.lisp"]],
+      ["show-keys", "diagram style", ["Switch diagram style", "v"]],
+      ["show-commands", "diagram", ["Add to diagram", "Diagram"]],
+      ["describe-mode", "diagram style", ["Switch diagram style", "v"]],
     ];
     for (const [command, filter, expected] of lists) {
       await openInitFile(shell);
@@ -299,14 +298,14 @@ test.describe("the lists of the app", () => {
 
     await openInitFile(shell);
     await runCommand(shell, "describe-function");
-    await type(shell, "diagram-show");
-    await expect(shell.getByTestId("list-view")).toContainText("diagram-show");
+    await type(shell, "show-as-diagram");
+    await expect(shell.getByTestId("list-view")).toContainText("show-as-diagram");
     await screenshot(shell, "diagram-in-describe-function");
 
     await openInitFile(shell);
     await keyRow(shell).getByRole("button", { name: "Ctrl" }).click();
     await shell.keyboard.press("c");
-    await expect(shell.getByTestId("prefix-sheet")).toContainText("Text");
+    await expect(shell.getByTestId("prefix-sheet")).toContainText("Show as text");
     await screenshot(shell, "diagram-in-the-prefix-sheet");
   });
 });
@@ -347,7 +346,7 @@ async function type(page: Page, text: string): Promise<void> {
 }
 
 async function runCommand(page: Page, name: string): Promise<void> {
-  await chooseFromTheMenu(page, "Run a command");
+  await chooseFromTheMenu(page, "Run command");
   await type(page, name);
 }
 

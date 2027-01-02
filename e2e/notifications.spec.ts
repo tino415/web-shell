@@ -122,7 +122,7 @@ test("The server hears which shell is on screen, also with Files or the settings
   await expect.poll(() => watched.at(-1)).toBe(null);
   await setVisibility(shell, "visible");
   await expect.poll(() => watched.at(-1)).toBe(id);
-  await chooseFromTheMenu(shell, "Messages");
+  await chooseFromTheMenu(shell, "Show messages");
   await expect.poll(() => watched.at(-1)).toBe(null);
   expect(watched.slice(heardBefore)).toEqual([null, id, null]);
 });

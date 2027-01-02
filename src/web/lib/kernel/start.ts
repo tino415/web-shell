@@ -1,10 +1,13 @@
 import type { Editor, EditorOptions, Feature } from "./contract";
 import defaultsSource from "./defaults.lisp?raw";
 import { KernelEditor } from "./editor.svelte";
+import { formerNames } from "./former-names";
 import { defineKernelNatives } from "./natives";
 
 export function createEditor(options?: EditorOptions): Editor {
   const editor = new KernelEditor(options);
+  for (const [former, current] of Object.entries(formerNames))
+    editor.lisp.acceptFormerName(former, current);
   defineKernelNatives(editor);
   bindMinibufferKeys(editor);
   return editor;
@@ -29,12 +32,12 @@ export async function startEditor(
 
 function bindMinibufferKeys(editor: Editor): void {
   const keymap = editor.keymapNamed("minibuffer-map")!;
-  keymap.bind("RET", "minibuffer-accept");
-  keymap.bind("TAB", "minibuffer-complete");
-  keymap.bind("<up>", "minibuffer-next");
-  keymap.bind("C-n", "minibuffer-next");
-  keymap.bind("<down>", "minibuffer-previous");
-  keymap.bind("C-p", "minibuffer-previous");
-  keymap.bind("C-g", "keyboard-quit");
-  keymap.bind("ESC ESC ESC", "keyboard-quit");
+  keymap.bind("RET", "accept-answer");
+  keymap.bind("TAB", "complete-answer");
+  keymap.bind("<up>", "select-next-answer");
+  keymap.bind("C-n", "select-next-answer");
+  keymap.bind("<down>", "select-previous-answer");
+  keymap.bind("C-p", "select-previous-answer");
+  keymap.bind("C-g", "quit");
+  keymap.bind("ESC ESC ESC", "quit");
 }

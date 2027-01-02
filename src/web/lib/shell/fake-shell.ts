@@ -134,7 +134,7 @@ export class FakeShell {
   }
 
   async rowsOfMessages(): Promise<[string, string | undefined, string | undefined][]> {
-    await this.editor.runCommand("view-messages");
+    await this.editor.runCommand("show-messages");
     const { rows } = this.editor.current!.content as ListContent;
     return rows.map(({ title, detail, keys }) => [title, detail, keys]);
   }

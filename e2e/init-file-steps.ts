@@ -22,7 +22,7 @@ export async function reload(page: Page): Promise<void> {
 
 export async function openInitFile(page: Page): Promise<void> {
   const menu = await openMenu(page);
-  await menu.getByRole("button", { name: "Init file" }).click();
+  await menu.getByRole("button", { name: "Open init file" }).click();
   await expect(nameInHeader(page)).toHaveText("init.lisp");
 }
 

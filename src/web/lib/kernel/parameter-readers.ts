@@ -1,4 +1,5 @@
 import type { Parameter, ParameterKind } from "../lisp/contract";
+import { nameAsWords, shownNameOf } from "../lisp/shown-name";
 import { intern, type LispValue } from "../lisp/values";
 import { completionFrom } from "./completion";
 import type { Candidate, Editor } from "./contract";
@@ -26,8 +27,7 @@ export function readWithDefaultReader(
 
 export function promptOf(parameter: Parameter): string {
   if (parameter.prompt !== undefined) return parameter.prompt;
-  const words = parameter.name.replaceAll("-", " ");
-  return `${words.charAt(0).toUpperCase()}${words.slice(1)}: `;
+  return `${nameAsWords(parameter.name)}: `;
 }
 
 export async function yOrNo(editor: Editor, question: string): Promise<boolean> {
@@ -71,19 +71,19 @@ const defaultReaders: Record<ParameterKind, DefaultReader> = {
     readSymbol(
       editor,
       prompt,
-      functionCandidates(editor, (kind) => kind === "command"),
+      functionsNamed(editor, (kind) => kind === "command"),
     ),
   function: (_parameter, prompt, editor) =>
     readSymbol(
       editor,
       prompt,
-      functionCandidates(editor, (kind) => kind === "command" || kind === "function"),
+      functionsNamed(editor, (kind) => kind === "command" || kind === "function"),
     ),
   variable: (_parameter, prompt, editor) =>
     readSymbol(
       editor,
       prompt,
-      editor.lisp.describeVariables().map((variable) => ({ value: variable.name })),
+      editor.lisp.describeVariables().map(({ name }) => ({ name, answer: { value: name } })),
     ),
   choice: (parameter, prompt, editor) =>
     editor.minibuffer.read({
@@ -95,33 +95,41 @@ const defaultReaders: Record<ParameterKind, DefaultReader> = {
     formatKeySequence(await editor.readKeySequence(prompt)),
 };
 
+interface Named {
+  name: string;
+  answer: Candidate;
+}
+
 async function readSymbol(
   editor: Editor,
   prompt: string,
-  candidates: readonly Candidate[],
+  named: readonly Named[],
 ): Promise<LispValue> {
-  const name = await editor.minibuffer.read({
+  const chosen = await editor.minibuffer.read({
     prompt,
-    completion: completionFrom(candidates),
+    completion: completionFrom(
+      named.map(({ answer }) => answer),
+      spellingOfAName,
+    ),
     requireMatch: true,
   });
-  return intern(name);
+  return intern(named.find(({ answer }) => answer.value === chosen)?.name ?? chosen);
 }
 
-function functionCandidates(
-  editor: ReaderEditor,
-  isWanted: (kind: string) => boolean,
-): Candidate[] {
+function spellingOfAName(text: string): string {
+  return text.trim().toLowerCase().replaceAll("-", " ").replace(/\s+/g, " ");
+}
+
+function functionsNamed(editor: ReaderEditor, isWanted: (kind: string) => boolean): Named[] {
   const keymaps = editor.keymapsOfCurrentBuffer();
   return editor.lisp
     .describeFunctions()
     .filter((description) => isWanted(description.kind))
     .map((description) => {
       const keys = whereIs(keymaps, description.name)[0];
-      const candidate: Candidate = { value: description.name };
-      if (description.label !== undefined) candidate.label = description.label;
-      if (keys !== undefined) candidate.detail = formatKeySequence(keys);
-      return candidate;
+      const answer: Candidate = { value: shownNameOf(description) };
+      if (keys !== undefined) answer.detail = formatKeySequence(keys);
+      return { name: description.name, answer };
     });
 }
 

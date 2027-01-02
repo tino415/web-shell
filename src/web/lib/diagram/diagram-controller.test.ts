@@ -4,13 +4,14 @@ import { spanKey, type Definition, type Diagram, type Step, type UnreadableText 
 import { DiagramController, openDiagram } from "./diagram-controller.svelte";
 import { fakeEditor, type FakeEditor } from "./fake-editor.svelte";
 import { describeDiagramsOf } from "./file-status";
+import { nameFromWords } from "./names";
 import type { DiagramStyle } from "./style";
 import { slotsOf } from "./walk";
 
 const PROGRAM = `(defcommand greet ()
   "Say hello."
   (message "hello")
-  (save-buffer))
+  (save))
 `;
 
 let fake: FakeEditor;
@@ -209,7 +210,7 @@ describe("adding below a step", () => {
     fake.answers.push("defcommand", "Wave");
     await addTo(stepNamed("d"));
     expect(prompts()).toEqual(["Add to the file: ", "Name: "]);
-    expect(definitionNamed("wave").label?.text).toBe("Wave");
+    expect(definitionNamed("wave")).toBeDefined();
   });
 
   it("offers a new command alone in a body at its limit", async () => {
@@ -219,9 +220,7 @@ describe("adding below a step", () => {
     const [request] = vi.mocked(fake.editor.minibuffer.read).mock.calls[0]!;
     expect(request.prompt).toBe("Add to the file: ");
     expect((await request.completion!("")).map(({ label }) => label)).toEqual(["New command"]);
-    expect(fake.text.text()).toBe(
-      '(defun f (x)\n  (if x (a) (b)))\n\n(defcommand wave ()\n  :label "Wave")\n',
-    );
+    expect(fake.text.text()).toBe("(defun f (x)\n  (if x (a) (b)))\n\n(defcommand wave ())\n");
   });
 
   it("is offered again in a part of one step once its step is deleted", async () => {
@@ -283,12 +282,7 @@ describe("what Add asks", () => {
   });
 
   it.each([
-    [
-      "the label of a command",
-      '(defcommand free-memory ()\n  :label "Free memory")',
-      "Free memory",
-    ],
-    ["the name of a command without one", "(defcommand free-memory ())", "free-memory"],
+    ["the name of a command as words", "(defcommand free-memory ())", "Free memory"],
     ["the name of a function", "(defun free-memory ())", "free-memory"],
   ])("names %s", async (_what, source, title) => {
     draw(source);
@@ -352,16 +346,14 @@ describe("a new command", () => {
       draw(GREET);
       fake.answers.push("defcommand", " Free memory ");
       await addTo(selected());
-      expect(fake.text.text()).toBe(
-        `${GREET}\n(defcommand free-memory ()\n  :label "Free memory")\n`,
-      );
+      expect(fake.text.text()).toBe(`${GREET}\n(defcommand free-memory ())\n`);
       expect(selectedText()).toBe("free-memory");
       expect(prompts().at(-1)).toBe("Name: ");
     },
   );
 
   it.each([
-    ["Greet", "This file already has greet"],
+    ["Greet", "This file already has Greet"],
     ["---", "A name needs a letter or a digit"],
     ["", "A name needs a letter or a digit"],
     ["123", "123 cannot be a name"],
@@ -377,6 +369,36 @@ describe("a new command", () => {
     expect(fake.text.text()).toBe(GREET);
   });
 
+  it("New command writes no label", async () => {
+    draw("");
+    fake.answers.push("defcommand", "Disk space");
+    await addTo(undefined);
+    expect(fake.text.text()).toBe("(defcommand disk-space ())\n");
+  });
+
+  it("New command refuses a name the app has", async () => {
+    draw(GREET);
+    fake.editor.lisp.defineFunction({
+      name: "open-file",
+      doc: "",
+      parameters: [],
+      interactive: true,
+      run: () => null,
+    });
+    fake.editor.lisp.acceptFormerName(nameFromWords("Find file"), "open-file");
+    for (const words of ["Open file", "Find file"]) {
+      fake.answers.push("defcommand", words);
+      await expect(addTo(undefined)).rejects.toThrow("Open file is already a command of the app");
+    }
+    expect(fake.text.text()).toBe(GREET);
+  });
+
+  it("New command names a function of this file as Lisp writes it", async () => {
+    draw("(defun last-word ())\n");
+    fake.answers.push("defcommand", "Last word");
+    await expect(addTo(undefined)).rejects.toThrow("This file already has last-word");
+  });
+
   it("may have the name an earlier load of this file made", async () => {
     draw("");
     Object.assign(fake.buffer, { path: "/home/me/mine.lisp" });
@@ -384,8 +406,8 @@ describe("a new command", () => {
     await fake.editor.lisp.evaluateSource("(defcommand shout () nil)", "other.lisp");
     fake.answers.push("defcommand", "Wave", "defcommand", "Shout");
     await addTo(undefined);
-    expect(definitionNamed("wave").label?.text).toBe("Wave");
-    await expect(addTo(undefined)).rejects.toThrow("shout is already a command of the app");
+    expect(definitionNamed("wave")).toBeDefined();
+    await expect(addTo(undefined)).rejects.toThrow("Shout is already a command of the app");
   });
 });
 
@@ -585,7 +607,6 @@ describe("a part that does not read", () => {
 
   it.each([
     ["new command", "'", ["defcommand", "wave"]],
-    ["new command", '"abc', ["defcommand", "wave"]],
     ["new line", "'", ["beep"]],
     ["new line", "(beep)\n'", ["beep"]],
   ])("refuses a %s that %j would take in", async (_what, source, answers) => {
@@ -608,6 +629,15 @@ describe("a part that does not read", () => {
     fake.values.push("");
     await expect(write()).rejects.toThrow("Repair line 2 first: ");
     expect(fake.text.text()).toBe(source);
+  });
+
+  it("lets a new command in below an open quote", async () => {
+    draw('"abc');
+    fake.answers.push("defcommand", "wave");
+    await addTo(undefined);
+    expect(fake.text.text()).toBe('"abc\n\n(defcommand wave ())\n');
+    expect(definitionNamed("wave")).toBeDefined();
+    expect(brokenPart().start).toBe(0);
   });
 
   it("lets a step in below it that leaves it as it is", async () => {
@@ -689,30 +719,55 @@ describe("the selection and the cursor", () => {
 });
 
 describe("a command", () => {
-  it("gets the words of its button from Rename, and loses them again", async () => {
-    draw(`${PROGRAM}(add-to-list 'touch-row 'greet)\n`);
-    const before = fake.text.text();
-    fake.answers.push("Say hello", "");
-    await controller.rename(definitionNamed("greet"));
-    expect(definitionNamed("greet").label?.text).toBe("Say hello");
-    expect(fake.text.text()).toContain("(add-to-list 'touch-row 'greet)");
-    await controller.rename(definitionNamed("greet"));
-    expect(fake.text.text()).toBe(before);
-    expect(fake.messages).toEqual([]);
-    const initials = vi
-      .mocked(fake.editor.minibuffer.read)
-      .mock.calls.map(([request]) => [request.prompt, request.initial]);
-    expect(initials).toEqual([
-      ["Rename to: ", "greet"],
-      ["Rename to: ", "Say hello"],
-    ]);
-  });
-
   it("stays as it is when Rename keeps its words", async () => {
     draw(PROGRAM);
-    fake.answers.push("greet");
+    fake.answers.push("Greet");
     await controller.rename(definitionNamed("greet"));
     expect(fake.text.text()).toBe(PROGRAM);
+    const [request] = vi.mocked(fake.editor.minibuffer.read).mock.calls[0]!;
+    expect(request).toMatchObject({ prompt: "Rename to: ", initial: "Greet" });
+  });
+
+  it("Rename writes the new name on the definition, its key-row line and its key line", async () => {
+    draw(`(defcommand disk-space ()
+  (shell-run "df -h"))
+(add-to-list 'touch-row 'disk-space)
+(define-key ctl-x-map "j" 'disk-space)
+`);
+    fake.answers.push("Free space");
+    await controller.rename(definitionNamed("disk-space"));
+    expect(fake.text.text().match(/free-space/g)).toHaveLength(3);
+    expect(fake.text.text()).not.toContain("disk-space");
+  });
+
+  it.each([
+    ["Greet", "Say hi"],
+    ["Hi!", "Hi!"],
+  ])("Rename turns the button text %s into %s", async (before, after) => {
+    draw(`(defcommand greet ()\n  :label "${before}"\n  (beep))\n`);
+    fake.answers.push("Say hi");
+    await controller.rename(definitionNamed("greet"));
+    expect(fake.text.text()).toBe(`(defcommand say-hi ()\n  :label "${after}"\n  (beep))\n`);
+  });
+
+  it("Rename names the lines of a part that does not read and holds the old name", async () => {
+    draw(`${PROGRAM}(define-key ctl-x-map "j" 'greet\n`);
+    fake.answers.push("Wave");
+    await controller.rename(definitionNamed("greet"));
+    expect(fake.messages).toEqual(["greet still stands on line 5"]);
+  });
+
+  it("Rename refuses a name the file or the app has", async () => {
+    draw(`${PROGRAM}(defcommand wave ())\n`);
+    const before = fake.text.text();
+    fake.answers.push("Wave", "Show as text");
+    await expect(controller.rename(definitionNamed("greet"))).rejects.toThrow(
+      "This file already has Wave",
+    );
+    await expect(controller.rename(definitionNamed("greet"))).rejects.toThrow(
+      "Show as text is already a command of the app",
+    );
+    expect(fake.text.text()).toBe(before);
   });
 
   it("is deleted with the comments inside it", () => {

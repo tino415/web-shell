@@ -8,7 +8,7 @@ import KeyRow from "./KeyRow.svelte";
 function renderKeyRow() {
   const editor = new FakeEditor();
   editor.touchRow = [
-    touchButton("Save", "C-x C-s", { command: "save-buffer" }),
+    touchButton("Save", "C-x C-s", { command: "save" }),
     touchButton("TAB", "TAB", { key: "TAB" }),
   ];
   render(KeyRow, { editor });
@@ -28,7 +28,7 @@ describe("KeyRow", () => {
     expect(buttons.map((button) => button.dataset.key ?? button.dataset.command)).toEqual([
       "Ctrl",
       "Alt",
-      "save-buffer",
+      "save",
       "TAB",
     ]);
   });

@@ -107,13 +107,13 @@ describe("a row", () => {
     expect(screen.getAllByRole("checkbox")).toHaveLength(4);
   });
 
-  it("has no check without a shell, and New shell in place of New folder", async () => {
+  it("has no check without a shell, and Start shell in place of New folder", async () => {
     on.shell.sessions = [];
     on.shell.sessionId = undefined;
     await settle();
     expect(screen.queryByRole("checkbox")).toBeNull();
     expect(screen.queryByRole("button", { name: "New folder" })).toBeNull();
-    await tap("New shell");
+    await tap("Start shell");
     expect(screen.getAllByRole("checkbox")).toHaveLength(4);
   });
 });

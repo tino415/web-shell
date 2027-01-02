@@ -48,16 +48,28 @@ test("C-x b lists the open sessions, and a tap on one shows its blocks", async (
   await expect(shell.getByRole("article", { name: "echo second" })).toHaveCount(0);
 });
 
-test("M-x, then shell, opens a new session on the machine picked", async ({ shell }) => {
+test("Words typed into Run command find the commands that start with them", async ({ shell }) => {
+  await chooseFromTheMenu(shell, "Run command");
+  await expect(minibuffer(shell)).toBeFocused();
+  await shell.keyboard.type("open f");
+  await expect(candidates(shell).locator(".value")).toHaveText(["Open file", "Open folder"]);
+  await screenshot(shell, "frame-open-f");
+  await candidates(shell).filter({ hasText: "Open file" }).click();
+  await expect(minibufferSheet(shell)).toContainText("Open file:");
+  await shell.keyboard.press("Control+g");
+  await expect(minibufferSheet(shell)).toBeHidden();
+});
+
+test("M-x, then start shell, opens a new session on the machine picked", async ({ shell }) => {
   const machine = await machineInHeader(shell).innerText();
   await runLine(shell, "echo before");
   await commandRow(shell).getByRole("button", { name: "Command" }).click();
   await expect(minibuffer(shell)).toBeFocused();
-  await shell.keyboard.type("shell");
+  await shell.keyboard.type("start shell");
   await screenshot(shell, "frame-run-a-command");
   await shell.keyboard.press("Enter");
 
-  await expect(minibufferSheet(shell)).toContainText("New session on:");
+  await expect(minibufferSheet(shell)).toContainText("Start shell on:");
   await screenshot(shell, "frame-pick-a-machine");
   await candidates(shell).filter({ hasText: machine }).first().click();
   await expect(shell.getByRole("article")).toHaveCount(0);
@@ -126,9 +138,9 @@ test("Close in Machines and settings asks for a program of a session not on scre
   await closeSettings(shell);
 });
 
-test("Close this buffer of the menu asks before it ends a program", async ({ shell }) => {
+test("Close buffer of the menu asks before it ends a program", async ({ shell }) => {
   const program = await runLine(shell, "sleep 60");
-  await chooseFromTheMenu(shell, "Close this buffer");
+  await chooseFromTheMenu(shell, "Close buffer");
   await expect(minibufferSheet(shell)).toContainText("A program is running in *shell* ");
   await candidates(shell).filter({ hasText: "No" }).click();
   await expect(minibufferSheet(shell)).toBeHidden();
@@ -158,7 +170,7 @@ test("A line left half written in one session is there again after a visit to an
 }) => {
   await runLine(shell, "echo kept");
   await commandLine(shell).fill("git commit -m 'half");
-  await chooseFromTheMenu(shell, "Buffers");
+  await chooseFromTheMenu(shell, "Show buffers");
   await expect(machineInHeader(shell)).toHaveText("*Buffers*");
   await expect(composer(shell)).toBeHidden();
   await screenshot(shell, "frame-buffer-list");
@@ -195,8 +207,8 @@ test("every plain key goes into the command line, and the menu opens the frame's
   await shell.keyboard.press("Escape");
   await expect(menu).toBeHidden();
   for (const [row, buffer] of [
-    ["Keys", "*Bindings*"],
-    ["Messages", "*Messages*"],
+    ["Show keys", "*Bindings*"],
+    ["Show messages", "*Messages*"],
   ] as const) {
     await chooseFromTheMenu(shell, row);
     await expect(machineInHeader(shell)).toHaveText(buffer);
@@ -212,13 +224,13 @@ test("On a phone the menu opens upward from the bar, its first row the nearest",
   const row = (name: string) => menu.getByRole("button", { name, exact: true });
   const sheetEnds = (await edgesOf(menu)).bottom;
   expect(Math.abs(sheetEnds - (await edgesOf(bar(shell))).top)).toBeLessThanOrEqual(2);
-  const nearest = await edgesOf(row("Run a command"));
+  const nearest = await edgesOf(row("Run command"));
   expect(nearest.top).toBeGreaterThanOrEqual((await edgesOf(row("Log out"))).bottom);
   await shell.keyboard.press("Escape");
 
   await shell.setViewportSize({ width: 412, height: 360 });
   await openMenu(shell);
-  await expect(row("Run a command")).toBeInViewport({ ratio: 1 });
+  await expect(row("Run command")).toBeInViewport({ ratio: 1 });
   await expect(row("Log out")).not.toBeInViewport();
   await row("Log out").scrollIntoViewIfNeeded();
   await expect(row("Log out")).toBeInViewport({ ratio: 1 });
@@ -238,7 +250,7 @@ test("On a phone a short list lies at the bottom of its buffer", async ({ shell,
   await closeEverySession(shell);
   await startShellFromTheStartScreen(shell);
   await openFile(shell, fileWith("todo.txt", "buy milk\n"));
-  await chooseFromTheMenu(shell, "Buffers");
+  await chooseFromTheMenu(shell, "Show buffers");
   const buffers = shell.getByRole("listbox", { name: "Buffers" });
   await expect(buffers.getByRole("option")).toHaveCount(3);
   const place = await edgesOf(buffers);
@@ -344,7 +356,7 @@ test("Quit of the row lets go of the mark in a file", async ({ shell }) => {
 });
 
 test("The menu shows a key bound since it was last open", async ({ shell }) => {
-  await chooseFromTheMenu(shell, "Buffers");
+  await chooseFromTheMenu(shell, "Show buffers");
   await shell.keyboard.press("Alt+Shift+:");
   await expect(minibuffer(shell)).toBeFocused();
   await minibuffer(shell).fill('(global-set-key "<f9>" \'log-out)');
@@ -356,17 +368,17 @@ test("The menu shows a key bound since it was last open", async ({ shell }) => {
 });
 
 test("The menu takes the place of a question left open", async ({ shell }) => {
-  await chooseFromTheMenu(shell, "Open a file");
-  await expect(minibufferSheet(shell)).toContainText("Find file:");
+  await chooseFromTheMenu(shell, "Open file");
+  await expect(minibufferSheet(shell)).toContainText("Open file:");
   await expect(busyRing(shell)).toHaveCount(0);
 
   const menu = await openMenu(shell);
   await expect(minibufferSheet(shell)).toBeHidden();
-  await expect(menu.getByRole("button", { name: "Open a file" })).toHaveAccessibleDescription(
+  await expect(menu.getByRole("button", { name: "Open file" })).toHaveAccessibleDescription(
     "C-x C-f",
   );
-  await menu.getByRole("button", { name: "Run a command" }).click();
-  await expect(minibufferSheet(shell)).toContainText("M-x");
+  await menu.getByRole("button", { name: "Run command" }).click();
+  await expect(minibufferSheet(shell)).toContainText("Run command:");
   await expect(minibuffer(shell)).toBeFocused();
 
   await machineInHeader(shell).getByRole("button").click();
@@ -375,19 +387,19 @@ test("The menu takes the place of a question left open", async ({ shell }) => {
 });
 
 test("The menu takes the place of a command that waits for a key", async ({ shell }) => {
-  await chooseFromTheMenu(shell, "Buffers");
+  await chooseFromTheMenu(shell, "Show buffers");
   await shell.keyboard.press("Control+h");
   await shell.keyboard.press("k");
-  await chooseFromTheMenu(shell, "Run a command");
+  await chooseFromTheMenu(shell, "Run command");
   await expect(minibuffer(shell)).toBeFocused();
-  await shell.keyboard.type("shell");
-  await expect(minibuffer(shell)).toHaveValue("shell");
+  await shell.keyboard.type("start shell");
+  await expect(minibuffer(shell)).toHaveValue("start shell");
 });
 
 test("A low start screen scrolls to its first row", async ({ shell }) => {
   await closeEverySession(shell);
   await shell.setViewportSize({ width: 800, height: 320 });
-  const first = shell.getByRole("main").getByRole("button", { name: "Open a file" });
+  const first = shell.getByRole("main").getByRole("button", { name: "Open file" });
   await first.scrollIntoViewIfNeeded();
   await expect(first).toBeInViewport({ ratio: 1 });
 });
@@ -406,28 +418,28 @@ test("A changed file wears the dot until it is saved", async ({ shell }) => {
 });
 
 test("Each row of the menu shows its key and runs its command", async ({ shell }) => {
-  await chooseFromTheMenu(shell, "Buffers");
+  await chooseFromTheMenu(shell, "Show buffers");
   const menu = await openMenu(shell);
   await expect(menu.getByRole("button")).toHaveText([
-    /^Run a command\s*M-x$/,
-    /^Open a file\s*C-x C-f$/,
-    /^Open a folder\s*C-x d$/,
+    /^Run command\s*M-x$/,
+    /^Open file\s*C-x C-f$/,
+    /^Open folder\s*C-x d$/,
     /^Manage files\s*C-x C-j$/,
-    /^New shell\s*C-x t$/,
-    /^Buffers\s*C-x C-b$/,
-    /^Close this buffer\s*C-x k$/,
-    /^Keys\s*C-h b$/,
-    /^Messages\s*C-h e$/,
-    /^Init file\s*$/,
-    /^Machines and settings\s*$/,
+    /^Start shell\s*C-x t$/,
+    /^Show buffers\s*C-x C-b$/,
+    /^Close buffer\s*C-x k$/,
+    /^Show keys\s*C-h b$/,
+    /^Show messages\s*C-h e$/,
+    /^Open init file\s*$/,
+    /^Show machines and settings\s*$/,
     /^Log out\s*$/,
   ]);
   await shell.keyboard.press("Escape");
   await expect(menu).toBeHidden();
 
   for (const [row, asks] of [
-    ["Run a command", "M-x"],
-    ["Open a file", "Find file:"],
+    ["Run command", "Run command:"],
+    ["Open file", "Open file:"],
   ] as const) {
     await chooseFromTheMenu(shell, row);
     await expect(minibufferSheet(shell)).toContainText(asks);
@@ -435,23 +447,23 @@ test("Each row of the menu shows its key and runs its command", async ({ shell }
     await expect(minibufferSheet(shell)).toBeHidden();
   }
   for (const [row, buffer] of [
-    ["Keys", "*Bindings*"],
-    ["Messages", "*Messages*"],
-    ["Buffers", "*Buffers*"],
+    ["Show keys", "*Bindings*"],
+    ["Show messages", "*Messages*"],
+    ["Show buffers", "*Buffers*"],
   ] as const) {
     await chooseFromTheMenu(shell, row);
     await expect(machineInHeader(shell)).toHaveText(buffer);
   }
-  await chooseFromTheMenu(shell, "Machines and settings");
+  await chooseFromTheMenu(shell, "Show machines and settings");
   await expect(settings(shell)).toBeVisible();
   await closeSettings(shell);
-  await chooseFromTheMenu(shell, "Open a folder");
+  await chooseFromTheMenu(shell, "Open folder");
   const files = shell.getByRole("dialog", { name: "Files" });
   await expect(files).toBeVisible();
   await shell.keyboard.press("Escape");
   await expect(files).toBeHidden();
-  await chooseFromTheMenu(shell, "New shell");
-  await expect(minibufferSheet(shell)).toContainText("New session on:");
+  await chooseFromTheMenu(shell, "Start shell");
+  await expect(minibufferSheet(shell)).toContainText("Start shell on:");
   await shell.keyboard.press("Control+g");
   await expect(minibufferSheet(shell)).toBeHidden();
 });
@@ -474,7 +486,7 @@ function fileWith(name: string, contents: string): string {
 }
 
 async function openFile(page: Page, file: string): Promise<void> {
-  await chooseFromTheMenu(page, "Open a file");
+  await chooseFromTheMenu(page, "Open file");
   await minibuffer(page).fill(file);
   await page.keyboard.press("Enter");
   await expect(textOf(page)).toBeVisible();

@@ -4,7 +4,7 @@ import { formatForm } from "./format";
 const TEST_HERE = `(defcommand test-here ()
   "Save, then run the tests of this file's project."
   :label "Test"
-  (save-buffer)
+  (save)
   (let ((root (project-root (buffer-file))))
     (terminal-run (concat "cd " root " && pnpm test"))))`;
 
@@ -51,9 +51,9 @@ describe("formatForm", () => {
 
   it("starts lines after the first at the indent column", () => {
     const source =
-      '(when (buffer-modified-p) (save-buffer) (message "Saved the buffer before running the tests"))';
+      '(when (buffer-modified-p) (save) (message "Saved the buffer before running the tests"))';
     expect(formatForm(source, 4)).toBe(`(when (buffer-modified-p)
-      (save-buffer)
+      (save)
       (message "Saved the buffer before running the tests"))`);
   });
 

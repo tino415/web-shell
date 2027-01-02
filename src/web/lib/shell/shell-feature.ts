@@ -69,9 +69,8 @@ function shellCommands(
   const { shell, onTextSize, onSlideList, onOpenSettings, onLogOut, unsavedInBrowser } = options;
   return [
     {
-      name: "shell",
-      label: "New session",
-      doc: "Open a new session on MACHINE, by default the one picked from the list.",
+      name: "start-shell",
+      doc: "Start a shell on MACHINE, by default the one picked from the list.",
       parameters: [{ name: "machine", kind: "string", optional: true }],
       run: async (machine = null) => {
         const target = machineNamed(shell, machine ?? (await readMachine(editor, shell)));
@@ -87,8 +86,7 @@ function shellCommands(
       },
     },
     {
-      name: "open-directory",
-      label: "Open a folder",
+      name: "open-folder",
       category: "Files",
       doc: "Show the folder PATH in Files, by default the one of the buffer on screen.",
       parameters: [{ name: "path", kind: "directory", optional: true }],
@@ -102,40 +100,34 @@ function shellCommands(
     },
     {
       name: "manage-files",
-      label: "Manage files",
       category: "Files",
       doc: "Fill the screen with the folder PATH and change several entries at once, by default in the folder shown there last.",
       parameters: [{ name: "path", kind: "directory", optional: true }],
       run: async (path = null) => options.onManageFiles(await filesToManage(path, editor, options)),
     },
     openedOnceLoaded(editor, options, {
-      name: "find-file",
-      label: "Open",
+      name: "open-file",
       doc: "Open FILE in a buffer.",
       parameters: [{ name: "file", kind: "file", optional: true }],
     }),
     openedOnceLoaded(editor, options, {
-      name: "scratch-buffer",
-      label: "Scratch",
+      name: "open-scratch",
       doc: "Show the *scratch* buffer.",
       parameters: [],
     }),
     openedOnceLoaded(editor, options, {
-      name: "edit-init-file",
-      label: "Init file",
+      name: "open-init-file",
       doc: "Open the file with your own commands.",
       parameters: [],
     }),
     {
-      name: "machines-and-settings",
-      label: "Machines and settings",
+      name: "show-machines-and-settings",
       doc: "Show the sessions, the machines and the settings of this device.",
       parameters: [],
       run: () => onOpenSettings(),
     },
     {
       name: "set-text-size",
-      label: "Text size",
       doc: "Show the output and the command line in SIZE.",
       parameters: [
         { name: "size", kind: "choice", prompt: "Text size: ", choices: textSizes.map(String) },
@@ -144,14 +136,12 @@ function shellCommands(
     },
     {
       name: "set-slide-list",
-      label: "Slide list",
       doc: "Slide through LIST: all the names, or only what fits the screen.",
       parameters: [{ name: "list", kind: "choice", prompt: "Slide list: ", choices: slideLists }],
       run: (list) => onSlideList(oneOf(slideLists, list, "slide list")),
     },
     {
       name: "set-notifications",
-      label: "Notifications",
       doc: "Send a notification to this device when a long command ends: CHOICE is on or off.",
       parameters: [
         {
@@ -172,7 +162,6 @@ function shellCommands(
     },
     {
       name: "log-out",
-      label: "Log out",
       doc: "End the login on this device.",
       parameters: [],
       run: async () => {
@@ -234,7 +223,9 @@ function lineForTheShell(editor: Editor, shell: ShellState, given: LispValue[]):
   if (editor.loading) throw refused("Nothing runs in a shell while the init file loads.");
   if (!shell.isConnected) throw refused(serverIsUnreachable);
   if (!shell.session)
-    throw refused("No shell is in use. Open one with New shell or under Buffers.");
+    throw refused(
+      "No shell is in use. Start shell opens one, and Show buffers lists those that run.",
+    );
   const [line = "", ...words] = given.map(textOrNumber);
   if (words.length > 0 && !takesWords(line))
     throw refused("The line takes no words: it ends in an open quote, an operator or a comment.");
@@ -254,7 +245,7 @@ function refused(why: string): LispError {
 function openedOnceLoaded(
   editor: Editor,
   { fileEditorLoaded }: ShellFeatureOptions,
-  command: Pick<NativeFunction, "name" | "label" | "doc" | "parameters">,
+  command: Pick<NativeFunction, "name" | "doc" | "parameters">,
 ): NativeFunction {
   return {
     ...command,
@@ -320,7 +311,7 @@ async function readMachine(editor: Editor, shell: ShellState): Promise<string> {
   if (!first) throw new LispError("user-error", noMachine(shell));
   if (!second) return first.id;
   return editor.minibuffer.read({
-    prompt: "New session on: ",
+    prompt: "Start shell on: ",
     completion: completionFrom(shell.targets.map((target) => candidateOf(target, shell.targets))),
     requireMatch: true,
   });

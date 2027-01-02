@@ -6,8 +6,8 @@ import { intern } from "./values";
 
 const TEST_HERE = `(defcommand test-here ()
   "Save, then run the tests of this file's project."
-  :label "Test"
-  (save-buffer)
+  :button "Test"
+  (save)
   (let ((root (project-root (buffer-file))))
     (terminal-run (concat "cd " root " && pnpm test"))))`;
 
@@ -20,7 +20,7 @@ describe("the interpreter", () => {
     const interpreter = createInterpreter();
     const calls: string[] = [];
     interpreter.defineFunction({
-      name: "save-buffer",
+      name: "save",
       doc: "Save.",
       parameters: [],
       run: async () => {
@@ -55,10 +55,60 @@ describe("the interpreter", () => {
     expect(calls).toEqual(["save", "cd /src && pnpm test"]);
     expect(interpreter.describeFunction("test-here")).toMatchObject({
       kind: "command",
-      label: "Test",
+      button: "Test",
       doc: "Save, then run the tests of this file's project.",
       parameters: [],
     });
+  });
+
+  describe("with a former name", () => {
+    function interpreterWithAFormerName() {
+      const interpreter = createInterpreter();
+      interpreter.defineFunction({
+        name: "greet",
+        doc: "Say hello.",
+        parameters: [],
+        interactive: true,
+        run: () => "hello",
+      });
+      interpreter.acceptFormerName("salute", "greet");
+      return interpreter;
+    }
+
+    it("a call by a former name runs the current function", async () => {
+      const interpreter = interpreterWithAFormerName();
+      expect(await interpreter.evaluateSource("(salute)", "t.el")).toBe("hello");
+      expect(await interpreter.evaluateSource("(funcall 'salute)", "t.el")).toBe("hello");
+      expect(interpreter.describeFunction("salute")?.name).toBe("greet");
+      expect(interpreter.describeFunctions().map(({ name }) => name)).not.toContain("salute");
+    });
+
+    it("a definition under a former name wins over the table", async () => {
+      const interpreter = interpreterWithAFormerName();
+      await interpreter.evaluateSource('(defcommand salute () "Mine." "at ease")', "t.el");
+      expect(await interpreter.evaluateSource("(salute)", "t.el")).toBe("at ease");
+      expect(interpreter.describeFunction("salute")).toMatchObject({
+        name: "salute",
+        doc: "Mine.",
+      });
+      expect(await interpreter.evaluateSource("(greet)", "t.el")).toBe("hello");
+    });
+
+    it("a former name still reaches the native after its current name is defined again", async () => {
+      const interpreter = interpreterWithAFormerName();
+      await interpreter.evaluateSource('(defcommand greet () (concat (salute) " again"))', "t.el");
+      expect(await interpreter.evaluateSource("(greet)", "t.el")).toBe("hello again");
+      expect(await interpreter.evaluateSource("(salute)", "t.el")).toBe("hello");
+    });
+  });
+
+  it("a command whose only form is a string takes it as its doc", async () => {
+    const interpreter = createInterpreter();
+    await interpreter.evaluateSource('(defcommand greet () "Say hello.")', "t.el");
+    expect(interpreter.describeFunction("greet")?.doc).toBe("Say hello.");
+    expect(await interpreter.evaluateSource("(greet)", "t.el")).toBeNull();
+    await interpreter.evaluateSource('(defun word () "hello")', "t.el");
+    expect(await interpreter.evaluateSource("(word)", "t.el")).toBe("hello");
   });
 
   it("awaits a native that returns a promise without the script saying so", async () => {

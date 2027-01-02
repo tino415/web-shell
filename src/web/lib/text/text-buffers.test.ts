@@ -6,7 +6,7 @@ import { textFeature } from "./index";
 import { createTextBuffer, textContentOf } from "./text-buffers";
 
 describe("a text buffer marked as saved", () => {
-  it("kill-buffer asks about an edit made after the buffer was marked as saved", async () => {
+  it("close-buffer asks about an edit made after the buffer was marked as saved", async () => {
     const editor = createEditor();
     await textFeature({ machine: createFakeMachine().machine }).install(editor);
     const buffer = await createTextBuffer(editor, { path: "/p/a.txt", text: "one" });
@@ -17,7 +17,7 @@ describe("a text buffer marked as saved", () => {
     text.insertAtPoint("second ");
     expect(buffer.modified).toBe(true);
 
-    void editor.runCommand("kill-buffer");
+    void editor.runCommand("close-buffer");
     await settle();
     expect(editor.minibuffer.active?.prompt).toBe("Buffer a.txt modified; kill anyway? (y or n) ");
     expect(editor.buffers).toEqual([buffer]);

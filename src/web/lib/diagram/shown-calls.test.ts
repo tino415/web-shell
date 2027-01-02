@@ -7,7 +7,7 @@ import type { DiagramStyle } from "./style";
 
 const PROGRAM = `(defcommand deep ()
   (message (one (two (three (four "x")))))
-  (save-buffer))`;
+  (save))`;
 
 function diagram(source = PROGRAM): Diagram {
   return projectTree(readSource(source), () => undefined);
@@ -59,13 +59,13 @@ function stepKey(shown: Diagram, index: number): string {
 
 describe("the calls a style shows as steps of their own", () => {
   it("are, in the flow, the opened calls whose holders are opened too", () => {
-    expect(heads("flow", opening("one"))).toEqual(["message", "one", "save-buffer"]);
-    expect(heads("flow", opening("one", "two"))).toEqual(["message", "one", "two", "save-buffer"]);
-    expect(heads("flow", opening("two"))).toEqual(["message", "save-buffer"]);
+    expect(heads("flow", opening("one"))).toEqual(["message", "one", "save"]);
+    expect(heads("flow", opening("one", "two"))).toEqual(["message", "one", "two", "save"]);
+    expect(heads("flow", opening("two"))).toEqual(["message", "save"]);
   });
 
   it("are, in the tree, the drawn step rows, whatever is opened", () => {
-    expect(heads("tree", opening("one", "two"))).toEqual(["message", "save-buffer"]);
+    expect(heads("tree", opening("one", "two"))).toEqual(["message", "save"]);
   });
 
   it("are, in the tree, the steps inside the section of a call in a slot", () => {
@@ -93,11 +93,11 @@ describe("the calls a style shows as steps of their own", () => {
   });
 
   it("are, in the blocks, the opened calls under the ones drawn in place", () => {
-    expect(heads("blocks", opening())).toEqual(["message", "save-buffer"]);
-    expect(heads("blocks", opening("four"))).toEqual(["message", "four", "save-buffer"]);
+    expect(heads("blocks", opening())).toEqual(["message", "save"]);
+    expect(heads("blocks", opening("four"))).toEqual(["message", "four", "save"]);
   });
 
   it("leave out, in the blocks, an opened mark on a call that is drawn in place", () => {
-    expect(heads("blocks", opening("one"))).toEqual(["message", "save-buffer"]);
+    expect(heads("blocks", opening("one"))).toEqual(["message", "save"]);
   });
 });

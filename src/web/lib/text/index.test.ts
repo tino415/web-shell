@@ -5,46 +5,46 @@ import { textFeature } from "./index";
 import source from "./text.lisp?raw";
 
 const interactive = [
-  "forward-char",
-  "backward-char",
-  "next-line",
-  "previous-line",
-  "move-beginning-of-line",
-  "move-end-of-line",
-  "forward-word",
-  "backward-word",
-  "beginning-of-buffer",
-  "end-of-buffer",
-  "scroll-up-command",
-  "scroll-down-command",
-  "recenter",
-  "goto-line",
-  "delete-char",
-  "kill-word",
-  "backward-kill-word",
-  "kill-line",
-  "kill-region",
-  "kill-ring-save",
-  "yank",
-  "yank-pop",
-  "set-mark-command",
-  "exchange-point-and-mark",
-  "mark-whole-buffer",
-  "open-line",
-  "transpose-chars",
+  "move-right",
+  "move-left",
+  "move-down",
+  "move-up",
+  "move-to-line-start",
+  "move-to-line-end",
+  "move-to-next-word",
+  "move-to-previous-word",
+  "move-to-top",
+  "move-to-bottom",
+  "move-to-next-page",
+  "move-to-previous-page",
+  "center-view",
+  "move-to-line",
+  "delete-character",
+  "cut-word",
+  "cut-word-back",
+  "cut-to-line-end",
+  "cut",
+  "copy",
+  "paste",
+  "paste-older",
+  "set-mark",
+  "swap-cursor-and-mark",
+  "select-all",
+  "insert-newline-after",
+  "swap-characters",
   "undo",
   "redo",
-  "comment-dwim",
-  "indent-for-tab-command",
-  "newline",
-  "isearch-forward",
-  "isearch-backward",
-  "replace-string",
-  "find-file",
-  "save-buffer",
-  "write-file",
-  "revert-buffer",
-  "scratch-buffer",
+  "toggle-comment",
+  "indent",
+  "insert-newline",
+  "search",
+  "search-back",
+  "replace",
+  "open-file",
+  "save",
+  "save-as",
+  "revert",
+  "open-scratch",
 ];
 
 describe("textFeature", () => {
@@ -60,7 +60,6 @@ describe("textFeature", () => {
       const native = fake.natives.get(name);
       expect(native, name).toMatchObject({ interactive: true });
       expect(["Editing", "Search", "Files"]).toContain(native?.category);
-      expect(native?.label).toBeTruthy();
       expect(native?.doc).toBeTruthy();
     }
     expect(fake.modes.find((mode) => mode.name === "rust-mode")?.parent).toBe("prog-mode");
@@ -69,16 +68,16 @@ describe("textFeature", () => {
 
   it("binds every command with its Emacs key", () => {
     for (const binding of [
-      `"C-x C-f" 'find-file`,
-      `"M-g M-g" 'goto-line`,
+      `"C-x C-f" 'open-file`,
+      `"M-g M-g" 'move-to-line`,
       `"C-M-_" 'redo`,
-      `"M-%" 'replace-string`,
-      `"C-SPC" 'set-mark-command`,
+      `"M-%" 'replace`,
+      `"C-SPC" 'set-mark`,
     ]) {
       expect(source).toContain(binding);
     }
     expect(source).toContain(
-      `'("TAB" undo save-buffer isearch-forward set-mark-command kill-region kill-ring-save yank "<left>" "<right>" "<up>" "<down>" move-beginning-of-line move-end-of-line)`,
+      `'("TAB" undo save search set-mark cut copy paste "<left>" "<right>" "<up>" "<down>" move-to-line-start move-to-line-end)`,
     );
   });
 });

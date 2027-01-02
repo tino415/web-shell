@@ -420,7 +420,7 @@ describe("without a shell on the machine", () => {
     expect(on.files.said.words).toBe("Changes need a shell on laptop.");
   });
 
-  it("New shell brings the changes back", async () => {
+  it("Start shell brings the changes back", async () => {
     on.files.startAShell();
     await settle();
     expect(on.files.canChange).toBe(true);

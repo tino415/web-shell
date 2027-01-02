@@ -199,26 +199,26 @@ describe("buffer commands", () => {
     expect(editor.echo).toBe('No buffer named "none"');
   });
 
-  it("next-buffer and previous-buffer walk the whole list", async () => {
+  it("switch-to-next-buffer and switch-to-previous-buffer walk the whole list", async () => {
     const { editor } = editorWithBuffers("a", "b", "c");
     const walk: string[] = [];
     for (let step = 0; step < 3; step++) {
-      await editor.runCommand("next-buffer");
+      await editor.runCommand("switch-to-next-buffer");
       walk.push(editor.current!.name);
     }
     expect(walk).toEqual(["b", "c", "a"]);
     expect(names(editor)).toEqual(["a", "b", "c"]);
     const back: string[] = [];
     for (let step = 0; step < 3; step++) {
-      await editor.runCommand("previous-buffer");
+      await editor.runCommand("switch-to-previous-buffer");
       back.push(editor.current!.name);
     }
     expect(back).toEqual(["c", "b", "a"]);
   });
 
-  it("kill-buffer kills the current buffer at once when it is not modified", async () => {
+  it("close-buffer kills the current buffer at once when it is not modified", async () => {
     const { editor } = editorWithBuffers("a", "b");
-    await editor.runCommand("kill-buffer");
+    await editor.runCommand("close-buffer");
     expect(names(editor)).toEqual(["b"]);
   });
 });

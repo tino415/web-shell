@@ -7,6 +7,7 @@ import { MemoryStyleStore } from "../diagram/fake-editor.svelte";
 import { DIAGRAM_STYLES } from "../diagram/style";
 import { stepsInOrder } from "../diagram/walk";
 import type { Buffer } from "../kernel";
+import { nameAsWords } from "../lisp/shown-name";
 import { createFakeMachine, type FakeMachine } from "../text/fake-machine";
 import { textFeature } from "../text";
 import { createTextBuffer, textContentOf } from "../text/text-buffers";
@@ -16,7 +17,6 @@ import { installInitFile } from "./init-file";
 
 const switchBranch = `(defcommand switch-branch ()
   "Switch the shell's folder to one of its git branches."
-  :label "Switch branch"
   (shell-run "git switch --"
              (completing-read
               "Branch: "
@@ -28,7 +28,6 @@ const switchBranch = `(defcommand switch-branch ()
 
 const showCommit = `(defcommand show-commit ()
   "Show one of the last 30 commits of the shell's folder."
-  :label "Show commit"
   (let ((picked (completing-read "Commit: "
                                  (shell-lines "git log -n 30 --format='%s %h'")
                                  t)))
@@ -37,7 +36,6 @@ const showCommit = `(defcommand show-commit ()
 
 const pushThisBranch = `(defcommand push-this-branch ()
   "Put the push of the branch you are on onto the command line."
-  :label "Push branch"
   (shell-insert "git push -u origin"
                 (or (car (shell-lines "git branch --show-current"))
                     (user-error "No branch is checked out"))))
@@ -116,7 +114,7 @@ function keyRowLinesOf(text: string): string[] {
 async function drawn(text: string): Promise<Buffer> {
   const buffer = await createTextBuffer(fake.editor, { name: "init.lisp", text });
   fake.editor.show(buffer);
-  await fake.editor.runCommand("diagram-show");
+  await fake.editor.runCommand("show-as-diagram");
   render(DiagramView, { editor: fake.editor, buffer });
   return buffer;
 }
@@ -149,7 +147,7 @@ describe.each(examples)("the file $name", ({ text, inside }) => {
     expect(screen.queryByTestId("parse-error")).toBeNull();
     expect(screen.getAllByTestId("definition")).toHaveLength(text.match(/^\(defcommand/gm)!.length);
     expect(screen.getAllByTestId("step").length).toBeGreaterThan(0);
-    await fake.editor.runCommand("diagram-show-text");
+    await fake.editor.runCommand("show-as-text");
     expect(buffer).toMatchObject({ view: "text", modified: false });
     expect(textContentOf(buffer)!.text()).toBe(text);
   });
@@ -158,7 +156,7 @@ describe.each(examples)("the file $name", ({ text, inside }) => {
     const { editor } = fake;
     const { onDisk } = serveAsTheInitFile(text);
     installInitFile({ editor, machine: server.machine });
-    await editor.runCommand("edit-init-file");
+    await editor.runCommand("open-init-file");
     const controller = diagramController(editor, editor.current!);
     const commands = () => controller.projection.diagram.definitions;
     const onTheRow = () => commands().filter((each) => controller.isOnTheKeyRow(each));
@@ -169,7 +167,8 @@ describe.each(examples)("the file $name", ({ text, inside }) => {
     expect(editor.echo).toBe("Init file loaded");
     expect(onDisk()).toBe(text);
     const row = editor.touchRow.map(({ label }) => label);
-    for (const { label, name } of onTheRow()) expect(row).toContain(label?.text ?? name.text);
+    for (const { button, name } of onTheRow())
+      expect(row).toContain(button?.text ?? nameAsWords(name.text));
 
     const wrapped = commands()[0]!.body.steps[0]!;
     controller.wrapInWhen(wrapped);

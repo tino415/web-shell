@@ -40,8 +40,8 @@ async function installFiles(editor: Editor, buffers: FilesBuffers): Promise<void
     killed: (buffer) => filesIn(buffer)?.leave(),
   });
   editor.lisp.defineFunction({
-    name: "files-refresh",
-    label: "Refresh",
+    name: "refresh-files",
+    button: "Refresh",
     category: "Files",
     doc: "Read the folder on screen again.",
     parameters: [],

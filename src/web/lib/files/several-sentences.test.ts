@@ -290,6 +290,6 @@ describe("the bar and the ways in", () => {
     expect(manageFilesLabel).toBe("Manage files");
     expect(isStillRunning("Moving", ["a", "b"])).toBe("Still moving 2 entries.");
     expect(changesNeedAShell("laptop")).toBe("Changes need a shell on laptop.");
-    expect(newShellLabel).toBe("New shell");
+    expect(newShellLabel).toBe("Start shell");
   });
 });

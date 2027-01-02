@@ -1,4 +1,4 @@
-import { readSource, type SyntaxNode, type SyntaxTree } from "../lisp";
+import { readSource, type PartialTree, type SyntaxNode } from "../lisp";
 import { userError } from "../text/target";
 import { nodesWithin } from "./nodes";
 import { lineNumberAt } from "./text-layout";
@@ -22,11 +22,24 @@ export function nameFromWords(words: string): string {
   return name;
 }
 
-export function linesNaming(tree: SyntaxTree, name: string): number[] {
-  const symbols = tree.forms
+export function linesNaming(tree: PartialTree, name: string): number[] {
+  const starts = [...startsInTheForms(tree, name), ...startsInTheUnreadable(tree, name)];
+  return [...new Set(starts.sort((a, b) => a - b).map((at) => lineNumberAt(tree.source, at)))];
+}
+
+function startsInTheForms(tree: PartialTree, name: string): number[] {
+  return tree.forms
     .flatMap(nodesWithin)
-    .filter((node) => node.kind === "symbol" && node.name === name);
-  return [...new Set(symbols.map(({ start }) => lineNumberAt(tree.source, start)))];
+    .filter((node) => node.kind === "symbol" && node.name === name)
+    .map(({ start }) => start);
+}
+
+function startsInTheUnreadable({ source, unreadable }: PartialTree, name: string): number[] {
+  return unreadable.flatMap((part) =>
+    [...source.slice(part.start, part.end).matchAll(/[^\s()"';]+/g)]
+      .filter(([word]) => word === name)
+      .map(({ index }) => part.start + index),
+  );
 }
 
 function isName(word: string): boolean {
