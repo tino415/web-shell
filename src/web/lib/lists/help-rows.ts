@@ -121,7 +121,8 @@ function timeOfDay(at: Date): string {
 }
 
 const senderInWords: Record<LineSender, string> = {
-  "shell-run": "shell-run",
+  "shell-run": "shell-run, in a buffer of its own",
+  "shell-send": "shell-send",
   "shell-insert": "shell-insert",
   "shell-lines": "shell-lines, not shown in the shell",
 };

@@ -143,11 +143,14 @@ const buttonTexts = {
 };
 
 const ofTheForm = ["previous-question"];
+
+const ofTheLines = ["shell-run", "run-again"];
 const theCommands = [
   ...renamed.map(([, current]) => current),
   ...unchanged,
   ...ofTheLists,
   ...ofTheForm,
+  ...ofTheLines,
 ].toSorted();
 const theCommandsAsWords = theCommands.map(nameAsWords);
 
@@ -204,8 +207,8 @@ function commandsOfTheSheetAfter(prefix: string): string[] {
 }
 
 describe("one name for every command", () => {
-  it("the app defines the ninety-eight commands of the plan and no other", () => {
-    expect(theCommands).toHaveLength(98);
+  it("the app defines the hundred commands of the plan and no other", () => {
+    expect(theCommands).toHaveLength(100);
     expect(
       commands()
         .map(({ name }) => name)
@@ -226,7 +229,7 @@ describe("one name for every command", () => {
   });
 
   it("no two commands show the same text", () => {
-    expect(new Set(commands().map(({ name }) => nameAsWords(name).toLowerCase())).size).toBe(98);
+    expect(new Set(commands().map(({ name }) => nameAsWords(name).toLowerCase())).size).toBe(100);
   });
 
   it("an old name among the first steps of the diagram keeps its place", async () => {
@@ -349,7 +352,7 @@ describe("the old names", () => {
     expect(editor.lisp.variable("own-runs")).toBe(0);
   });
 
-  it("no key and no key row of the app names a command outside the ninety-seven", () => {
+  it("no key and no key row of the app names a command outside the hundred", () => {
     const modes = defineMode.mock.results.map(({ value }) => value as Mode);
     const keymaps = [
       ...defineKeymap.mock.results.map(({ value }) => value as Keymap),

@@ -73,6 +73,7 @@ const parsers: { [K in ClientMessage["type"]]: ParserOf<K> } = {
     sessionId: identifier(m, "sessionId"),
     line: line(m),
   }),
+  runLine: (m) => ({ type: "runLine", ...fileOnMachine(m), line: line(m) }),
   input: (m) => ({
     type: "input",
     blockId: identifier(m, "blockId"),

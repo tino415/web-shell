@@ -8,7 +8,7 @@ import type { SessionId } from "../../../shared/protocol";
 import { RequestFailed, type Connection } from "../connection/connection";
 import { errorWithMessage } from "../lisp/errors";
 
-const roomForTheWayMs = 15_000;
+export const roomForTheWayMs = 15_000;
 
 export async function linesPrintedBy(
   connection: Pick<Connection, "request">,

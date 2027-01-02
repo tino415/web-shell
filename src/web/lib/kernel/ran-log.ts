@@ -7,7 +7,7 @@ const mostRowsOfWhatRan = 500;
 
 export type PlaceOfStart = "button" | "menu" | "drawer" | "start" | "list" | "Run command" | "app";
 export type CommandStart = PlaceOfStart | KeySequence;
-export type LineSender = "shell-run" | "shell-insert" | "shell-lines";
+export type LineSender = "shell-run" | "shell-send" | "shell-insert" | "shell-lines";
 
 export type LogEntry = SaidLine | SentLine | RanCommand;
 

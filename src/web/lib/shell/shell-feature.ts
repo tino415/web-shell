@@ -2,7 +2,7 @@ import type { Connection } from "../connection/connection";
 import type { FolderToOpen } from "../files/folder-to-open";
 import type { FilesToManage } from "../files/files-to-manage";
 import { resolvePathFrom } from "../files/resolve-path";
-import { completionFrom, type Candidate, type Editor, type Feature } from "../kernel";
+import { completionFrom, type Buffer, type Candidate, type Editor, type Feature } from "../kernel";
 import { wrongType } from "../kernel/natives/arguments";
 import { yOrNo } from "../kernel/parameter-readers";
 import type { LineSender } from "../kernel/ran-log";
@@ -13,9 +13,12 @@ import { placeOf, socketMachine } from "../machine/socket-machine";
 import { notificationChoices, type NotificationChoice } from "../notifications/notification-choice";
 import { slideLists, type SlideList } from "../picker/slide-list";
 import { textSizes, type TextSize } from "../terminal/text-size";
+import { lineRunByteLimit, lineRunTimeLimitMs } from "../../../shared/line-run";
 import type { TargetSummary } from "../../../shared/machine";
+import { lineRunOn, type FinishedRun } from "./line-run";
 import { lineWithWords, takesWords } from "./line-with-words";
 import { machineStatus } from "./machine-status";
+import { lineKeptFor, lineRanIn, type RanLine, type ShownOutput } from "./ran-line";
 import type { UnsavedText } from "./saved-buffers";
 import { isSessionBuffer, SessionBuffers } from "./session-buffers";
 import shellSource from "./shell.lisp?raw";
@@ -34,6 +37,7 @@ export interface ShellFeatureOptions {
   onOpenSettings(): void;
   onRunLine(line: string): void;
   onInsertLine(line: string): void;
+  onShowOutput(shown: ShownOutput, shownBefore: Buffer | undefined): Promise<void>;
   fileEditorLoaded(): Promise<boolean>;
   onLogOut(): Promise<void>;
   unsavedInBrowser(): UnsavedText[];
@@ -41,6 +45,9 @@ export interface ShellFeatureOptions {
 
 export const editorDidNotLoad =
   "The editor did not load, so files open to read only. Reload to try again.";
+
+const outputCannotBeShown =
+  "The editor did not load, so what a line prints cannot be shown. Reload to try again.";
 
 export const serverIsUnreachable = "The server cannot be reached. Try again once it is.";
 
@@ -176,20 +183,42 @@ function shellCommands(
 
 function shellFunctions(editor: Editor, options: ShellFeatureOptions): NativeFunction[] {
   const lineFrom = (sender: LineSender, given: LispValue[]) => {
-    const line = lineForTheShell(editor, options.shell, given);
+    const line = lineOfLisp(sender, editor, options.shell, given);
     editor.ranLog.sent(sender, line);
     return line;
   };
-  const parameters: Parameter[] = [
-    { name: "line", kind: "string" },
-    { name: "words", kind: "expression", rest: true },
-  ];
+  const words: Parameter = { name: "words", kind: "expression", rest: true };
+  const parameters: Parameter[] = [{ name: "line", kind: "string" }, words];
   return [
     {
       name: "shell-run",
+      doc: "Run LINE on its own in the folder of the buffer on screen, with each of WORDS quoted behind it, and show what it prints in a buffer of its own.",
+      parameters: [{ name: "line", kind: "string", prompt: "Run: " }, words],
+      interactive: true,
+      run: async (...given) => {
+        const shownBefore = editor.current;
+        const line = lineOfLisp("shell-run", editor, options.shell, given);
+        if (line.trim() === "") throw refused("There is no line to run.");
+        const { targetId, path } = await editor.lisp.waitOrQuit(folderOnScreen(editor, options));
+        await runOnItsOwn(editor, options, { line, targetId, path }, shownBefore);
+      },
+    },
+    {
+      name: "run-again",
+      doc: "Run the line of this buffer again, on its machine and in its folder.",
+      parameters: [],
+      interactive: true,
+      run: async () => {
+        const ran = lineRanIn(editor.current);
+        requireThatLinesRun(editor, options.shell);
+        await runOnItsOwn(editor, options, ran, editor.current);
+      },
+    },
+    {
+      name: "shell-send",
       doc: "Run LINE in the shell used last, as if typed there, with each of WORDS quoted behind it.",
       parameters,
-      run: (...given) => options.onRunLine(lineFrom("shell-run", given)),
+      run: (...given) => options.onRunLine(lineFrom("shell-send", given)),
     },
     {
       name: "shell-insert",
@@ -207,6 +236,34 @@ function shellFunctions(editor: Editor, options: ShellFeatureOptions): NativeFun
   ];
 }
 
+async function runOnItsOwn(
+  editor: Editor,
+  options: ShellFeatureOptions,
+  ran: RanLine,
+  shownBefore: Buffer | undefined,
+): Promise<void> {
+  if (!(await editor.lisp.waitOrQuit(options.fileEditorLoaded())))
+    throw errorWithMessage("error", outputCannotBeShown);
+  editor.ranLog.sent("shell-run", ran.line);
+  const run = await editor.lisp.waitOrQuit(lineRunOn(options.connection, ran));
+  await options.onShowOutput({ ...ran, text: run.output }, shownBefore);
+  sayHowItEnded(editor, ran.line, run);
+}
+
+function sayHowItEnded(editor: Editor, line: string, { output, end }: FinishedRun): void {
+  if (end.how === "stoppedAtTheTimeLimit")
+    throw errorWithMessage(
+      "error",
+      `No end within ${lineRunTimeLimitMs / 1000} seconds for ${line}. A line that runs longer belongs in a shell.`,
+    );
+  if (end.how === "cut")
+    return editor.message(`Only the first ${lineRunByteLimit / 1000} kB from ${line}`);
+  if (output === "" && end.exitCode !== 0)
+    return editor.message(`Nothing printed and status ${end.exitCode} from ${line}`);
+  if (end.exitCode !== 0) return editor.message(`Status ${end.exitCode} from ${line}`);
+  if (output === "") editor.message(`Nothing printed by ${line}`);
+}
+
 async function linesOfTheShell(
   editor: Editor,
   { shell, connection }: ShellFeatureOptions,
@@ -219,17 +276,35 @@ async function linesOfTheShell(
   return lines;
 }
 
-function lineForTheShell(editor: Editor, shell: ShellState, given: LispValue[]): string {
-  if (editor.loading) throw refused("Nothing runs in a shell while the init file loads.");
-  if (!shell.isConnected) throw refused(serverIsUnreachable);
-  if (!shell.session)
-    throw refused(
-      "No shell is in use. Start shell opens one, and Show buffers lists those that run.",
-    );
+function lineOfLisp(
+  sender: LineSender,
+  editor: Editor,
+  shell: ShellState,
+  given: LispValue[],
+): string {
+  requireThatLinesRun(editor, shell);
+  if (sender !== "shell-run" && !shell.session) throw refused(whyItNeedsAShell(sender));
   const [line = "", ...words] = given.map(textOrNumber);
   if (words.length > 0 && !takesWords(line))
     throw refused("The line takes no words: it ends in an open quote, an operator or a comment.");
   return lineWithWords(line, words);
+}
+
+function requireThatLinesRun(editor: Editor, shell: ShellState): void {
+  if (editor.loading) throw refused("No line runs while the init file loads.");
+  if (!shell.isConnected) throw refused(serverIsUnreachable);
+}
+
+type SenderToAShell = Exclude<LineSender, "shell-run">;
+
+const whatItDoesInAShell: Record<SenderToAShell, string> = {
+  "shell-send": "runs its line in a shell",
+  "shell-insert": "puts its line on the command line of a shell",
+  "shell-lines": "runs its line in the folder of a shell",
+};
+
+function whyItNeedsAShell(sender: SenderToAShell): string {
+  return `${sender} ${whatItDoesInAShell[sender]}, and no shell is in use. Start shell opens one, and Show buffers lists those that run.`;
 }
 
 function textOrNumber(value: LispValue): string {
@@ -276,6 +351,8 @@ async function folderOnScreen(editor: Editor, options: ShellFeatureOptions): Pro
   if (session && isSessionBuffer(editor.current)) {
     return { targetId: session.targetId, path: session.cwd, followsSession: true };
   }
+  const ran = lineKeptFor(editor.current);
+  if (ran) return { targetId: ran.targetId, path: ran.path, followsSession: false };
   return folderNamed(".", editor, options);
 }
 

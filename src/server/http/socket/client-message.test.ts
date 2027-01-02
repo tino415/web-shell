@@ -14,12 +14,15 @@ const subscription = {
   },
 };
 
+const place = { sessionId: "s", targetId: "local", path: "/" };
+
 const validMessages: ClientMessage[] = [
   { type: "createSession", requestId: "r", targetId: "local" },
   { type: "closeSession", requestId: "r", sessionId: "s" },
   { type: "attachSession", requestId: "r", sessionId: "s" },
   { type: "run", requestId: "r", sessionId: "s", line: "ls -la", size },
   { type: "readLines", requestId: "r", sessionId: "s", line: "git branch" },
+  { type: "runLine", requestId: "r", targetId: "ssh:nas", path: "/a b", line: "df -h" },
   { type: "input", blockId: "b", data: "\u0003" },
   { type: "resize", blockId: "b", size },
   { type: "signal", blockId: "b", signal: "INT" },
@@ -58,12 +61,12 @@ describe("valid messages", () => {
     expect(parseClientMessage(JSON.stringify(message))).toEqual(message);
   });
 
-  test.each(["run", "readLines", "saveCommand", "forgetCommand"] as const)(
+  test.each(["run", "readLines", "runLine", "saveCommand", "forgetCommand"] as const)(
     "%s takes a line as long as the shared limit",
     (type) => {
       const line = "x".repeat(maxLineLength);
       expect(
-        parseClientMessage(JSON.stringify({ type, requestId: "r", sessionId: "s", line, size })),
+        parseClientMessage(JSON.stringify({ type, requestId: "r", ...place, line, size })),
       ).toMatchObject({
         type,
         line,
@@ -107,11 +110,11 @@ describe("invalid messages", () => {
 describe("refused requests", () => {
   const tooLongPath = "/" + "x".repeat(4096);
 
-  test.each(["run", "readLines", "saveCommand", "forgetCommand", "complete"] as const)(
+  test.each(["run", "readLines", "runLine", "saveCommand", "forgetCommand", "complete"] as const)(
     "%s with a line over the shared limit answers why",
     (type) => {
       const line = "x".repeat(maxLineLength + 1);
-      const text = JSON.stringify({ type, requestId: "r", sessionId: "s", line, cursor: 0, size });
+      const text = JSON.stringify({ type, requestId: "r", ...place, line, cursor: 0, size });
       expect(parseClientMessage(text)).toEqual({
         type: "refused",
         requestId: "r",

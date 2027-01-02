@@ -281,7 +281,7 @@ describe("listsFeature", () => {
       await editor.lisp.run("show-messages");
       expect(shownRows(editor)).toEqual([
         { title: "Disk space", detail: "init.lisp, 09:05:07", keys: "button" },
-        { title: "$ df -h", detail: "shell-run", keys: undefined },
+        { title: "$ df -h", detail: "shell-run, in a buffer of its own", keys: undefined },
         { title: "$ ls", detail: "shell-insert", keys: undefined },
         { title: "$ git branch", detail: "shell-lines, not shown in the shell", keys: undefined },
         { title: "said", detail: undefined, keys: undefined },

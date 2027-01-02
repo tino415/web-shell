@@ -107,6 +107,7 @@ export class FakeShell {
         onManageFiles: (wanted) => files.manage(wanted),
         onOpenSettings: () => undefined,
         onRunLine: () => undefined,
+        onShowOutput: async () => undefined,
         onInsertLine: () => undefined,
         fileEditorLoaded: async () => true,
         onLogOut: async () => undefined,

@@ -87,6 +87,7 @@ beforeEach(async () => {
       fileEditorLoaded: async () => true,
       onOpenSettings: () => undefined,
       onRunLine: () => undefined,
+      onShowOutput: async () => undefined,
       onInsertLine: () => undefined,
       onLogOut: async () => undefined,
       unsavedInBrowser: () => [],

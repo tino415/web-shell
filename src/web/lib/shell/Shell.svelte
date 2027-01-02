@@ -84,6 +84,8 @@
     onManageFiles: (wanted) => files.manage(wanted),
     onOpenSettings: () => screen?.openSettings(),
     onRunLine: (line) => screen?.runInShell(line),
+    onShowOutput: async (shown, shownBefore) =>
+      (await fileEditorLoaded)?.showOutput(shown, shownBefore),
     onInsertLine: (line) => screen?.insertInShell(line),
     fileEditorLoaded: async () => (await fileEditorLoaded) !== undefined,
     onLogOut: logOutHere,

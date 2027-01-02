@@ -24,7 +24,9 @@ import {
 import { textContentOf } from "../text/text-buffers";
 import { textBufferKind, type SavedText } from "../text/text-kind";
 import { installInitFile, type StartOfTheFile } from "./init-file";
+import type { ShownOutput } from "./ran-line";
 import { serverIsUnreachable } from "./shell-feature";
+import { installShellOutput, showOutput } from "./shell-output";
 
 export interface FileEditor {
   views: Record<string, BufferView>;
@@ -32,6 +34,7 @@ export interface FileEditor {
   openFilesAt(path: string): Promise<OpenFile[]>;
   whileChangingOnDisk(paths: readonly string[], change: () => Promise<WhereNow>): Promise<void>;
   loadInitFile(): Promise<StartOfTheFile>;
+  showOutput(shown: ShownOutput, shownBefore: Buffer | undefined): void;
 }
 
 interface Surroundings {
@@ -46,10 +49,11 @@ export async function installFileEditor(
   const machine = socketMachine(machines);
   const feature = textFeature({ machine });
   const diagram = diagramFeature({
-    firstSteps: ["shell-run", "shell-insert", "shell-lines"],
+    firstSteps: ["shell-run", "shell-send", "shell-insert", "shell-lines"],
   });
   await feature.install(editor);
   await diagram.install(editor);
+  await installShellOutput(editor);
   const { loadAtStart } = installInitFile({ editor, machine });
   editor.registerQuestion(
     "file",
@@ -81,6 +85,7 @@ export async function installFileEditor(
         return "over";
       }
     },
+    showOutput: (shown, shownBefore) => showOutput(editor, machines, shown, shownBefore),
   };
 }
 

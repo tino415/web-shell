@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { LineRun } from "../../../shared/line-run";
 import type { LinesReading } from "../../../shared/lines";
 import type { MachineFacts } from "../../../shared/machine";
+import { notConnected } from "../files/not-connected";
 import { list } from "../lisp/values";
 import { box, FakeShell, far, sessionOn } from "./fake-shell";
 import type { UnsavedText } from "./saved-buffers";
@@ -13,6 +15,7 @@ const onOpenFolder = vi.fn();
 const onManageFiles = vi.fn();
 const onOpenSettings = vi.fn();
 const onRunLine = vi.fn();
+const onShowOutput = vi.fn(async () => undefined);
 const onInsertLine = vi.fn();
 const onLogOut = vi.fn(async () => undefined);
 const unsavedInBrowser = vi.fn((): UnsavedText[] => []);
@@ -30,6 +33,7 @@ beforeEach(async () => {
     onManageFiles,
     onOpenSettings,
     onRunLine,
+    onShowOutput,
     onInsertLine,
     onLogOut,
     unsavedInBrowser,
@@ -361,7 +365,7 @@ describe("a line that Lisp gives the shell", () => {
   }
 
   it("runs in the shell with its words quoted", async () => {
-    await runOwnCommand(`(shell-run "tail -n" 5 "my notes")`);
+    await runOwnCommand(`(shell-send "tail -n" 5 "my notes")`);
     expect(onRunLine).toHaveBeenCalledExactlyOnceWith("tail -n 5 'my notes'");
     expect(onInsertLine).not.toHaveBeenCalled();
   });
@@ -373,7 +377,7 @@ describe("a line that Lisp gives the shell", () => {
   });
 
   it("carries the answer a command asked for as one word", async () => {
-    const own = `(defcommand find-text ((text string "Find: ")) (shell-run "grep -rnI --" text))`;
+    const own = `(defcommand find-text ((text string "Find: ")) (shell-send "grep -rnI --" text))`;
     await fake.editor.load(own, "init.lisp");
     const running = fake.editor.runCommand("find-text");
     await fake.settle();
@@ -386,10 +390,10 @@ describe("a line that Lisp gives the shell", () => {
   });
 
   it("stands in Messages under the command that sent it", async () => {
-    await runOwnCommand(`(shell-run "tail -n" 5 "my notes") (shell-insert "ls")`);
+    await runOwnCommand(`(shell-send "tail -n" 5 "my notes") (shell-insert "ls")`);
     expect((await fake.rowsOfMessages()).slice(0, 3)).toEqual([
       ["Own", expect.stringMatching(/^init\.lisp, \d\d:\d\d:\d\d$/), "app"],
-      ["$ tail -n 5 'my notes'", "shell-run", undefined],
+      ["$ tail -n 5 'my notes'", "shell-send", undefined],
       ["$ ls", "shell-insert", undefined],
     ]);
   });
@@ -404,22 +408,25 @@ describe("a line that Lisp gives the shell", () => {
     expect(rows.map(([title]) => title)).toEqual(["Own", "Show messages"]);
   });
 
-  it("is no command that M-x offers", () => {
+  it("is a command that Run command offers only when it runs on its own", () => {
     const functions = fake.editor.lisp.describeFunctions();
     const names = functions.filter(({ kind }) => kind === "command").map(({ name }) => name);
     expect(names).toContain("start-shell");
-    expect(names).not.toContain("shell-run");
-    expect(names).not.toContain("shell-insert");
+    expect(names).toContain("shell-run");
+    for (const name of ["shell-send", "shell-insert", "shell-lines"])
+      expect(names).not.toContain(name);
   });
 
-  it.each(["shell-run", "shell-insert"])("%s is refused while a source loads", async (name) => {
-    await fake.editor.load(`(${name} "ls")`, "init.lisp");
-    expect(fake.editor.echo).toBe(
-      "init.lisp:1: Nothing runs in a shell while the init file loads.",
-    );
-    expect(onRunLine).not.toHaveBeenCalled();
-    expect(onInsertLine).not.toHaveBeenCalled();
-  });
+  it.each(["shell-run", "shell-send", "shell-insert"])(
+    "%s is refused while a source loads",
+    async (name) => {
+      await fake.editor.load(`(${name} "ls")`, "init.lisp");
+      expect(fake.editor.echo).toBe("init.lisp:1: No line runs while the init file loads.");
+      expect(() => fake.asked("runLine")).toThrow();
+      expect(onRunLine).not.toHaveBeenCalled();
+      expect(onInsertLine).not.toHaveBeenCalled();
+    },
+  );
 
   it("is refused while the server is away", async () => {
     fake.loseTheServer();
@@ -428,14 +435,22 @@ describe("a line that Lisp gives the shell", () => {
     expect(onRunLine).not.toHaveBeenCalled();
   });
 
-  it("is refused with no shell in use", async () => {
+  it.each([
+    [
+      "shell-send",
+      "shell-send runs its line in a shell, and no shell is in use. Start shell opens one, and Show buffers lists those that run.",
+    ],
+    [
+      "shell-insert",
+      "shell-insert puts its line on the command line of a shell, and no shell is in use. Start shell opens one, and Show buffers lists those that run.",
+    ],
+  ])("%s is refused with no shell in use", async (name, refusal) => {
     fake.stop();
-    fake = await FakeShell.with([], { onRunLine });
-    await runOwnCommand(`(shell-run "ls")`);
-    expect(fake.editor.echo).toBe(
-      "No shell is in use. Start shell opens one, and Show buffers lists those that run.",
-    );
+    fake = await FakeShell.with([], { onRunLine, onInsertLine });
+    await runOwnCommand(`(${name} "ls")`);
+    expect(fake.editor.echo).toBe(refusal);
     expect(onRunLine).not.toHaveBeenCalled();
+    expect(onInsertLine).not.toHaveBeenCalled();
   });
 
   it("is refused when it cannot take the words behind it", async () => {
@@ -443,7 +458,7 @@ describe("a line that Lisp gives the shell", () => {
     expect(fake.editor.echo).toBe(
       "The line takes no words: it ends in an open quote, an operator or a comment.",
     );
-    await runOwnCommand(`(shell-run "ls;")`);
+    await runOwnCommand(`(shell-send "ls;")`);
     expect(onRunLine).toHaveBeenCalledExactlyOnceWith("ls;");
   });
 
@@ -451,6 +466,185 @@ describe("a line that Lisp gives the shell", () => {
     await runOwnCommand(`(shell-run "ls" 'home)`);
     expect(fake.editor.echo).toBe("Wrong type argument: stringp, home");
     expect(onRunLine).not.toHaveBeenCalled();
+  });
+});
+
+describe("a line that runs on its own", () => {
+  const atHome = { ...box, facts: factsWithHome("/home/me") };
+  const printed = (output: string, exitCode = 0): LineRun => ({
+    ran: true,
+    output,
+    end: { how: "ended", exitCode },
+  });
+
+  async function start(surroundings: Parameters<typeof FakeShell.with>[1] = {}): Promise<void> {
+    fake.stop();
+    fake = await FakeShell.with([], {
+      targets: [atHome, far],
+      onRunLine,
+      onShowOutput,
+      ...surroundings,
+    });
+  }
+
+  async function runs(source: string): Promise<{ done: Promise<void> }> {
+    await fake.editor.load(`(defcommand own () ${source})`, "init.lisp");
+    const done = fake.editor.runCommand("own");
+    await fake.settle();
+    return { done };
+  }
+
+  async function answer(run: LineRun): Promise<void> {
+    const { requestId } = fake.asked("runLine");
+    await fake.receive({ type: "lineRan", requestId, run });
+  }
+
+  async function echoAfter(run: LineRun): Promise<string> {
+    await start();
+    const { done } = await runs(`(shell-run "df -h")`);
+    await answer(run);
+    await done;
+    return fake.editor.echo;
+  }
+
+  it("needs no shell, runs at home on the server's machine and shows what it prints", async () => {
+    await start();
+    const { done } = await runs(`(shell-run "df -h")`);
+    expect(fake.asked("runLine")).toMatchObject({
+      targetId: "local",
+      path: "/home/me",
+      line: "df -h",
+    });
+    await answer(printed("Filesystem\n"));
+    await done;
+    expect(onShowOutput).toHaveBeenCalledExactlyOnceWith(
+      { line: "df -h", targetId: "local", path: "/home/me", text: "Filesystem\n" },
+      undefined,
+    );
+    expect(fake.editor.echo).toBe("");
+  });
+
+  it("runs on the machine and in the folder of the shell on screen, and not in that shell", async () => {
+    fake.stop();
+    fake = await FakeShell.with([sessionOn(far, "s1", { cwd: "/srv" })], {
+      onRunLine,
+      onShowOutput,
+    });
+    const { done } = await runs(`(shell-run "ls --" "a b")`);
+    expect(fake.asked("runLine")).toMatchObject({
+      targetId: "ssh:far",
+      path: "/srv",
+      line: "ls -- 'a b'",
+    });
+    await answer(printed("x\n"));
+    await done;
+    expect(onShowOutput).toHaveBeenCalledExactlyOnceWith(
+      { line: "ls -- 'a b'", targetId: "ssh:far", path: "/srv", text: "x\n" },
+      fake.buffers.bufferOf("s1"),
+    );
+    expect(onRunLine).not.toHaveBeenCalled();
+  });
+
+  it("is asked for by M-!, also over a shell", async () => {
+    press("M-!");
+    await fake.settle();
+    expect(fake.editor.minibuffer.active?.prompt).toBe("Run: ");
+    fake.editor.minibuffer.pick({ value: "df -h" });
+    await fake.settle();
+    expect(fake.asked("runLine")).toMatchObject({ line: "df -h", path: "/home/me" });
+  });
+
+  it("stands in Messages as the line of shell-run", async () => {
+    await start();
+    const { done } = await runs(`(shell-run "df -h")`);
+    await answer(printed("x"));
+    await done;
+    expect((await fake.rowsOfMessages())[1]).toEqual([
+      "$ df -h",
+      "shell-run, in a buffer of its own",
+      undefined,
+    ]);
+  });
+
+  it("is refused when it is blank", async () => {
+    await start();
+    const { done } = await runs(`(shell-run " ")`);
+    await done;
+    expect(fake.editor.echo).toBe("There is no line to run.");
+    expect(() => fake.asked("runLine")).toThrow();
+  });
+
+  it.each<[string, LineRun, string]>([
+    ["printed nothing", printed(""), "Nothing printed by df -h"],
+    ["failed", printed("said", 2), "Status 2 from df -h"],
+    ["failed in silence", printed("", 2), "Nothing printed and status 2 from df -h"],
+    [
+      "printed too much",
+      { ran: true, output: "aaa", end: { how: "cut" } },
+      "Only the first 200 kB from df -h",
+    ],
+    [
+      "ran too long",
+      { ran: true, output: "aaa", end: { how: "stoppedAtTheTimeLimit" } },
+      "No end within 10 seconds for df -h. A line that runs longer belongs in a shell.",
+    ],
+  ])("says so when it %s", async (_how, run, sentence) => {
+    expect(await echoAfter(run)).toBe(sentence);
+    expect(onShowOutput).toHaveBeenCalledOnce();
+  });
+
+  it("fails its command at the time limit and not by a status", async () => {
+    await echoAfter({ ran: true, output: "", end: { how: "stoppedAtTheTimeLimit" } });
+    expect((await fake.rowsOfMessages())[0]![1]).toMatch(
+      /\. Failed: No end within 10 seconds for df -h\. A line that runs longer belongs in a shell\.$/,
+    );
+    await echoAfter(printed("", 2));
+    expect((await fake.rowsOfMessages())[0]![1]).not.toContain("Failed");
+  });
+
+  it("says that its machine is not connected and why no answer came", async () => {
+    expect(await echoAfter({ ran: false, reason: "notConnected" })).toBe(notConnected);
+    await start();
+    const { done } = await runs(`(shell-run "df -h")`);
+    await fake.refuse("runLine", "the agent exited");
+    await done;
+    expect(fake.editor.echo).toBe("No answer for df -h: the agent exited");
+    expect(onShowOutput).not.toHaveBeenCalled();
+  });
+
+  it("is not sent after a Quit while its folder is resolved", async () => {
+    await start({ targets: [{ ...box, status: "disconnected" }] });
+    const { done } = await runs(`(shell-run "df -h")`);
+    const { requestId } = fake.asked("connectTarget");
+    await fake.editor.runCommand("quit");
+    await done;
+    await fake.receive({ type: "targetChanged", target: atHome });
+    await fake.receive({ type: "ok", requestId });
+    expect(fake.editor.echo).toBe("Quit");
+    expect(() => fake.asked("runLine")).toThrow();
+    expect((await fake.rowsOfMessages()).map(([title]) => title)).not.toContain("$ df -h");
+  });
+
+  it("is not sent after a Quit while the editor loads", async () => {
+    const loading = Promise.withResolvers<boolean>();
+    await start({ fileEditorLoaded: () => loading.promise });
+    const { done } = await runs(`(shell-run "df -h")`);
+    await fake.editor.runCommand("quit");
+    await done;
+    loading.resolve(true);
+    await fake.settle();
+    expect(fake.editor.echo).toBe("Quit");
+    expect(() => fake.asked("runLine")).toThrow();
+  });
+
+  it("is not sent when the editor did not load", async () => {
+    await start({ fileEditorLoaded: async () => false });
+    const { done } = await runs(`(shell-run "df -h")`);
+    await done;
+    expect(fake.editor.echo).toBe(
+      "The editor did not load, so what a line prints cannot be shown. Reload to try again.",
+    );
+    expect(() => fake.asked("runLine")).toThrow();
   });
 });
 
@@ -501,9 +695,7 @@ describe("the lines a line of Lisp gets back", () => {
 
   it("are refused while the init file loads", async () => {
     await fake.editor.load(`(shell-lines "ls")`, "init.lisp");
-    expect(fake.editor.echo).toBe(
-      "init.lisp:1: Nothing runs in a shell while the init file loads.",
-    );
+    expect(fake.editor.echo).toBe("init.lisp:1: No line runs while the init file loads.");
     expect(() => fake.asked("readLines")).toThrow();
   });
 
@@ -512,7 +704,7 @@ describe("the lines a line of Lisp gets back", () => {
     fake = await FakeShell.with([]);
     await startOwnCommand(`(shell-lines "ls")`);
     expect(fake.editor.echo).toBe(
-      "No shell is in use. Start shell opens one, and Show buffers lists those that run.",
+      "shell-lines runs its line in the folder of a shell, and no shell is in use. Start shell opens one, and Show buffers lists those that run.",
     );
     expect(() => fake.asked("readLines")).toThrow();
   });
