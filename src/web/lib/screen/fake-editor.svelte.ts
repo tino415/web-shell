@@ -29,6 +29,7 @@ import type {
 } from "../kernel/contract";
 import { Keymap } from "../kernel/keymap";
 import type { KeySequence, KeyStroke, StickyModifiers } from "../kernel/keys";
+import { RanLog, type CommandRun, type CommandStart } from "../kernel/ran-log";
 
 export class FakeEditor implements Editor {
   readonly lisp = new FakeInterpreter();
@@ -36,6 +37,7 @@ export class FakeEditor implements Editor {
   readonly minibuffer = new FakeMinibuffer();
   readonly killRing = new FakeKillRing();
   readonly globalMap = new Keymap("global-map");
+  readonly ranLog = new RanLog();
 
   buffers = $state<Buffer[]>([]);
   current = $state<Buffer | undefined>(undefined);
@@ -45,7 +47,11 @@ export class FakeEditor implements Editor {
   echo = $state("");
   messages = $state<string[]>([]);
 
-  readonly commandsRun: { name: string; args: readonly LispValue[] }[] = [];
+  readonly commandsRun: {
+    name: string;
+    args: readonly LispValue[];
+    startedBy: CommandStart;
+  }[] = [];
   readonly touchButtonsPressed: TouchButton[] = [];
   readonly bufferKinds = new Map<string, BufferKind>();
   readonly loaded: { source: string; origin: string }[] = [];
@@ -121,8 +127,20 @@ export class FakeEditor implements Editor {
     this.touchButtonsPressed.push(button);
   }
 
-  async runCommand(name: string, args: readonly LispValue[] = []): Promise<void> {
-    this.commandsRun.push({ name, args });
+  async runCommand(
+    name: string,
+    args: readonly LispValue[] = [],
+    startedBy: CommandStart = "app",
+  ): Promise<void> {
+    this.commandsRun.push({ name, args, startedBy });
+  }
+
+  async continueCommand(
+    _run: CommandRun | undefined,
+    name: string,
+    args?: readonly LispValue[],
+  ): Promise<void> {
+    await this.runCommand(name, args);
   }
 
   registerParameterReader(_kind: ParameterKind, _reader: ParameterReader): void {}
@@ -134,6 +152,7 @@ export class FakeEditor implements Editor {
   message(text: string): void {
     this.echo = text;
     this.messages = [...this.messages, text];
+    this.ranLog.said(text);
   }
 
   clearEcho(): void {

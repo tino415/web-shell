@@ -27,6 +27,9 @@ describe("StartScreen", () => {
       "scratch-buffer",
       "execute-extended-command",
     ]);
+    expect(new Set(editor.commandsRun.map(({ startedBy }) => startedBy))).toEqual(
+      new Set(["start"]),
+    );
   });
 
   it("counts the open buffers and lists them on a tap", async () => {

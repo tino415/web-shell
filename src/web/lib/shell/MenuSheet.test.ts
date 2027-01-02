@@ -72,7 +72,7 @@ describe("MenuSheet", () => {
     await fireEvent.click(screen.getByRole("button", { name: label }));
     await tick();
     expect(onClose).toHaveBeenCalledOnce();
-    expect(editor.commandNames).toEqual([command]);
+    expect(editor.commandsRun).toEqual([{ name: command, args: [], startedBy: "menu" }]);
   });
 
   it("offers a new version as the first row and reloads the app", async () => {

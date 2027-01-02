@@ -61,6 +61,35 @@ test("The menu's example becomes a command of your own", async ({ shell }) => {
   await screenshot(shell, "init-file-command-in-a-shell");
 });
 
+test("Messages lists a command of your own with the line it sent", async ({ shell }) => {
+  writeInitFile(readFileSync("src/web/lib/shell/init-example.lisp", "utf8"));
+  await reload(shell);
+  await keyRow(shell).getByRole("button", { name: "Disk" }).click();
+  await expect(output(block(shell, "df -h"))).toContainText("Filesystem");
+
+  const menu = await openMenu(shell);
+  await menu.getByRole("button", { name: "Messages" }).click();
+  const rows = shell.getByRole("listbox", { name: "Messages" }).getByRole("option");
+  const disk = rows.filter({ hasText: "disk-space" });
+  await expect(disk.locator(".row-title")).toHaveText("Disk");
+  await expect(disk.locator(".detail")).toHaveText(/^disk-space, init\.lisp, \d\d:\d\d:\d\d$/);
+  await expect(disk.locator(".keys")).toHaveText("button");
+  const line = disk.locator("xpath=following-sibling::li[1]");
+  await expect(line.locator(".row-title")).toHaveText("$ df -h");
+  await expect(line.locator(".row-title")).toHaveCSS("white-space", "pre-wrap");
+  await expect(line.locator(".detail")).toHaveText("shell-run");
+  await expect(rows.last().locator(".row-title")).toHaveText("Messages");
+  await expect(rows.last().locator(".keys")).toHaveText("menu");
+  await screenshot(shell, "messages-what-ran");
+
+  await keyRow(shell).getByRole("button", { name: "Refresh" }).click();
+  await expect(rows.last().locator(".row-title")).toHaveText("Refresh");
+  await disk.click();
+  await expect(shell.getByRole("listbox", { name: "disk-space" })).toContainText("init.lisp");
+  await keyRow(shell).getByRole("button", { name: "Close" }).click();
+  await expect(disk).toBeVisible();
+});
+
 test("A mistake is said with its line, and the menu leads to it", async ({ shell }) => {
   writeInitFile('(defvar above t)\n\n(define-kye ctl-x-map "j" nil)\n');
   await reload(shell);

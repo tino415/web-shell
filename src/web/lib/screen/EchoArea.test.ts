@@ -21,6 +21,6 @@ describe("EchoArea", () => {
     const editor = new FakeEditor();
     render(EchoArea, { editor });
     await fireEvent.click(screen.getByTestId("echo-area"));
-    expect(editor.commandNames).toEqual(["view-messages"]);
+    expect(editor.commandsRun).toMatchObject([{ name: "view-messages", startedBy: "button" }]);
   });
 });

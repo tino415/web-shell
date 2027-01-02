@@ -1,7 +1,9 @@
 import type { Buffer, Editor, Mode } from "../kernel/contract";
 import { bindingsAfter, whereIs, type KeyBinding, type Keymap } from "../kernel/keymap";
 import { formatKeySequence, type KeySequence } from "../kernel/keys";
+import type { LineSender, LogEntry, RanCommand, SentLine } from "../kernel/ran-log";
 import type { FunctionDescription, Parameter } from "../lisp/contract";
+import { intern } from "../lisp/values";
 import type { CalledFrom } from "./called-from";
 import type { ListRow } from "./list-content.svelte";
 
@@ -71,7 +73,46 @@ export function modeRows(editor: Editor, from: CalledFrom): ListRow[] {
 }
 
 export function messageRows(editor: Editor): ListRow[] {
-  return editor.messages.map((text) => ({ title: text }));
+  return editor.ranLog.entries.flatMap((entry) => rowsOfEntry(editor, entry));
+}
+
+function rowsOfEntry(editor: Editor, entry: LogEntry): ListRow[] {
+  if (entry.kind === "said") return [{ title: entry.text }];
+  if (entry.kind === "sent") return [sentLineRow(entry)];
+  return [ranCommandRow(editor, entry), ...entry.lines.map(sentLineRow)];
+}
+
+function ranCommandRow(editor: Editor, ran: RanCommand): ListRow {
+  const { command, startedBy, at, times } = ran;
+  const label = command.label ?? command.name;
+  const origin = [command.name, definedAtText(command), timeOfDay(at)].join(", ");
+  return {
+    title: times === 1 ? label : `${label}, ${times} times`,
+    detail: `${origin}${endingOf(ran)}`,
+    keys: startedBy,
+    run: () => editor.runCommand("describe-function", [intern(command.name)], "list"),
+  };
+}
+
+function endingOf({ failure }: RanCommand): string {
+  if (failure === undefined) return "";
+  return failure.kind === "quit" ? ". Quit" : `. Failed: ${failure.text}`;
+}
+
+function timeOfDay(at: Date): string {
+  return [at.getHours(), at.getMinutes(), at.getSeconds()]
+    .map((part) => String(part).padStart(2, "0"))
+    .join(":");
+}
+
+const senderInWords: Record<LineSender, string> = {
+  "shell-run": "shell-run",
+  "shell-insert": "shell-insert",
+  "shell-lines": "shell-lines, not shown in the shell",
+};
+
+function sentLineRow({ sender, line }: SentLine): ListRow {
+  return { title: `$ ${line}`, detail: senderInWords[sender] };
 }
 
 const deepestPrefix = 6;
@@ -105,7 +146,7 @@ function commandRow(editor: Editor, from: CalledFrom, keys: KeySequence, command
 
 async function runFrom(editor: Editor, from: CalledFrom, command: string): Promise<void> {
   if (from.buffer !== undefined && !showIfOpen(editor, from.buffer)) return;
-  await editor.runCommand(command);
+  await editor.runCommand(command, undefined, "list");
 }
 
 function shortestKeys(keymaps: readonly Keymap[], command: string): string | undefined {

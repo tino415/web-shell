@@ -1,6 +1,6 @@
 import { LispError } from "../lisp/contract";
 import type { KeyOutcome, KeyReader, PrefixChoice } from "./contract";
-import { bindingsAfter, lookupKey, type Keymap, type KeyBinding } from "./keymap";
+import { bindingsAfter, keysAsBound, lookupKey, type Keymap, type KeyBinding } from "./keymap";
 import {
   formatKeySequence,
   keyStrokeOfCharacter,
@@ -12,7 +12,7 @@ import {
 
 export interface KeyReaderHost {
   activeKeymaps(): Keymap[];
-  runCommand(name: string): void;
+  runCommand(name: string, keys: KeySequence): void;
   labelOfCommand(name: string): string;
   labelOfPrefix(binding: KeyBinding): string;
   clearEcho(): void;
@@ -101,7 +101,7 @@ export class KeyInput implements KeyReader {
     if (found.kind === "command") {
       this.host.clearEcho();
       this.clearSequence();
-      this.host.runCommand(found.command);
+      this.host.runCommand(found.command, keysAsBound(keymaps, sequence));
     } else if (found.kind === "prefix") {
       this.host.clearEcho();
       this.pending = sequence;

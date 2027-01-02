@@ -110,7 +110,7 @@ export function keyNatives(editor: KernelEditor): KernelNative[] {
       label: "Command",
       category: "Keys",
       run: async (command) => {
-        await editor.runCommand(nameArgument(command));
+        await editor.runCommand(nameArgument(command), undefined, "Command");
       },
     },
   ];

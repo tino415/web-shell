@@ -9,6 +9,7 @@ import {
 } from "../diagram";
 import type { Buffer, LoadFailure } from "../kernel/contract";
 import { failureOf } from "../kernel/failures";
+import type { CommandRun } from "../kernel/ran-log";
 import { readSource, type LispValue } from "../lisp";
 import { MachineError } from "../machine/client";
 import { parentOf } from "../machine/paths";
@@ -62,7 +63,7 @@ export function installInitFile(
   function status(buffer: Buffer) {
     if (!isTheInitFile(buffer)) return undefined;
     return initFileStatus(state, textContentOf(buffer)!, editor.loading, {
-      load: () => editor.runCommand("load-init-file"),
+      load: () => editor.runCommand("load-init-file", undefined, "button"),
       showWhereItStopped: () => showTheFailure(buffer),
     });
   }
@@ -165,6 +166,7 @@ export function installInitFile(
 
   async function load() {
     refuseWhileLoading();
+    const run = editor.ranLog.latestRunOf("load-init-file");
     const path = await pathOfTheInitFile();
     refuseOnACopy(path);
     const buffer = editor.bufferVisiting(path);
@@ -174,10 +176,15 @@ export function installInitFile(
     refuseWhileLoading();
     if (buffer) showWhatIsOnDisk(buffer, file);
     await evaluate(file.text);
-    if (!state.lastFailed) editor.message("Init file loaded");
+    if (state.lastFailed) tellThatItFailed(run, state.lastFailed.failure);
+    else editor.message("Init file loaded");
     if (!buffer) return;
     if (state.lastFailed) pointAt(state.lastFailed.failure, buffer);
     else if (isDiagram(buffer)) letGoOfTheSelection(editor, buffer);
+  }
+
+  function tellThatItFailed(run: CommandRun | undefined, { text, wasQuit }: LoadFailure) {
+    if (run) editor.ranLog.failed(run, wasQuit ? { kind: "quit" } : { kind: "error", text });
   }
 
   function refuseOnACopy(path: string) {

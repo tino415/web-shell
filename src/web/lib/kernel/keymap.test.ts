@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { bindingsAfter, Keymap, lookupKey, whereIs, type KeyLookup } from "./keymap";
 
 function commandOf(lookup: KeyLookup): string | undefined {
@@ -200,6 +200,16 @@ describe("lookupKey", () => {
       global.bind("M-x", "execute-extended-command");
       global.bind("ESC x", "escape-x");
       expect(commandOf(lookupKey([global], ["ESC", "x"]))).toBe("escape-x");
+    });
+
+    it("finds a long run of bound keys after ESC without reading it every way", () => {
+      const global = new Keymap("global-map");
+      const presses = 8;
+      global.bind(Array(presses).fill("M-x").join(" "), "far");
+      const targetOf = vi.spyOn(global, "targetOf");
+      const keys = Array(presses).fill(["ESC", "x"]).flat();
+      expect(commandOf(lookupKey([global], keys))).toBe("far");
+      expect(targetOf.mock.calls.length).toBeLessThan(100);
     });
 
     it("finds a control-meta binding after ESC", () => {

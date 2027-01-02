@@ -30,7 +30,7 @@
         type="button"
         class="entry"
         data-command={entry.command}
-        onclick={() => void editor.runCommand(entry.command)}
+        onclick={() => void editor.runCommand(entry.command, undefined, "start")}
       >
         {entry.label}
       </button>

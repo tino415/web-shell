@@ -25,7 +25,7 @@ function actionOf(editor: Editor, properties: Map<string, LispValue>): (() => un
   const action = properties.get(":action");
   if (isLispFunction(action)) return () => editor.lisp.call(action as LispFunction, []);
   const command = nameOf(properties.get(":command"));
-  if (command !== undefined) return () => editor.runCommand(command);
+  if (command !== undefined) return () => editor.runCommand(command, undefined, "list");
   return undefined;
 }
 

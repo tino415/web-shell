@@ -4,6 +4,7 @@ import type { MachineFacts } from "../../../shared/machine";
 import { list } from "../lisp/values";
 import { box, FakeShell, far, sessionOn } from "./fake-shell";
 import type { UnsavedText } from "./saved-buffers";
+import { editorDidNotLoad } from "./shell-feature";
 
 const onTextSize = vi.fn();
 const onSlideList = vi.fn();
@@ -278,6 +279,36 @@ describe("opening a file before the file editor has loaded", () => {
     },
   );
 
+  it("keeps one row in Messages for the command that waited", async () => {
+    const running = fake.editor.runCommand("scratch-buffer", undefined, "menu");
+    await fake.settle();
+    await fake.editor.load(`(defcommand scratch-buffer () (error "no room"))`, "text.lisp");
+    loaded(true);
+    await running;
+    expect(await fake.rowsOfMessages()).toEqual([
+      [
+        "Scratch",
+        expect.stringMatching(/^scratch-buffer, Built in, [\d:]+\. Failed: no room$/),
+        "menu",
+      ],
+      ["no room", undefined, undefined],
+      ["Messages", expect.stringMatching(/^view-messages, Built in, [\d:]+$/), "app"],
+    ]);
+  });
+
+  it.each(["find-file", "scratch-buffer", "edit-init-file"])(
+    "%s says in Messages that the editor did not load",
+    async (name) => {
+      loaded(false);
+      await fake.editor.runCommand(name);
+      expect(fake.editor.echo).toBe(editorDidNotLoad);
+      const [row] = await fake.rowsOfMessages();
+      expect(row![1]!.replace(/\d\d:\d\d:\d\d/, "<time>")).toBe(
+        `${name}, Built in, <time>. Failed: ${editorDidNotLoad}`,
+      );
+    },
+  );
+
   it("find-file hands on the file it was given", async () => {
     const run = vi.fn();
     void fake.editor.runCommand("find-file", ["/etc/hosts"]);
@@ -358,6 +389,25 @@ describe("a line that Lisp gives the shell", () => {
     );
   });
 
+  it("stands in Messages under the command that sent it", async () => {
+    await runOwnCommand(`(shell-run "tail -n" 5 "my notes") (shell-insert "ls")`);
+    expect((await fake.rowsOfMessages()).slice(0, 3)).toEqual([
+      ["own", expect.stringMatching(/^own, init\.lisp, \d\d:\d\d:\d\d$/), "app"],
+      ["$ tail -n 5 'my notes'", "shell-run", undefined],
+      ["$ ls", "shell-insert", undefined],
+    ]);
+  });
+
+  it("is not in Messages when it is refused, and its command says why", async () => {
+    fake.loseTheServer();
+    await runOwnCommand(`(shell-run "ls")`);
+    const rows = await fake.rowsOfMessages();
+    expect(rows[0]![1]).toMatch(
+      /\. Failed: The server cannot be reached\. Try again once it is\.$/,
+    );
+    expect(rows.map(([title]) => title)).toEqual(["own", "Messages"]);
+  });
+
   it("is no command that M-x offers", () => {
     const functions = fake.editor.lisp.describeFunctions();
     const names = functions.filter(({ kind }) => kind === "command").map(({ name }) => name);
@@ -429,6 +479,17 @@ describe("the lines a line of Lisp gets back", () => {
     await done;
     expect(fake.editor.lisp.variable("picked")).toEqual(list("a b", "c"));
     expect(onRunLine).not.toHaveBeenCalled();
+  });
+
+  it("leave their line in Messages", async () => {
+    const { done } = await startOwnCommand(`(shell-lines "git branch")`);
+    await answer({ read: true, lines: ["main"] });
+    await done;
+    expect((await fake.rowsOfMessages())[1]).toEqual([
+      "$ git branch",
+      "shell-lines, not shown in the shell",
+      undefined,
+    ]);
   });
 
   it("are the names completing-read offers", async () => {
