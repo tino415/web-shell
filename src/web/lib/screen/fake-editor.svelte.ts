@@ -89,6 +89,11 @@ export class FakeEditor implements Editor {
     return this.buffers.find((buffer) => buffer.path === path);
   }
 
+  stateOf(buffer: Buffer): string | undefined {
+    const state = this.bufferKinds.get(buffer.kind)?.state?.(buffer);
+    return state ?? (buffer.modified ? "not saved" : undefined);
+  }
+
   defineKeymap(name: string, parent?: string): Keymap {
     const keymap = new Keymap(name, parent === undefined ? undefined : this.keymaps.get(parent));
     this.keymaps.set(name, keymap);

@@ -1,9 +1,16 @@
 import type { Editor } from "../kernel/contract";
 import type { Parameter } from "../lisp/contract";
-import type { LispValue } from "../lisp/values";
+import { isList, listToArray, type LispValue } from "../lisp/values";
 import type { MachineClient } from "../machine/client";
 import * as editing from "./editing-commands";
-import { findFile, revertBuffer, saveBuffer, scratchBuffer, writeFile } from "./file-commands";
+import {
+  findFile,
+  revertBuffer,
+  saveBuffer,
+  saveEachBuffer,
+  scratchBuffer,
+  writeFile,
+} from "./file-commands";
 import * as kills from "./kill-commands";
 import * as motion from "./motion-commands";
 import { isearch, replaceString, type SearchMemory } from "./search-commands";
@@ -244,6 +251,17 @@ function globalCommands({ editor, machine }: CommandContext): GlobalCommand[] {
       parameters: [{ name: "file", kind: "file", prompt: "Open file: " }],
       run: async (file) => {
         await findFile({ editor, machine }, String(file));
+        return null;
+      },
+    },
+    {
+      name: "save-buffers",
+      doc: "Save each buffer of NAMES, a name or a list of names, that has a file and changes.",
+      category: "Files",
+      parameters: [{ name: "names", kind: "buffer", prompt: "Save buffer: " }],
+      run: async (names) => {
+        const each = isList(names) ? listToArray(names) : [names];
+        await saveEachBuffer({ editor, machine }, each);
         return null;
       },
     },

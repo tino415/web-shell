@@ -113,6 +113,16 @@ const unchanged = [
   "describe-mode",
 ];
 
+const ofTheLists = [
+  "sort-list",
+  "filter-list",
+  "mark-row",
+  "unmark-row",
+  "unmark-all-rows",
+  "close-buffers",
+  "save-buffers",
+];
+
 const buttonTexts = {
   "run-command": "Command",
   "switch-to-buffer": "Buffer",
@@ -124,14 +134,20 @@ const buttonTexts = {
   "close-list": "Close",
   "refresh-files": "Refresh",
   "refresh-list": "Refresh",
+  "sort-list": "Sort",
+  "filter-list": "Filter",
   "show-as-diagram": "Diagram",
   "show-as-text": "Text",
   "switch-diagram-style": "Style",
   "load-init-file": "Load",
 };
 
-const theNinety = [...renamed.map(([, current]) => current), ...unchanged].toSorted();
-const theNinetyAsWords = theNinety.map(nameAsWords);
+const theCommands = [
+  ...renamed.map(([, current]) => current),
+  ...unchanged,
+  ...ofTheLists,
+].toSorted();
+const theCommandsAsWords = theCommands.map(nameAsWords);
 
 let fake: FakeShell;
 let editor: Editor;
@@ -186,13 +202,13 @@ function commandsOfTheSheetAfter(prefix: string): string[] {
 }
 
 describe("one name for every command", () => {
-  it("the app defines the ninety commands of the plan and no other", () => {
-    expect(theNinety).toHaveLength(90);
+  it("the app defines the ninety-seven commands of the plan and no other", () => {
+    expect(theCommands).toHaveLength(97);
     expect(
       commands()
         .map(({ name }) => name)
         .toSorted(),
-    ).toEqual(theNinety);
+    ).toEqual(theCommands);
   });
 
   it("no command carries a label", () => {
@@ -200,7 +216,7 @@ describe("one name for every command", () => {
       expect(description, description.name).not.toHaveProperty("label");
   });
 
-  it("only the fourteen commands of the key rows carry a button text", () => {
+  it("only the sixteen commands of the key rows carry a button text", () => {
     const withAButton = commands().filter(({ button }) => button !== undefined);
     expect(Object.fromEntries(withAButton.map(({ name, button }) => [name, button]))).toEqual(
       buttonTexts,
@@ -208,7 +224,7 @@ describe("one name for every command", () => {
   });
 
   it("no two commands show the same text", () => {
-    expect(new Set(commands().map(({ name }) => nameAsWords(name).toLowerCase())).size).toBe(90);
+    expect(new Set(commands().map(({ name }) => nameAsWords(name).toLowerCase())).size).toBe(97);
   });
 
   it("an old name among the first steps of the diagram keeps its place", async () => {
@@ -229,17 +245,17 @@ describe("every list shows a command by its name as words", () => {
   it.each(["run-command", "find-key"])("the answers of %s", async (command) => {
     await showAText();
     const answers = await answersOf(command);
-    expect(answers.map(({ value }) => value).toSorted()).toEqual(theNinetyAsWords.toSorted());
+    expect(answers.map(({ value }) => value).toSorted()).toEqual(theCommandsAsWords.toSorted());
     for (const answer of answers) expect(answer).not.toHaveProperty("label");
   });
 
   it("the rows of show-commands", async () => {
     const rows = await rowsOf("show-commands");
-    expect(rows.map(({ title }) => title).toSorted()).toEqual(theNinetyAsWords.toSorted());
+    expect(rows.map(({ title }) => title).toSorted()).toEqual(theCommandsAsWords.toSorted());
   });
 
   it("the Run it row of describe-function", async () => {
-    for (const name of theNinety) {
+    for (const name of theCommands) {
       const rows = await rowsOf("describe-function", [intern(name)]);
       expect(rows.find(({ detail }) => detail === "Run it")?.title).toBe(nameAsWords(name));
     }
@@ -254,7 +270,7 @@ describe("every list shows a command by its name as words", () => {
       const inAList = titlesWithKeys(await rowsOf(list));
       for (const titles of [inAText, inAList]) {
         expect(titles.length).toBeGreaterThan(0);
-        expect(theNinetyAsWords).toEqual(expect.arrayContaining(titles));
+        expect(theCommandsAsWords).toEqual(expect.arrayContaining(titles));
       }
     },
   );
@@ -263,13 +279,13 @@ describe("every list shows a command by its name as words", () => {
     await showAText();
     const shown = commandsOfTheSheetAfter(prefix);
     expect(shown.length).toBeGreaterThan(0);
-    expect(theNinetyAsWords).toEqual(expect.arrayContaining(shown));
+    expect(theCommandsAsWords).toEqual(expect.arrayContaining(shown));
   });
 
   it("the command rows of the diagram's palette", () => {
     const described = editor.lisp.describeFunctions();
     const rows = paletteCandidates({ place: "outside", described }, "");
-    for (const name of theNinety)
+    for (const name of theCommands)
       expect(rows.find(({ value }) => value === name)?.label).toBe(nameAsWords(name));
   });
 
@@ -331,7 +347,7 @@ describe("the old names", () => {
     expect(editor.lisp.variable("own-runs")).toBe(0);
   });
 
-  it("no key and no key row of the app names a command outside the ninety", () => {
+  it("no key and no key row of the app names a command outside the ninety-seven", () => {
     const modes = defineMode.mock.results.map(({ value }) => value as Mode);
     const keymaps = [
       ...defineKeymap.mock.results.map(({ value }) => value as Keymap),
@@ -346,7 +362,7 @@ describe("the old names", () => {
     ].flatMap((entry) => ("command" in entry ? [entry.command] : []));
     expect(onKeys.length).toBeGreaterThan(90);
     expect(onRows.length).toBeGreaterThan(20);
-    expect(theNinety).toEqual(expect.arrayContaining([...onKeys, ...onRows]));
+    expect(theCommands).toEqual(expect.arrayContaining([...onKeys, ...onRows]));
   });
 });
 

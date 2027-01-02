@@ -31,6 +31,7 @@ export class SessionBuffers {
     editor.registerBufferKind({
       kind: shellKind,
       saved: () => undefined,
+      state: (buffer) => (this.shell.programRunsIn(sessionIdOf(buffer)) ? "running" : undefined),
       doubtAboutKilling: (buffer) => doubtAboutClosing(buffer, this.shell),
       killed: (buffer) => void this.#closeSessionOf(buffer),
       receiveKey: (_, stroke) => {

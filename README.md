@@ -122,6 +122,14 @@ saved. `C-x t` starts a shell. The row hides while a running program has
 the keys, and in a shell on a screen too low for it. A file and a list keep it
 with the keyboard up, unless no line of text would fit beside it.
 
+A list is sorted with Sort in the key row, or `s`, which asks for the order, and
+on a wide screen by a tap on the head of a column. The order picked twice is
+turned round. Filter, or `/`, keeps the rows that hold the text typed. Buffers
+shows the kind, the folder and the state of each buffer, and a box on each row
+marks it: Save and Close then act on every marked row, and Close asks once for
+all of them. `m` marks the row at the cursor, `u` takes its mark away and `U`
+takes away every mark.
+
 The bar is one line, at the bottom of a phone's screen, where the thumb is, and
 on top of a wide one. It is hidden on a phone while a program takes the whole
 screen. The bar names the buffer, with a dot while a file has text

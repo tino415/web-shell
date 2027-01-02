@@ -1,6 +1,8 @@
 import type { ExpectedOnDisk, FileContent, WrittenFile } from "../../../shared/protocol";
 import type { Buffer, Editor } from "../kernel/contract";
-import { isTruthy } from "../lisp/values";
+import { LispError } from "../lisp/contract";
+import { printValue } from "../lisp/printer";
+import { isTruthy, type LispValue } from "../lisp/values";
 import { MachineError, type MachineClient } from "../machine/client";
 import { resolvePathFrom } from "../files/resolve-path";
 import { baseName, isInside, parentOf } from "../machine/paths";
@@ -61,6 +63,38 @@ export async function showFile(editor: Editor, buffer: Buffer): Promise<void> {
 
 export async function saveBuffer(context: FileContext, target: TextTarget): Promise<void> {
   await savedUnlessRefused(context, target);
+}
+
+export async function saveEachBuffer(
+  context: FileContext,
+  named: readonly LispValue[],
+): Promise<void> {
+  const { editor } = context;
+  const changed = named.map((name) => openBuffer(editor, name)).filter(holdsUnsavedText);
+  if (changed.length === 0) editor.message("(No changes need to be saved)");
+  const failures: string[] = [];
+  for (const buffer of changed) {
+    if (!isOpen(editor, buffer)) continue;
+    try {
+      if (buffer.path === undefined) throw userError("it has no file");
+      await saveBuffer(context, { editor, buffer, text: textContentOf(buffer)! });
+    } catch (error) {
+      if (isQuit(error) && failures.length === 0) throw error;
+      if (isQuit(error)) break;
+      failures.push(`${buffer.name}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  if (failures.length > 0) throw userError(`Not saved: ${failures.join("; ")}`);
+}
+
+function openBuffer(editor: Editor, named: LispValue): Buffer {
+  const buffer = editor.buffers.find((open) => open === named || open.name === named);
+  if (buffer === undefined) throw userError(`No buffer named ${printValue(named)}`);
+  return buffer;
+}
+
+function isQuit(error: unknown): boolean {
+  return error instanceof LispError && error.condition === "quit";
 }
 
 export async function savedUnlessRefused(
@@ -182,6 +216,10 @@ function closeOthersWithNothingUnsaved(editor: Editor, path: string, saved: Buff
 
 function buffersVisiting(editor: Editor, path: string): Buffer[] {
   return editor.buffers.filter((buffer) => buffer.path === path);
+}
+
+function holdsUnsavedText(buffer: Buffer): boolean {
+  return textContentOf(buffer) !== undefined && hasUnsavedText(buffer);
 }
 
 function hasUnsavedText(buffer: Buffer): boolean {

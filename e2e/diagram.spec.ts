@@ -280,7 +280,7 @@ test.describe("the lists of the app", () => {
     await shell.getByTestId("minibuffer-quit").click();
 
     const lists: [string, string, string[]][] = [
-      ["show-buffers", "init.lisp", ["Diagram", ".config/web-shell/init.lisp"]],
+      ["show-buffers", "init.lisp", ["Diagram", ".config/web-shell"]],
       ["show-keys", "diagram style", ["Switch diagram style", "v"]],
       ["show-commands", "diagram", ["Add to diagram", "Diagram"]],
       ["describe-mode", "diagram style", ["Switch diagram style", "v"]],
