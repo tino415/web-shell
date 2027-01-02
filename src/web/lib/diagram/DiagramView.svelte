@@ -68,7 +68,7 @@
         {#if item.type === "definition"}
           <DefinitionCard {controller} definition={item.definition} />
         {:else if item.type === "step"}
-          <div class="loose"><StepCard {controller} step={item.step} /></div>
+          <StepCard {controller} step={item.step} />
         {:else}
           <UnreadableCard {controller} part={item.part} />
         {/if}
@@ -131,10 +131,5 @@
     background: transparent;
     color: var(--color-muted);
     font: inherit;
-  }
-
-  .loose {
-    border-left: 2px solid var(--color-border);
-    padding-left: var(--space-2);
   }
 </style>

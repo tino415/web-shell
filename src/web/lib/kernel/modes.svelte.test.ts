@@ -1,5 +1,7 @@
 import { flushSync } from "svelte";
 import { describe, expect, it } from "vitest";
+import { whereIs } from "./keymap";
+import { formatKeySequence } from "./keys";
 import { createEditor } from "./start";
 import { editorWithBuffers, evaluate, settle } from "./test-support";
 
@@ -221,6 +223,21 @@ describe("touchRow", () => {
     await settle();
     expect(await evaluate(editor, "saved")).toBe(1);
     expect(kind.received).toEqual([[editor.current, "TAB"]]);
+  });
+
+  it("shares the global keys with what reads them, which follows a key bound later", () => {
+    const editor = createEditor();
+    const seen: string[][] = [];
+    const stop = $effect.root(() => {
+      $effect(() => {
+        seen.push(whereIs([editor.globalMap], "wave").map(formatKeySequence));
+      });
+    });
+    flushSync();
+    editor.keymapNamed("ctl-x-map")!.bind("j", "wave");
+    flushSync();
+    stop();
+    expect(seen).toEqual([[], ["C-x j"]]);
   });
 
   it("follows the buffer, the mode, the keymaps and the definitions", async () => {

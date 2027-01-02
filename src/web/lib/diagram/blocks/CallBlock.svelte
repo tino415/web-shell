@@ -15,7 +15,7 @@
 
 <span
   class="call"
-  style:--edge={edgeColor(call.type)}
+  style:--edge={edgeColor(call.type, true)}
   data-testid="slot-call"
   data-call={call.head}
 >
@@ -36,24 +36,24 @@
     display: inline-flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-1);
+    column-gap: 5px;
     min-width: 0;
     max-width: 100%;
-    padding: 0 var(--space-1);
-    border: 1px solid var(--color-border);
-    border-left: var(--space-1) solid var(--edge);
-    border-radius: var(--radius);
-    background: var(--color-bg);
+    margin-block: 3px;
+    padding: 0 7px;
+    border-radius: 9px;
+    background: var(--edge);
+    box-shadow: var(--block-edge);
   }
 
   .title {
-    min-height: var(--size-tap);
+    min-height: var(--field-zone);
     min-width: var(--size-tap);
     max-width: 100%;
-    padding: 0 var(--space-1);
+    padding: 6px 0;
     border: none;
     background: transparent;
-    color: var(--color-text);
+    color: inherit;
     font: inherit;
     font-weight: 600;
     text-align: left;

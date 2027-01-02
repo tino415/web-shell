@@ -66,6 +66,14 @@ describe("the diagram view", () => {
     expect(within(when as HTMLElement).getAllByText("when")).toHaveLength(1);
   });
 
+  it("has the key of a command beside its name", () => {
+    const fake = fakeEditor(PROGRAM);
+    fake.editor.globalMap.bind("C-x j", "greet");
+    describeTheFileOf(fake, () => ({ words: "Saved", tone: "plain" }));
+    drawWith(fake);
+    expect(screen.getByTestId("definition-keys").textContent).toBe("C-x j");
+  });
+
   it("has one Add step at the end of each list of steps", () => {
     setUp();
     expect(screen.getAllByTestId("add-step")).toHaveLength(2);

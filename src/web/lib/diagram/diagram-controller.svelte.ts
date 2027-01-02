@@ -1,5 +1,7 @@
 import { isolateHistory } from "@codemirror/commands";
 import type { Buffer, Editor } from "../kernel/contract";
+import { whereIs } from "../kernel/keymap";
+import { formatKeySequence } from "../kernel/keys";
 import { promptOf } from "../kernel/parameter-readers";
 import {
   readSource,
@@ -301,6 +303,12 @@ export class DiagramController {
 
   isOnTheKeyRow(definition: Definition): boolean {
     return this.canStandOnTheKeyRow(definition) && this.onTheKeyRow.has(definition.name.text);
+  }
+
+  keysOf(definition: Definition): string {
+    if (!this.canStandOnTheKeyRow(definition)) return "";
+    const [shortest] = whereIs([this.editor.globalMap], definition.name.text);
+    return shortest === undefined ? "" : formatKeySequence(shortest);
   }
 
   toggleKeyRow(definition: Definition): void {

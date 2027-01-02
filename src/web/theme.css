@@ -5,6 +5,7 @@
   --font-mono: ui-monospace, "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
 
   --size-tap: 44px;
+  --size-field: 28px;
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -31,6 +32,22 @@
   --color-kind-variable: #ff9e64;
   --color-kind-host: #56d4dd;
   --color-kind-value: #9aa1b0;
+
+  --color-diagram-definition: #f2c14e;
+  --color-diagram-call: #6cb6ff;
+  --color-diagram-set: #56d4dd;
+  --color-diagram-branch: #57c785;
+  --color-diagram-loop: #ff9e64;
+  --color-diagram-nested: #b392f0;
+  --color-diagram-nested-soft: #33294d;
+  --color-diagram-nested-soft-text: #d3c2ff;
+  --color-diagram-on-fill: #0b1622;
+  --color-diagram-pill: #101216;
+  --color-diagram-pill-text: #e6e8ee;
+  --color-diagram-head: #e6e8ee;
+  --color-diagram-head-text: #101216;
+  --color-diagram-head-muted: #4a5162;
+  --color-diagram-head-key: #8a5a00;
 
   --terminal-font-size: 0.8125rem;
   --terminal-fg: var(--color-text);
@@ -78,6 +95,22 @@
     --color-kind-variable: #b4530a;
     --color-kind-host: #0a7c86;
     --color-kind-value: #5d6575;
+
+    --color-diagram-definition: #9a6b00;
+    --color-diagram-call: #0b6bcb;
+    --color-diagram-set: #0a7c86;
+    --color-diagram-branch: #1a7f4b;
+    --color-diagram-loop: #b4530a;
+    --color-diagram-nested: #6f42c1;
+    --color-diagram-nested-soft: #ece4fb;
+    --color-diagram-nested-soft-text: #4b2a92;
+    --color-diagram-on-fill: #fff;
+    --color-diagram-pill: #fff;
+    --color-diagram-pill-text: #1b1f27;
+    --color-diagram-head: #1b1f27;
+    --color-diagram-head-text: #f6f7f9;
+    --color-diagram-head-muted: #aab1c0;
+    --color-diagram-head-key: #f2c14e;
 
     --terminal-selection: #0b6bcb33;
 

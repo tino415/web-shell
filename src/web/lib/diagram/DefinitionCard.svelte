@@ -13,7 +13,7 @@
   data-testid="definition"
   data-definition={definition.name.text}
 >
-  <DefinitionHead {controller} {definition} />
+  <div class="head"><DefinitionHead {controller} {definition} /></div>
   <StepList {controller} body={definition.body} />
 </section>
 
@@ -21,14 +21,25 @@
   .definition {
     display: flex;
     flex-direction: column;
-    gap: var(--space-2);
-    padding: var(--space-3);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius);
-    background: var(--color-surface);
+    min-width: 0;
   }
 
-  .definition.selected {
-    border-color: var(--color-accent);
+  .head {
+    --head-muted: var(--color-diagram-head-muted);
+    --head-key: var(--color-diagram-head-key);
+    padding: 7px 10px;
+    border-radius: var(--radius);
+    background: var(--color-diagram-head);
+    color: var(--color-diagram-head-text);
+  }
+
+  .head :global(:focus-visible) {
+    outline-color: var(--color-diagram-head-text);
+  }
+
+  .definition.selected .head {
+    box-shadow:
+      0 0 0 2px var(--color-bg),
+      0 0 0 4px var(--color-accent);
   }
 </style>

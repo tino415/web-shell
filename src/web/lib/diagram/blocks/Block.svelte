@@ -9,7 +9,11 @@
   import SlotHole from "./SlotHole.svelte";
   import Stack from "./Stack.svelte";
 
-  let { controller, step }: { controller: DiagramController; step: Step } = $props();
+  let {
+    controller,
+    step,
+    inField = false,
+  }: { controller: DiagramController; step: Step; inField?: boolean } = $props();
 
   const selected = $derived(controller.isSelected(step));
 
@@ -28,42 +32,36 @@
 
 {#snippet openedUnder(slots: Slot[])}
   {#each openedCalls(slots) as call (spanKey(call))}
-    <div class="opened"><Block {controller} step={call} /></div>
+    <div class="opened"><Block {controller} step={call} inField /></div>
   {/each}
 {/snippet}
 
 <div
-  class={["block", { selected, armed: step.sections.length > 0 }]}
-  style:--edge={edgeColor(step.type)}
+  class={["block", { selected }]}
+  style:--edge={edgeColor(step.type, inField)}
   data-testid="step"
   data-step={step.head}
 >
-  <div class="line">
-    <button
-      class="title"
-      data-testid="step-title"
-      aria-pressed={selected}
-      onclick={() => act(controller.editor, () => controller.toggleSelected(step))}
-    >
-      {#if step.type === "text"}
-        <code>{step.text}</code>
-      {:else}
-        {step.title}
-      {/if}
-    </button>
-    {@render holes(step.slots)}
-  </div>
+  <button
+    class="title"
+    data-testid="step-title"
+    aria-pressed={selected}
+    onclick={() => act(controller.editor, () => controller.toggleSelected(step))}
+  >
+    {#if step.type === "text"}
+      <code>{step.text}</code>
+    {:else}
+      {step.title}
+    {/if}
+  </button>
+  {@render holes(step.slots)}
   {@render openedUnder(step.slots)}
   {#each step.sections as section, index (index)}
     <div class="section" data-testid="section" data-section={section.label}>
-      {#if shownSectionLabel(step, section) || section.slots.length > 0}
-        <div class="line">
-          {#if shownSectionLabel(step, section)}<span class="label">
-              {shownSectionLabel(step, section)}
-            </span>{/if}
-          {@render holes(section.slots)}
-        </div>
-      {/if}
+      {#if shownSectionLabel(step, section)}<span class="label">
+          {shownSectionLabel(step, section)}
+        </span>{/if}
+      {@render holes(section.slots)}
       {@render openedUnder(section.slots)}
       <div class="inner"><Stack {controller} body={section.body} /></div>
     </div>
@@ -73,43 +71,35 @@
 <style>
   .block {
     display: flex;
-    flex-direction: column;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 5px;
     min-width: 0;
-    padding: var(--space-1) var(--space-2);
-    border: 1px solid var(--color-border);
-    border-left: var(--space-1) solid var(--edge);
-    background: var(--color-surface);
+    padding: 0 7px;
+    border-radius: 9px;
+    background: var(--edge);
+    box-shadow: var(--block-edge);
+    color: var(--color-diagram-on-fill);
   }
 
-  :global(.stack) > :global(.block) + .block {
-    border-top-width: 0;
-  }
-
-  .block.armed {
-    border-bottom: var(--space-1) solid var(--edge);
+  .block :global(:focus-visible) {
+    outline-color: var(--color-diagram-on-fill);
   }
 
   .block.selected {
-    outline: 2px solid var(--color-accent);
-    outline-offset: -2px;
-  }
-
-  .line {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-1);
-    min-width: 0;
+    position: relative;
+    z-index: 1;
+    box-shadow: var(--block-ring);
   }
 
   .title {
-    min-height: var(--size-tap);
+    min-height: var(--field-zone);
     min-width: var(--size-tap);
     max-width: 100%;
-    padding: 0 var(--space-1);
+    padding: 6px 0;
     border: none;
     background: transparent;
-    color: var(--color-text);
+    color: inherit;
     font: inherit;
     font-weight: 600;
     text-align: left;
@@ -122,23 +112,18 @@
     white-space: pre-wrap;
   }
 
+  .section {
+    display: contents;
+  }
+
   .label {
-    color: var(--color-muted);
     overflow-wrap: anywhere;
   }
 
-  .opened {
-    padding: var(--space-1) 0;
-  }
-
-  .section {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-  }
-
+  .opened,
   .inner {
-    padding-left: var(--space-2);
+    flex: 0 0 100%;
     min-width: 0;
+    padding-bottom: var(--space-1);
   }
 </style>
