@@ -3,6 +3,7 @@ import type { Interpreter, Parameter, ParameterKind } from "../lisp/contract";
 import type { LispValue } from "../lisp/values";
 import type { Keymap } from "./keymap";
 import type { KeySequence, KeyStroke, StickyModifiers } from "./keys";
+import type { CommandRun, CommandStart, RanLog } from "./ran-log";
 
 export interface Editor {
   readonly lisp: Interpreter;
@@ -29,7 +30,13 @@ export interface Editor {
 
   readonly busy: boolean;
   readonly loading: boolean;
-  runCommand(name: string, args?: readonly LispValue[]): Promise<void>;
+  readonly ranLog: RanLog;
+  runCommand(name: string, args?: readonly LispValue[], startedBy?: CommandStart): Promise<void>;
+  continueCommand(
+    run: CommandRun | undefined,
+    name: string,
+    args?: readonly LispValue[],
+  ): Promise<void>;
   registerParameterReader(kind: ParameterKind, reader: ParameterReader): void;
   readParameter(parameter: Parameter): Promise<LispValue>;
 
@@ -52,6 +59,7 @@ export interface Editor {
 export interface LoadFailure {
   text: string;
   line?: number;
+  wasQuit?: boolean;
 }
 
 export interface Buffer {

@@ -20,7 +20,11 @@ export function loadFailureOf(error: unknown, source: string, origin: string): L
   const failure = failureOf(error);
   const line = lineOfError(error, source, origin);
   const where = line === undefined ? origin : `${origin}:${line}`;
-  return { text: `${where}: ${failure.kind === "quit" ? "Quit" : failure.text}`, line };
+  return {
+    text: `${where}: ${failure.kind === "quit" ? "Quit" : failure.text}`,
+    line,
+    wasQuit: failure.kind === "quit",
+  };
 }
 
 function lineOfError(error: unknown, source: string, origin: string): number | undefined {

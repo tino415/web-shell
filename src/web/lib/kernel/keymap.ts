@@ -117,6 +117,14 @@ export function lookupKey(keymaps: readonly Keymap[], keys: KeySequence): KeyLoo
   return lookupWithEscapeAsMeta(keymaps, keys) ?? lookupTrailingEscape(keymaps, keys) ?? unbound;
 }
 
+export function keysAsBound(keymaps: readonly Keymap[], keys: KeySequence): KeySequence {
+  if (new ComposedKeymap(keymaps).lookup(keys).kind !== "unbound") return keys;
+  const rewritten = readingsWithEscapeAsMeta(keys).find(
+    (reading) => lookupKey(keymaps, reading).kind !== "unbound",
+  );
+  return rewritten === undefined ? keys : keysAsBound(keymaps, rewritten);
+}
+
 export function bindingsAfter(keymaps: readonly Keymap[], prefix: KeySequence): KeyBinding[] {
   const keymap = keymapAfter(keymaps, prefix);
   if (keymap === undefined) return [];
@@ -205,17 +213,21 @@ function lookupWithEscapeAsMeta(
   keymaps: readonly Keymap[],
   keys: KeySequence,
 ): KeyLookup | undefined {
-  for (let index = 0; index < keys.length - 1; index++) {
-    if (keys[index] !== "ESC") continue;
-    const rewritten = [
-      ...keys.slice(0, index),
-      withMeta(keys[index + 1]!),
-      ...keys.slice(index + 2),
-    ];
-    const found = lookupKey(keymaps, rewritten);
+  for (const reading of readingsWithEscapeAsMeta(keys)) {
+    const found = lookupKey(keymaps, reading);
     if (found.kind !== "unbound") return found;
   }
   return undefined;
+}
+
+function readingsWithEscapeAsMeta(keys: KeySequence): KeySequence[] {
+  return keys
+    .slice(0, -1)
+    .flatMap((stroke, index) =>
+      stroke === "ESC"
+        ? [[...keys.slice(0, index), withMeta(keys[index + 1]!), ...keys.slice(index + 2)]]
+        : [],
+    );
 }
 
 function lookupTrailingEscape(

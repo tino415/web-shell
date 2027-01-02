@@ -101,13 +101,16 @@ function helpCommands(editor: Editor): Command[] {
     {
       name: "view-messages",
       label: "Messages",
-      doc: "Show the messages of the echo area, newest last.",
-      run: () =>
-        openList(editor, "*Messages*", {
+      doc: "Show what the app said and the commands that ran, newest last.",
+      run: () => {
+        const from = calledFrom(editor);
+        return openList(editor, "*Messages*", {
           title: "Messages",
           rows: () => messageRows(editor),
           cursorAtEnd: true,
-        }),
+          from,
+        });
+      },
     },
   ];
 }

@@ -47,7 +47,7 @@
   async function leaveWith(command: string) {
     onClose();
     await tick();
-    await editor.runCommand(command);
+    await editor.runCommand(command, undefined, "menu");
   }
 
   function closeOnBackdrop(event: MouseEvent) {

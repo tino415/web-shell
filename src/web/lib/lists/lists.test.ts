@@ -1,6 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeEditor } from "../screen/fake-editor.svelte";
 import { intern, list } from "../lisp/values";
+import { createEditor } from "../kernel/start";
+import { messageRows } from "./help-rows";
 import { listsFeature } from "./index";
 import type { ListContent } from "./list-content.svelte";
 
@@ -225,6 +227,126 @@ describe("listsFeature", () => {
     expect(shownList(editor).cursor).toBe(1);
   });
 
+  it("runs a command found in Messages where Messages was called", async () => {
+    const editor = await installed();
+    editor.defineMode({ name: "text-mode", label: "Text" });
+    editor.modeNamed("text-mode")!.keymap.bind("C-x C-s", "save-buffer");
+    editor.lisp.descriptions.push({
+      name: "save-buffer",
+      kind: "command",
+      doc: "",
+      parameters: [],
+      label: "Save",
+      native: true,
+    });
+    const notes = editor.createBuffer({ kind: "text", name: "a", mode: "text-mode", content: {} });
+    editor.show(notes);
+    await editor.lisp.run("view-messages");
+    await editor.lisp.run("describe-function", intern("save-buffer"));
+    const row = shownList(editor).rows.at(-1);
+    expect(row).toMatchObject({ detail: "Run it", keys: "C-x C-s" });
+    await row?.run?.();
+    expect(editor.current).toBe(notes);
+  });
+
+  describe("a command in Messages", () => {
+    const disk = {
+      name: "disk-space",
+      kind: "command" as const,
+      doc: "",
+      parameters: [],
+      label: "Disk",
+      native: false,
+      definedAt: { origin: "init.lisp", start: 0, end: 1 },
+    };
+
+    beforeEach(() => {
+      vi.useFakeTimers({ now: new Date(2027, 0, 2, 9, 5, 7), toFake: ["Date"] });
+    });
+
+    afterEach(() => vi.useRealTimers());
+
+    it("has its label, name, origin, time and start, with its lines under it", async () => {
+      const editor = await installed();
+      const run = editor.ranLog.started(disk, "button");
+      editor.ranLog.sent("shell-run", "df -h");
+      editor.ranLog.sent("shell-insert", "ls");
+      editor.ranLog.sent("shell-lines", "git branch");
+      editor.ranLog.ended(run);
+      editor.message("said");
+      await editor.lisp.run("view-messages");
+      expect(shownRows(editor)).toEqual([
+        { title: "Disk", detail: "disk-space, init.lisp, 09:05:07", keys: "button" },
+        { title: "$ df -h", detail: "shell-run", keys: undefined },
+        { title: "$ ls", detail: "shell-insert", keys: undefined },
+        { title: "$ git branch", detail: "shell-lines, not shown in the shell", keys: undefined },
+        { title: "said", detail: undefined, keys: undefined },
+      ]);
+    });
+
+    it("counts the runs from one key", async () => {
+      const editor = await installed();
+      for (let index = 0; index < 3; index++)
+        editor.ranLog.ended(editor.ranLog.started(disk, ["C-x", "j"]));
+      await editor.lisp.run("view-messages");
+      expect(shownRows(editor)).toEqual([
+        { title: "Disk, 3 times", detail: "disk-space, init.lisp, 09:05:07", keys: "C-x j" },
+      ]);
+    });
+
+    it("names Run a command as the start of what it ran", async () => {
+      const editor = createEditor();
+      editor.lisp.defineFunction({
+        name: "disk-space",
+        label: "Disk",
+        doc: "",
+        parameters: [],
+        interactive: true,
+        run: () => null,
+      });
+      await editor.runCommand("execute-extended-command", ["disk-space"]);
+      expect(messageRows(editor).map(({ title, keys }) => [title, keys])).toEqual([
+        ["Command", "app"],
+        ["Disk", "Command"],
+      ]);
+    });
+
+    it("says how it ended when it failed or was quit", async () => {
+      const editor = await installed();
+      const failures = [
+        { kind: "error" as const, text: "disk on fire" },
+        { kind: "user-error" as const, text: "Not here" },
+        { kind: "quit" as const },
+      ];
+      for (const failure of failures) {
+        const run = editor.ranLog.started(disk, "menu");
+        editor.ranLog.failed(run, failure);
+        editor.ranLog.ended(run);
+      }
+      await editor.lisp.run("view-messages");
+      expect(shownRows(editor).map(({ detail }) => detail)).toEqual([
+        "disk-space, init.lisp, 09:05:07. Failed: disk on fire",
+        "disk-space, init.lisp, 09:05:07. Failed: Not here",
+        "disk-space, init.lisp, 09:05:07. Quit",
+      ]);
+    });
+
+    it("opens Describe function on a tap, while the other rows do nothing", async () => {
+      const editor = await installed();
+      const run = editor.ranLog.started(disk, "button");
+      editor.ranLog.sent("shell-run", "df -h");
+      editor.ranLog.ended(run);
+      editor.message("said");
+      await editor.lisp.run("view-messages");
+      const [command, line, said] = shownList(editor).rows;
+      expect([line?.run, said?.run]).toEqual([undefined, undefined]);
+      await command?.run?.();
+      expect(editor.commandsRun).toEqual([
+        { name: "describe-function", args: [intern("disk-space")], startedBy: "list" },
+      ]);
+    });
+  });
+
   it("moves, runs, refreshes and quits a list from its mode's commands", async () => {
     const editor = await installed();
     editor.message("first");
@@ -264,7 +386,7 @@ describe("listsFeature", () => {
     ]);
     await shownList(editor).rows[0]?.run?.();
     await shownList(editor).rows[1]?.run?.();
-    expect(editor.commandNames).toEqual(["save-buffer"]);
+    expect(editor.commandsRun).toEqual([{ name: "save-buffer", args: [], startedBy: "list" }]);
     expect(editor.lisp.calls.map((call) => call.callee)).toEqual([action]);
   });
 });

@@ -4,8 +4,9 @@ import type { ApiRoutes } from "../../../shared/protocol";
 import { diagramFeature } from "../diagram";
 import { diagramController } from "../diagram/diagram-controller.svelte";
 import { startEditor, type Editor } from "../kernel";
-import { answer } from "../kernel/test-support";
+import { answer, evaluate } from "../kernel/test-support";
 import { intern } from "../lisp";
+import { messageRows } from "../lists/help-rows";
 import { textFeature } from "../text";
 import { createFakeMachine, refuse, type FakeMachine } from "../text/fake-machine";
 import { restoreText } from "../text/text-kind";
@@ -102,6 +103,11 @@ async function startFromTheExample(): Promise<void> {
   diagram().startFrom(diagram().example!.text);
 }
 
+function failureOfTheRowOf(name: string) {
+  const ran = editor.ranLog.entries.filter((entry) => entry.kind === "ran");
+  return ran.find(({ command }) => command.name === name)!.failure;
+}
+
 function lineOfTheCursor(): number {
   const { state, point } = shownText();
   return state.doc.lineAt(point).number;
@@ -176,6 +182,25 @@ describe("the menu's row for the init file", () => {
 });
 
 describe("Load", () => {
+  it("tells its row in Messages why the file did not load", async () => {
+    disk.put(path, "(defvar mine");
+    await editor.runCommand("load-init-file");
+    expect(editor.echo).toMatch(/^init\.lisp/);
+    const [row] = messageRows(editor);
+    expect(row!.detail!.replace(/\d\d:\d\d:\d\d/, "<time>")).toBe(
+      `load-init-file, Built in, <time>. Failed: ${editor.echo}`,
+    );
+  });
+
+  it("tells its row in Messages that it was quit", async () => {
+    disk.put(path, "(while t)");
+    const running = editor.runCommand("load-init-file");
+    await vi.waitFor(() => expect(editor.loading).toBe(true));
+    await editor.runCommand("keyboard-quit");
+    await running;
+    expect(failureOfTheRowOf("load-init-file")).toEqual({ kind: "quit" });
+  });
+
   it("saves the example and runs it without a message of its own", async () => {
     await startFromTheExample();
     await editor.runCommand("load-init-file");
@@ -555,6 +580,16 @@ describe("the start of the app", () => {
     onTestFinished(() => setItem.mockRestore());
     await loadAtStart();
     expect(editor.lisp.isBound("mine")).toBe(true);
+  });
+
+  it("leaves the command that ran meanwhile without its failure", async () => {
+    disk.put(path, mistake);
+    await evaluate(editor, '(defcommand asks ((name string "Name: ")) nil)');
+    const running = editor.runCommand("asks");
+    await loadAtStart();
+    await answer(editor, "me");
+    await running;
+    expect(failureOfTheRowOf("asks")).toBeUndefined();
   });
 
   it("does not run the file again when Load did while it was read", async () => {

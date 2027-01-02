@@ -6,6 +6,7 @@ import { filesFeature } from "../files";
 import type { FilesInEditor } from "../files/entry-change.svelte";
 import { startEditor, type Editor, type SessionStore } from "../kernel";
 import { listsFeature } from "../lists";
+import type { ListContent } from "../lists/list-content.svelte";
 import { plainOutput } from "../output/rendered-output";
 import type { SessionBuffers } from "./session-buffers";
 import { shellFeature, type ShellFeatureOptions } from "./shell-feature";
@@ -130,6 +131,12 @@ export class FakeShell {
 
   get shown(): string | undefined {
     return this.editor.current?.name;
+  }
+
+  async rowsOfMessages(): Promise<[string, string | undefined, string | undefined][]> {
+    await this.editor.runCommand("view-messages");
+    const { rows } = this.editor.current!.content as ListContent;
+    return rows.map(({ title, detail, keys }) => [title, detail, keys]);
   }
 
   async receive(message: ServerMessage): Promise<void> {

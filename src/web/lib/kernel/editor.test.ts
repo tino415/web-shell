@@ -211,6 +211,7 @@ describe("load", () => {
     expect(await editor.load('(message "fine")\n(car 5)', "init.lisp")).toEqual({
       text: "init.lisp:2: Wrong type argument: listp, 5",
       line: 2,
+      wasQuit: false,
     });
     expect(await editor.load("(defvar loaded t)", "init.lisp")).toBeUndefined();
   });
@@ -238,7 +239,11 @@ describe("load", () => {
     const loading = editor.load("(while t)", "init.lisp");
     await settle();
     await editor.runCommand("keyboard-quit");
-    expect(await loading).toEqual({ text: "init.lisp:1: Quit", line: 1 });
+    expect(await loading).toEqual({
+      text: "init.lisp:1: Quit",
+      line: 1,
+      wasQuit: true,
+    });
     expect(editor.loading).toBe(false);
   });
 });

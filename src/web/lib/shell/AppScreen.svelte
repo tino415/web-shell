@@ -164,6 +164,10 @@
     void letGoOfTheSheetAnd(() => (openPanel = "settings"));
   }
 
+  function runFromAButton(command: string) {
+    void editor.runCommand(command, undefined, "button");
+  }
+
   function openMenu() {
     menuOffersNewVersion = newVersionInMenu;
     openPanel = "menu";
@@ -311,8 +315,8 @@
     menuOpen={openPanel === "menu"}
     filesOpen={folder !== undefined}
     onMenu={() => letGoOfTheSheetAnd(openMenu)}
-    onFiles={() => letGoOfTheSheetAnd(() => void editor.runCommand("open-directory"))}
-    onBuffers={() => letGoOfTheSheetAnd(() => void editor.runCommand("switch-to-buffer"))}
+    onFiles={() => letGoOfTheSheetAnd(() => runFromAButton("open-directory"))}
+    onBuffers={() => letGoOfTheSheetAnd(() => runFromAButton("switch-to-buffer"))}
   />
   <div class={["stage", { "above-the-row": showsKeyRow }]}>
     <ShellView
@@ -368,7 +372,7 @@
       <KeyRow {editor} />
       {#if showsToast}
         <NewVersionToast
-          onReload={() => void editor.runCommand("reload-app")}
+          onReload={() => runFromAButton("reload-app")}
           onPutAway={() => update.putAwayReady()}
         />
       {/if}
@@ -389,7 +393,8 @@
   {slideList}
   notifications={notifications.state}
   bufferOf={(sessionId) => buffers.bufferOf(sessionId)}
-  onCommand={(name, ...args) => editor.runCommand(name, args.length > 0 ? args : undefined)}
+  onCommand={(name, ...args) =>
+    editor.runCommand(name, args.length > 0 ? args : undefined, "drawer")}
   onClose={() => closePanel("settings")}
 />
 <FileExplorer

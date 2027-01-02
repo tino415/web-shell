@@ -5,6 +5,7 @@ import { resolvePathFrom } from "../files/resolve-path";
 import { completionFrom, type Candidate, type Editor, type Feature } from "../kernel";
 import { wrongType } from "../kernel/natives/arguments";
 import { yOrNo } from "../kernel/parameter-readers";
+import type { LineSender } from "../kernel/ran-log";
 import { LispError, type NativeFunction, type Parameter } from "../lisp/contract";
 import { errorWithMessage } from "../lisp/errors";
 import { arrayToList, type LispValue } from "../lisp/values";
@@ -185,7 +186,11 @@ function shellCommands(
 }
 
 function shellFunctions(editor: Editor, options: ShellFeatureOptions): NativeFunction[] {
-  const lineOf = (given: LispValue[]) => lineForTheShell(editor, options.shell, given);
+  const lineFrom = (sender: LineSender, given: LispValue[]) => {
+    const line = lineForTheShell(editor, options.shell, given);
+    editor.ranLog.sent(sender, line);
+    return line;
+  };
   const parameters: Parameter[] = [
     { name: "line", kind: "string" },
     { name: "words", kind: "expression", rest: true },
@@ -195,19 +200,20 @@ function shellFunctions(editor: Editor, options: ShellFeatureOptions): NativeFun
       name: "shell-run",
       doc: "Run LINE in the shell used last, as if typed there, with each of WORDS quoted behind it.",
       parameters,
-      run: (...given) => options.onRunLine(lineOf(given)),
+      run: (...given) => options.onRunLine(lineFrom("shell-run", given)),
     },
     {
       name: "shell-insert",
       doc: "Put LINE, with each of WORDS quoted behind it, on the command line without running it.",
       parameters,
-      run: (...given) => options.onInsertLine(lineOf(given)),
+      run: (...given) => options.onInsertLine(lineFrom("shell-insert", given)),
     },
     {
       name: "shell-lines",
       doc: "Return the lines LINE prints, run in the folder of the shell used last, with each of WORDS quoted behind it.",
       parameters,
-      run: async (...given) => arrayToList(await linesOfTheShell(editor, options, lineOf(given))),
+      run: async (...given) =>
+        arrayToList(await linesOfTheShell(editor, options, lineFrom("shell-lines", given))),
     },
   ];
 }
@@ -254,9 +260,9 @@ function openedOnceLoaded(
     ...command,
     category: "Files",
     run: async (file = null) => {
-      if (await fileEditorLoaded())
-        await editor.runCommand(command.name, file === null ? undefined : [file]);
-      else editor.message(editorDidNotLoad);
+      const run = editor.ranLog.latestRunOf(command.name);
+      if (!(await fileEditorLoaded())) throw errorWithMessage("error", editorDidNotLoad);
+      await editor.continueCommand(run, command.name, file === null ? undefined : [file]);
     },
   };
 }

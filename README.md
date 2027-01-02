@@ -187,6 +187,11 @@ to its end or to the ten seconds. What a line prints is text: put a picked name
 back into a line as a word, `(shell-run "git switch --" branch)`, and never with
 `concat`.
 
+Menu, Messages also lists the commands that ran, between what the app said, newest last. Each
+has the key, button or command that started it and the file it comes from. A line that one of
+your commands sent to a shell stands under it, also the lines of `shell-lines`, which no shell
+shows. The list is kept in the page and is empty after a reload.
+
 The Lisp runs in the browser and can do what you can do in the app. It is read from
 this one file on disk and from what you type at `M-:`. Opening a file never runs
 it.

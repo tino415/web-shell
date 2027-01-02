@@ -24,20 +24,22 @@ import type {
   TouchButton,
 } from "./contract";
 import { EchoArea } from "./echo-area.svelte";
-import { failureOf, loadFailureOf } from "./failures";
+import { failureOf, loadFailureOf, type Failure } from "./failures";
 import { KeyInput } from "./key-reader.svelte";
-import { lookupKey, type Keymap, type KeyBinding } from "./keymap";
+import { lookupKey, whereIs, type Keymap, type KeyBinding } from "./keymap";
 import { formatKeySequence, type KeySequence } from "./keys";
 import { BoundedKillRing } from "./kill-ring";
 import { MinibufferSheet } from "./minibuffer.svelte";
 import { ModeTable } from "./modes.svelte";
 import { readWithDefaultReader, type ReaderEditor } from "./parameter-readers";
+import { RanLog, type CommandRun, type CommandStart } from "./ran-log";
 import { nameOfSavedBuffer, restoredBuffers, sessionOf, type SavedBuffer } from "./session";
 import { touchButtons, touchRowEntriesOf } from "./touch-row";
 
 export class KernelEditor implements Editor, ReaderEditor {
   readonly lisp: Interpreter = createInterpreter();
-  readonly echoArea = new EchoArea();
+  readonly ranLog = new RanLog();
+  readonly echoArea = new EchoArea(this.ranLog);
   readonly minibuffer = new MinibufferSheet((text) => this.echoArea.say(text));
   readonly killRing: KillRing;
   readonly keys: KeyInput;
@@ -56,7 +58,7 @@ export class KernelEditor implements Editor, ReaderEditor {
     this.killRing = new BoundedKillRing(options.writeClipboard);
     this.keys = new KeyInput({
       activeKeymaps: () => this.activeKeymaps(),
-      runCommand: (name) => void this.runCommand(name),
+      runCommand: (name, keys) => this.runFromTheUser(name, keys),
       labelOfCommand: (name) => this.labelOfCommand(name),
       labelOfPrefix: (binding) => this.labelOfPrefix(binding),
       clearEcho: () => this.clearEcho(),
@@ -193,14 +195,48 @@ export class KernelEditor implements Editor, ReaderEditor {
   }
 
   pressTouchButton(button: TouchButton): void {
-    if ("command" in button.entry) void this.runCommand(button.entry.command);
+    if ("command" in button.entry) this.runFromTheUser(button.entry.command, "button");
     else this.keys.pressFromButton(button.entry.key);
   }
 
-  async runCommand(name: string, args?: readonly LispValue[]): Promise<void> {
+  async runCommand(
+    name: string,
+    args?: readonly LispValue[],
+    startedBy: CommandStart = "app",
+  ): Promise<void> {
+    const command = this.lisp.describeFunction(name);
+    const run = command?.kind === "command" ? this.ranLog.started(command, startedBy) : undefined;
+    const failure = await this.callCommand(name, args);
+    if (!run) return;
+    if (failure) this.ranLog.failed(run, failure);
+    this.ranLog.ended(run);
+  }
+
+  async continueCommand(
+    run: CommandRun | undefined,
+    name: string,
+    args?: readonly LispValue[],
+  ): Promise<void> {
+    const failure = await this.callCommand(name, args);
+    if (run && failure) this.ranLog.failed(run, failure);
+  }
+
+  private runFromTheUser(name: string, startedBy: CommandStart): void {
+    if (this.belongsToTheOpenPrompt(name)) void this.callCommand(name);
+    else void this.runCommand(name, undefined, startedBy);
+  }
+
+  private belongsToTheOpenPrompt(name: string): boolean {
+    return this.minibuffer.active !== undefined && whereIs(this.activeKeymaps(), name).length > 0;
+  }
+
+  private async callCommand(
+    name: string,
+    args?: readonly LispValue[],
+  ): Promise<Failure | undefined> {
     if (!this.isCommand(name)) {
       this.echoArea.say(`${name} is not a command`);
-      return;
+      return undefined;
     }
     if (!this.busy) this.clearEcho();
     this.runningCommands += 1;
@@ -208,8 +244,10 @@ export class KernelEditor implements Editor, ReaderEditor {
       this.lisp.setVariable("last-command", this.lisp.variable("this-command"));
       this.lisp.setVariable("this-command", intern(name));
       await this.lisp.call(name, args ?? (await this.readArguments(name)));
+      return undefined;
     } catch (error) {
       this.report(error);
+      return failureOf(error);
     } finally {
       this.runningCommands -= 1;
       this.saveSession();
