@@ -40,6 +40,7 @@ const kernelFunctions = [
   "read-string",
   "completing-read",
   "y-or-n-p",
+  "read-form",
   "message",
   "describe-key",
   "find-key",

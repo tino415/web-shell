@@ -142,10 +142,12 @@ const buttonTexts = {
   "load-init-file": "Load",
 };
 
+const ofTheForm = ["previous-question"];
 const theCommands = [
   ...renamed.map(([, current]) => current),
   ...unchanged,
   ...ofTheLists,
+  ...ofTheForm,
 ].toSorted();
 const theCommandsAsWords = theCommands.map(nameAsWords);
 
@@ -202,8 +204,8 @@ function commandsOfTheSheetAfter(prefix: string): string[] {
 }
 
 describe("one name for every command", () => {
-  it("the app defines the ninety-seven commands of the plan and no other", () => {
-    expect(theCommands).toHaveLength(97);
+  it("the app defines the ninety-eight commands of the plan and no other", () => {
+    expect(theCommands).toHaveLength(98);
     expect(
       commands()
         .map(({ name }) => name)
@@ -224,7 +226,7 @@ describe("one name for every command", () => {
   });
 
   it("no two commands show the same text", () => {
-    expect(new Set(commands().map(({ name }) => nameAsWords(name).toLowerCase())).size).toBe(97);
+    expect(new Set(commands().map(({ name }) => nameAsWords(name).toLowerCase())).size).toBe(98);
   });
 
   it("an old name among the first steps of the diagram keeps its place", async () => {

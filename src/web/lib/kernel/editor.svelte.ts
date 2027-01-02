@@ -21,7 +21,7 @@ import type {
   LoadFailure,
   Mode,
   ModeSpec,
-  ParameterReader,
+  QuestionOfKind,
   TouchButton,
 } from "./contract";
 import { EchoArea } from "./echo-area.svelte";
@@ -33,7 +33,7 @@ import { formatKeySequence, type KeySequence } from "./keys";
 import { BoundedKillRing } from "./kill-ring";
 import { MinibufferSheet } from "./minibuffer.svelte";
 import { ModeTable } from "./modes.svelte";
-import { readWithDefaultReader, type ReaderEditor } from "./parameter-readers";
+import { formQuestionOf, readOnTheSheet, type ReaderEditor } from "./parameter-readers";
 import { RanLog, type CommandRun, type CommandStart } from "./ran-log";
 import { nameOfSavedBuffer, restoredBuffers, sessionOf, type SavedBuffer } from "./session";
 import { touchButtons, touchRowEntriesOf } from "./touch-row";
@@ -48,7 +48,7 @@ export class KernelEditor implements Editor, ReaderEditor {
   private readonly globalBindings: Keymap;
   private readonly bufferList = new BufferList((error) => this.report(error));
   private readonly modes = new ModeTable(this.lisp);
-  private readonly parameterReaders = new Map<ParameterKind, ParameterReader>();
+  private readonly questions = new Map<ParameterKind, QuestionOfKind>();
   private runningCommands = $state(0);
   private runningLoads = $state(0);
   private definitionsVersion = $state(0);
@@ -273,21 +273,36 @@ export class KernelEditor implements Editor, ReaderEditor {
   }
 
   async readArguments(name: string): Promise<LispValue[]> {
-    const values: LispValue[] = [];
-    for (const parameter of this.lisp.describeFunction(name)?.parameters ?? []) {
-      if (parameter.rest) break;
-      values.push(await this.readArgument(parameter));
+    const parameters = parametersBeforeTheRest(this.lisp.describeFunction(name)?.parameters ?? []);
+    const asked = parameters.filter(isAsked);
+    if (asked.length > 1 && asked.every(({ kind }) => kind !== "key")) {
+      const answers = await this.readForm(shownNameIn(this.lisp, name), asked);
+      return parameters.map((parameter) => (isAsked(parameter) ? answers.shift()! : null));
     }
+    const values: LispValue[] = [];
+    for (const parameter of parameters) values.push(await this.readArgument(parameter));
     return values;
   }
 
-  registerParameterReader(kind: ParameterKind, reader: ParameterReader): void {
-    this.parameterReaders.set(kind, reader);
+  registerQuestion(kind: ParameterKind, question: QuestionOfKind): void {
+    this.questions.set(kind, question);
+  }
+
+  registeredQuestion(kind: ParameterKind): QuestionOfKind | undefined {
+    return this.questions.get(kind);
   }
 
   readParameter(parameter: Parameter): Promise<LispValue> {
-    const reader = this.parameterReaders.get(parameter.kind);
-    return reader ? reader(parameter, this) : readWithDefaultReader(parameter, this);
+    return readOnTheSheet(parameter, this);
+  }
+
+  async readForm(title: string, parameters: readonly Parameter[]): Promise<LispValue[]> {
+    for (const { name, kind, rest } of parameters) {
+      if (kind === "key") throw new LispError("error", `A form cannot ask for a key: ${name}`);
+      if (rest) throw new LispError("error", `A form cannot ask for the rest: ${name}`);
+    }
+    const questions = parameters.map((parameter) => formQuestionOf(parameter, this));
+    return this.minibuffer.readForm(title, questions);
   }
 
   message(text: string): void {
@@ -372,10 +387,9 @@ export class KernelEditor implements Editor, ReaderEditor {
   }
 
   private async readArgument(parameter: Parameter): Promise<LispValue> {
-    if (!parameter.optional) return this.readParameter(parameter);
-    if (parameter.prompt === undefined) return null;
+    if (!isAsked(parameter)) return null;
     const value = await this.readParameter(parameter);
-    return value === "" ? null : value;
+    return parameter.optional && value === "" ? null : value;
   }
 
   private saveSession(): void {
@@ -416,6 +430,15 @@ export class KernelEditor implements Editor, ReaderEditor {
       },
     });
   }
+}
+
+function parametersBeforeTheRest(parameters: readonly Parameter[]): readonly Parameter[] {
+  const rest = parameters.findIndex((parameter) => parameter.rest);
+  return rest === -1 ? parameters : parameters.slice(0, rest);
+}
+
+function isAsked({ optional, prompt }: Parameter): boolean {
+  return !optional || prompt !== undefined;
 }
 
 export function callableOf(value: LispValue): LispFunction | string {

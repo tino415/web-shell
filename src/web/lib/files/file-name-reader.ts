@@ -1,5 +1,5 @@
 import type { BrowsedEntry } from "../../../shared/files";
-import type { Candidate, CompletionSource, ParameterReader } from "../kernel/contract";
+import type { Candidate, CompletionSource, QuestionOfKind } from "../kernel/contract";
 import { promptOf } from "../kernel/parameter-readers";
 import { MachineError, type MachineClient, type MachineErrorCode } from "../machine/client";
 import { splitMachine } from "../machine/machine-path";
@@ -11,16 +11,20 @@ import { resolvePathFrom, startsAtHome } from "./resolve-path";
 export function fileNameReader(
   machine: MachineClient,
   knownHome: () => string | undefined,
-): ParameterReader {
-  return async (parameter, editor) => {
+): QuestionOfKind {
+  return (parameter, editor) => {
     const base = editor.current?.directory ?? "~";
-    const text = await editor.minibuffer.read({
-      prompt: promptOf(parameter),
-      initial: folderForMinibuffer(base, knownHome()),
-      completion: fileNameCompletion(machine, base),
-    });
-    if (text === "" && parameter.optional) return text;
-    return text.startsWith("/") || startsAtHome(text) ? text : joinPath(base, text);
+    return {
+      request: {
+        prompt: promptOf(parameter),
+        initial: folderForMinibuffer(base, knownHome()),
+        completion: fileNameCompletion(machine, base),
+      },
+      valueOf: (text) => {
+        if (text === "" && parameter.optional) return text;
+        return text.startsWith("/") || startsAtHome(text) ? text : joinPath(base, text);
+      },
+    };
   };
 }
 

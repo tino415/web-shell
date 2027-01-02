@@ -38,8 +38,9 @@ export interface Editor {
     name: string,
     args?: readonly LispValue[],
   ): Promise<void>;
-  registerParameterReader(kind: ParameterKind, reader: ParameterReader): void;
+  registerQuestion(kind: ParameterKind, question: QuestionOfKind): void;
   readParameter(parameter: Parameter): Promise<LispValue>;
+  readForm(title: string, parameters: readonly Parameter[]): Promise<LispValue[]>;
 
   readonly minibuffer: Minibuffer;
 
@@ -143,17 +144,51 @@ export interface PrefixChoice {
   isPrefix: boolean;
 }
 
-export type ParameterReader = (parameter: Parameter, editor: Editor) => Promise<LispValue>;
+export type QuestionOfKind = (parameter: Parameter, editor: Editor) => TextQuestion;
+
+export interface TextQuestion {
+  readonly request: MinibufferRequest;
+  valueOf(text: string): LispValue;
+}
 
 export interface Minibuffer {
   readonly active: ActiveMinibuffer | undefined;
+  readonly form: ActiveForm | undefined;
   read(request: MinibufferRequest): Promise<string>;
+  readForm(title: string, questions: readonly FormQuestion[]): Promise<LispValue[]>;
   setInput(text: string): void;
   moveSelection(delta: number): void;
   complete(): void;
   accept(): void;
   pick(candidate: Candidate): void;
   quit(): void;
+  useField(index: number): void;
+  useTheFieldBefore(): void;
+  pressButton(index: number, value: string): void;
+  unfold(): void;
+  run(): void;
+}
+
+export interface FormQuestion extends TextQuestion {
+  readonly label: string;
+  readonly optional: boolean;
+  readonly buttons?: readonly Candidate[];
+}
+
+export interface ActiveForm {
+  readonly title: string;
+  readonly fields: readonly FormField[];
+  readonly inUse: number;
+  readonly folded: boolean;
+  readonly canRun: boolean;
+}
+
+export interface FormField {
+  readonly label: string;
+  readonly optional: boolean;
+  readonly input: string;
+  readonly buttons?: readonly Candidate[];
+  readonly wrong?: string;
 }
 
 export interface MinibufferRequest {

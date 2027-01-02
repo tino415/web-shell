@@ -143,6 +143,11 @@ export function createFakeEditor(): FakeEditor {
       if (answer === undefined) throw new LispError("quit", "Quit");
       return answer;
     },
+    readForm: async (_title: string, parameters: readonly Parameter[]) => {
+      fake.prompts.push(...parameters.map(({ prompt, name }) => prompt ?? name));
+      if (fake.parameterAnswers.length === 0) throw new LispError("quit", "Quit");
+      return fake.parameterAnswers.splice(0, parameters.length);
+    },
     message: (text: string) => fake.messages.push(text),
     report: (error: unknown) => fake.reports.push(error),
     clearEcho: () => (fake.echoClears += 1),

@@ -178,6 +178,7 @@ describe("reading the parameters of a command", () => {
       "my-helper",
     ]);
     editor.minibuffer.accept();
+    expect(editor.minibuffer.form?.inUse).toBe(1);
     await answer(editor, "my-setting");
     await running;
     expect(await evaluate(editor, "(equal got '(my-helper my-setting))")).toBe(true);
@@ -224,6 +225,7 @@ describe("reading the parameters of a command", () => {
     await defineRecorder(editor, "(a string) &optional (b string)");
     const running = editor.runCommand("record");
     await answer(editor, "x");
+    expect(editor.minibuffer.form?.fields[1]).toMatchObject({ label: "B", optional: true });
     await answer(editor, "");
     await running;
     expect(await evaluate(editor, '(equal got \'("x" nil))')).toBe(true);
@@ -261,11 +263,18 @@ describe("reading the parameters of a command", () => {
     await running;
   });
 
-  it("uses a registered reader for its kind", async () => {
+  it("asks a registered question for its kind", async () => {
     const editor = createEditor();
-    editor.registerParameterReader("file", async (parameter) => `picked for ${parameter.name}`);
+    editor.registerQuestion("file", ({ name }) => ({
+      request: { prompt: `Pick ${name}: ` },
+      valueOf: (text) => `${text} for ${name}`,
+    }));
     await defineRecorder(editor, "(target file)");
-    await editor.runCommand("record");
+    const running = editor.runCommand("record");
+    await minibufferOpens(editor);
+    expect(editor.minibuffer.active?.prompt).toBe("Pick target: ");
+    await answer(editor, "picked");
+    await running;
     expect(await evaluate(editor, "(car got)")).toBe("picked for target");
   });
 });

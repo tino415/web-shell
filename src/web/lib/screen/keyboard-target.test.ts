@@ -27,13 +27,25 @@ describe("Enter on a focused button", () => {
   });
 });
 
+describe("Enter in a field", () => {
+  afterEach(() => document.body.replaceChildren());
+
+  it.each(["minibuffer", "form"])("goes to the keys of the %s", (sheet) => {
+    expect(belongsTo("input", `<div data-testid="${sheet}"><input></div>`)).toBe(false);
+  });
+});
+
 function inBuffer(html: string): string {
   return `<div data-testid="buffer-host">${html}</div>`;
 }
 
 function belongsToTheButton(html: string): boolean {
+  return belongsTo("button", html);
+}
+
+function belongsTo(selector: string, html: string): boolean {
   document.body.innerHTML = html;
   const event = new KeyboardEvent("keydown", { key: "Enter", bubbles: true });
-  document.querySelector("button")!.dispatchEvent(event);
+  document.querySelector(selector)!.dispatchEvent(event);
   return belongsToFocusedControl(event);
 }

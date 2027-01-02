@@ -14,6 +14,7 @@
   import type { SlideList } from "../picker/slide-list";
   import BufferHost from "../screen/BufferHost.svelte";
   import EchoArea from "../screen/EchoArea.svelte";
+  import FormSheet from "../screen/FormSheet.svelte";
   import { belongsToFocusedControl } from "../screen/keyboard-target";
   import KeyRow from "../screen/KeyRow.svelte";
   import MinibufferSheet from "../screen/MinibufferSheet.svelte";
@@ -353,7 +354,9 @@
         {#if echoOverTheSheet}
           <EchoArea {editor} />
         {/if}
-        {#if editor.minibuffer.active}
+        {#if editor.minibuffer.form && editor.minibuffer.active}
+          <FormSheet {editor} form={editor.minibuffer.form} active={editor.minibuffer.active} />
+        {:else if editor.minibuffer.active}
           <MinibufferSheet {editor} active={editor.minibuffer.active} />
         {/if}
         {#if editor.keys.pending.length > 0}

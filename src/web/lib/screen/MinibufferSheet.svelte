@@ -6,6 +6,8 @@
   import { candidatesSwiped } from "../swipe/name-words";
   import { recallSheetBody, rememberSheetBody } from "../swipe/panel-body";
   import SwipeBoard from "../swipe/SwipeBoard.svelte";
+  import AnswerInput from "./AnswerInput.svelte";
+  import CandidateList from "./CandidateList.svelte";
   import { keepFocus } from "./keep-focus";
 
   interface Props {
@@ -35,7 +37,6 @@
   let input: HTMLInputElement | undefined = $state();
   let list: HTMLElement | undefined = $state();
   let wordsRow: HTMLElement | undefined = $state();
-  let typed: string | undefined;
   let body = $state(recallSheetBody(globalThis.matchMedia?.bind(globalThis)));
   let keysArePutAway = $state(false);
   let keysAreAskedFor = $state(false);
@@ -70,10 +71,6 @@
 
   $effect(() => startAtTheFirstName(value));
 
-  $effect(() => {
-    if (input && value !== typed) input.scrollLeft = input.scrollWidth;
-  });
-
   function showTheMarkedName(index: number, _besideTheKeys: boolean) {
     const row = list?.querySelectorAll<HTMLElement>(".candidate")[index];
     row?.scrollIntoView?.({ block: "nearest" });
@@ -84,11 +81,6 @@
       if (list) list.scrollTop = 0;
       if (wordsRow) wordsRow.scrollLeft = 0;
     });
-  }
-
-  function type(text: string) {
-    typed = text;
-    fillIn(text);
   }
 
   function fillIn(text: string) {
@@ -163,40 +155,22 @@
 
 <section class="sheet" data-testid="minibuffer" aria-label={active.prompt}>
   {#if active.candidates.length > 0}
-    <ul class="candidates" bind:this={list} role="listbox" aria-label="Candidates">
-      {#each active.candidates as candidate, index (index)}
-        <li
-          class="candidate"
-          role="option"
-          aria-selected={index === marked}
-          onpointerdown={keepFocus}
-          onclick={() => editor.minibuffer.pick(candidate)}
-          onkeydown={() => undefined}
-        >
-          <span class="value">{wordsOf(candidate)}</span>
-          {#if candidate.detail}
-            <span class="detail">{candidate.detail}</span>
-          {/if}
-        </li>
-      {/each}
-    </ul>
+    <CandidateList
+      bind:list
+      candidates={active.candidates}
+      {marked}
+      onPick={(candidate) => editor.minibuffer.pick(candidate)}
+    />
   {/if}
   <div class="prompt-line">
     <label class="prompt-and-field">
       <span class="prompt">{active.prompt}</span>
-      <input
-        bind:this={input}
-        class="input"
+      <AnswerInput
+        bind:input
         data-testid="minibuffer-input"
-        type="text"
         {value}
         inputmode={showsKeys ? "none" : undefined}
-        autocapitalize="off"
-        autocomplete="off"
-        spellcheck="false"
-        {...{ autocorrect: "off" }}
-        enterkeyhint="go"
-        oninput={(event) => type(event.currentTarget.value)}
+        onType={fillIn}
       />
     </label>
     {#if offersKeys}
@@ -302,24 +276,6 @@
     overflow-wrap: anywhere;
   }
 
-  .input {
-    flex: 1 1 50%;
-    min-inline-size: 0;
-    min-block-size: var(--size-tap);
-    padding: 0 var(--space-2);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius);
-    background: var(--color-bg);
-    color: var(--color-text);
-    font-family: var(--font-mono);
-    font-size: 1rem;
-  }
-
-  .input:focus {
-    outline: 2px solid var(--color-accent);
-    outline-offset: -1px;
-  }
-
   .body-switch {
     flex: none;
     min-block-size: var(--size-tap);
@@ -376,54 +332,6 @@
   .says {
     color: var(--color-muted);
     font-size: 0.8125em;
-  }
-
-  .candidates {
-    display: flex;
-    flex: 1 1 auto;
-    flex-direction: column-reverse;
-    min-block-size: 0;
-    margin: 0;
-    padding: 0;
-    overflow-y: auto;
-    list-style: none;
-  }
-
-  .candidate {
-    display: flex;
-    flex: none;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: var(--space-3);
-    min-block-size: var(--size-tap);
-    padding: var(--space-2) var(--space-3);
-    border-block-end: 1px solid var(--color-border);
-    cursor: pointer;
-  }
-
-  .candidate[aria-selected="true"] {
-    background: var(--color-raised);
-    box-shadow: inset 3px 0 0 var(--color-accent);
-  }
-
-  .value {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .value:not(:last-child) {
-    flex: none;
-    max-inline-size: 75%;
-  }
-
-  .detail {
-    flex: 0 1 auto;
-    color: var(--color-muted);
-    font-size: 0.8125rem;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   .actions {
