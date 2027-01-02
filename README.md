@@ -204,6 +204,17 @@ questions one after another. `(read-form "New note" '((title string "Title: ")
 (folder directory "In folder: ")))` opens a form from inside a command and returns
 the answers as a property list, read with `(plist-get answers :title)`.
 
+`(show-list "Branches" rows)` opens a list of your own. A row is a property list with
+`:title`, and `:detail`, `:keys` and `:command` or `:action` where it has them.
+Options behind the rows make it work as Buffers does. `:fields '((:changed "Last
+commit") (:ahead "Ahead" number))` names the values each row carries beside its title,
+`:sort :ahead` the field the list opens sorted by, and `:open 'switch-to-branch` what a
+tap on a row calls with its title. `:actions '(("Delete" delete-branches))` puts a box
+on each row, and Delete then calls `delete-branches` with the list of marked titles, so
+two rows of one list need two titles. `rows` can also be the name of a function that
+returns the rows. Refresh calls it again, and so does the end of an action, which takes
+the deleted rows off the list.
+
 Menu, Show messages also lists the commands that ran, between what the app said, newest last. Each
 has the key, button or command that started it and the file it comes from. A line that one of
 your commands sent to a shell stands under it, also the lines of `shell-lines`, which no shell

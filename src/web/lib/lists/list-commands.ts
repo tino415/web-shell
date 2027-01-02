@@ -1,6 +1,7 @@
 import type { Buffer, Editor } from "../kernel/contract";
 import { completionFrom } from "../kernel/completion";
 import { currentNameOf } from "../kernel/former-names";
+import { keywordOptions, rest } from "../kernel/natives/arguments";
 import type { NativeFunction, Parameter } from "../lisp/contract";
 import { isLispFunction, isSymbol, list as lispList, type LispValue } from "../lisp/values";
 import {
@@ -12,7 +13,7 @@ import {
   modeRows,
 } from "./help-rows";
 import { calledFrom } from "./called-from";
-import { rowsOfLisp } from "./lisp-rows";
+import { listOfLisp } from "./lisp-rows";
 import type { ListContent, ListOrder, ListRow, ListSpec } from "./list-content.svelte";
 import { listContentOf, openList, runRow } from "./open-list";
 
@@ -25,14 +26,16 @@ export function defineListCommands(editor: Editor): void {
   for (const command of listModeCommands(editor)) defineCommand(editor, command);
   editor.lisp.defineFunction({
     name: "show-list",
-    doc: "Show the rows, property lists with :title, :detail, :keys and :command or :action, in a list buffer of that name.",
+    doc: "Show the rows, property lists with :title, :detail, :keys and :command or :action, in a list buffer of that name. OPTIONS are :fields, a list of (keyword label kind) for values the rows carry, :sort, the field the list opens sorted by, :open, a command or function run with a tapped row's title, and :actions, pairs of a label and a command or function run with the marked titles. ROWS can be a function that returns the rows, called again at each refresh and after each action.",
     parameters: [
       { name: "name", kind: "string" },
       { name: "rows", kind: "expression" },
+      rest("options"),
     ],
-    run: async (name, rows) => {
+    run: async (name, rows, ...options) => {
       const title = String(name);
-      await openList(editor, title, { title, rows: () => rowsOfLisp(editor, rows ?? null) });
+      const list = listOfLisp(editor, rows ?? null, keywordOptions(options));
+      await openList(editor, title, { title, ...list });
     },
   });
 }
