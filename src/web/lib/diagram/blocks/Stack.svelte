@@ -18,7 +18,9 @@
     <Block {controller} {step} />
   {/each}
   {#if canAdd}
-    <button class="add" data-testid="add-step" onclick={addAtEnd}>Add step</button>
+    <button class="add" data-testid="add-step" aria-label="Add step" onclick={addAtEnd}>
+      + step
+    </button>
   {/if}
 </div>
 
@@ -26,19 +28,19 @@
   .stack {
     display: flex;
     flex-direction: column;
+    gap: var(--space-1);
     min-width: 0;
   }
 
   .add {
     align-self: flex-start;
-    min-height: var(--size-tap);
+    min-height: var(--field-zone);
     min-width: var(--size-tap);
-    margin-top: var(--space-1);
-    padding: 0 var(--space-3);
-    border: 1px dashed var(--color-border);
-    border-radius: var(--radius);
+    padding: 0 var(--space-2);
+    border: none;
     background: transparent;
-    color: var(--color-muted);
+    color: inherit;
     font: inherit;
+    font-size: 0.8125rem;
   }
 </style>

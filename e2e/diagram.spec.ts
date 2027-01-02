@@ -48,6 +48,21 @@ const twoCommands = `(defcommand greet ()
 (add-to-list 'touch-row 'greet)
 `;
 
+const example = readFileSync("src/web/lib/shell/init-example.lisp", "utf8");
+
+const fieldsOfEveryShape = `(defcommand report (folder)
+  (shell-run "df -h")
+  (setq n 1)
+  (when folder
+    (message "a folder of the shell" folder)
+    (if (file-exists-p "notes") (message "one") (message "two")))
+  '("words that are kept"
+     "as text"
+     "on four"
+     "lines")
+  (shell-run "a line that leaves no room" folder "for the fields beside it"))
+`;
+
 const missingBracket = `(defcommand broken ()
   :label "Broken"
   (shell-run "echo mended")
@@ -261,6 +276,44 @@ test("Every button of the bar lies under the diagram", async ({ shell }) => {
   }
 });
 
+test.describe("on a phone's screen", () => {
+  test.use({ viewport: { width: 412, height: 839 } });
+
+  test("the heads of all three commands of the example are in view", async ({ shell }) => {
+    writeInitFile(example);
+    await openInitFile(shell);
+    await expect(diagram(shell)).toHaveAttribute("data-style", "flow");
+    await expect(definitions(shell)).toHaveCount(3);
+    expect(await diagram(shell).evaluate(({ scrollTop }) => scrollTop)).toBe(0);
+    for (const name of ["disk-space", "find-text", "switch-branch"])
+      await expect(heading(shell, name)).toBeInViewport({ ratio: 1 });
+    await screenshot(shell, "diagram-example-flow");
+  });
+
+  test("a field takes a tap above and under its drawn edge", async ({ shell }) => {
+    writeInitFile(fieldsOfEveryShape);
+    await openInitFile(shell);
+    const zones = [
+      { style: "flow", height: 44, above: 6 },
+      { style: "blocks", height: 36, above: 3 },
+    ];
+    for (const { style, height, above } of zones) {
+      await expect(diagram(shell)).toHaveAttribute("data-style", style);
+      const fields = await shell.getByTestId("slot").all();
+      expect(fields.length).toBeGreaterThan(5);
+      for (const field of fields) await expectTheZone(field, height);
+      await expectTheWordsInside(shell.getByTestId("step").filter({ hasText: "on four" }));
+
+      const field = shell.locator('[data-step="shell-run"]').getByTestId("slot").first();
+      await tapAbove(field.getByTestId("slot-drawn"), above);
+      await expect(question(shell)).toContainText("Line:");
+      await expect(shell.getByTestId("minibuffer-input")).toHaveValue("df -h");
+      await shell.getByTestId("minibuffer-quit").click();
+      await pressInRow(shell, "switch-diagram-style");
+    }
+  });
+});
+
 test.describe("the lists of the app", () => {
   test.skip(({ isMobile }) => !isMobile, "one project opens each of them");
 
@@ -309,6 +362,38 @@ test.describe("the lists of the app", () => {
     await screenshot(shell, "diagram-in-the-prefix-sheet");
   });
 });
+
+async function expectTheZone(field: Locator, height: number): Promise<void> {
+  await field.scrollIntoViewIfNeeded();
+  const zone = (await field.boundingBox())!;
+  expect(zone.height).toBeCloseTo(height, 1);
+  expect(zone.width).toBeGreaterThanOrEqual(44);
+  expect((await field.getByTestId("slot-drawn").boundingBox())!.height).toBeCloseTo(28, 1);
+  expect(await field.evaluate(takesTheTapsInItsZone)).toBe(true);
+}
+
+async function expectTheWordsInside(step: Locator): Promise<void> {
+  const card = await edgesOf(step);
+  const words = await edgesOf(step.locator("code"));
+  expect(words.bottom - words.top).toBeGreaterThan(44);
+  expect(words.top).toBeGreaterThan(card.top + 4);
+  expect(words.bottom).toBeLessThan(card.bottom - 4);
+}
+
+function takesTheTapsInItsZone(field: Element): boolean {
+  const { left, width, top, bottom } = field.getBoundingClientRect();
+  return [top + 1, bottom - 1].every((y) =>
+    field.contains(document.elementFromPoint(left + width / 2, y)),
+  );
+}
+
+async function tapAbove(drawn: Locator, distance: number): Promise<void> {
+  await drawn.scrollIntoViewIfNeeded();
+  const { x, y, width } = (await drawn.boundingBox())!;
+  const [across, down] = [x + width / 2, y - distance];
+  if (test.info().project.use.hasTouch) await drawn.page().touchscreen.tap(across, down);
+  else await drawn.page().mouse.click(across, down);
+}
 
 async function expectTheRowToStartWith(page: Page, ...labels: string[]): Promise<void> {
   for (const [index, label] of labels.entries())

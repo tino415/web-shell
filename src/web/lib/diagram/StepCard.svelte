@@ -1,5 +1,6 @@
 <script lang="ts">
   import { act } from "./act";
+  import { edgeColor } from "./blocks/edges";
   import { spanKey, type Slot, type Step } from "./diagram";
   import type { DiagramController } from "./diagram-controller.svelte";
   import { shownSectionLabel } from "./section-label";
@@ -7,7 +8,11 @@
   import StepCard from "./StepCard.svelte";
   import StepList from "./StepList.svelte";
 
-  let { controller, step }: { controller: DiagramController; step: Step } = $props();
+  let {
+    controller,
+    step,
+    inField = false,
+  }: { controller: DiagramController; step: Step; inField?: boolean } = $props();
 
   const selected = $derived(controller.isSelected(step));
 
@@ -18,20 +23,21 @@
   }
 </script>
 
-{#snippet slotRow(slots: Slot[])}
-  {#if slots.length > 0}
-    <div class="slots">
-      {#each slots as slot (spanKey(slot))}
-        <SlotChip {controller} {slot} />
-      {/each}
-    </div>
-    {#each openedCalls(slots) as call (spanKey(call))}
-      <div class="opened"><StepCard {controller} step={call} /></div>
-    {/each}
-  {/if}
+{#snippet fields(slots: Slot[])}
+  {#each slots as slot (spanKey(slot))}
+    <SlotChip {controller} {slot} />
+  {/each}
+  {#each openedCalls(slots) as call (spanKey(call))}
+    <div class="under"><StepCard {controller} step={call} inField /></div>
+  {/each}
 {/snippet}
 
-<div class={["step", { selected }]} data-testid="step" data-step={step.head}>
+<div
+  class={["step", { selected }]}
+  style:--edge={edgeColor(step.type, inField)}
+  data-testid="step"
+  data-step={step.head}
+>
   <button
     class="head"
     aria-pressed={selected}
@@ -43,31 +49,35 @@
       <span class="title">{step.title}</span>
     {/if}
   </button>
-  {@render slotRow(step.slots)}
+  {@render fields(step.slots)}
   {#each step.sections as section, index (index)}
-    <div class="section">
-      {#if shownSectionLabel(step, section)}<span class="label">
-          {shownSectionLabel(step, section)}
-        </span>{/if}
-      {@render slotRow(section.slots)}
-      <StepList {controller} body={section.body} />
-    </div>
+    {#if shownSectionLabel(step, section)}<span class="label">
+        {shownSectionLabel(step, section)}
+      </span>{/if}
+    {@render fields(section.slots)}
+    <div class="under"><StepList {controller} body={section.body} /></div>
   {/each}
 </div>
 
 <style>
   .step {
+    --zone-reach: calc((var(--size-tap) - var(--size-field)) / 2);
     display: flex;
-    flex-direction: column;
-    gap: var(--space-1);
-    padding: var(--space-2);
+    flex-wrap: wrap;
+    align-items: center;
+    gap: calc(2 * var(--zone-reach)) 6px;
+    min-width: 0;
+    padding: 6px var(--space-2);
     border: 1px solid var(--color-border);
+    border-left: 3px solid var(--edge);
     border-radius: var(--radius);
     background: var(--color-surface);
   }
 
   .step.selected {
-    border-color: var(--color-accent);
+    border-block-color: var(--color-accent);
+    border-right-color: var(--color-accent);
+    box-shadow: 0 0 0 1px var(--color-accent);
   }
 
   .head {
@@ -75,7 +85,9 @@
     align-items: center;
     min-height: var(--size-tap);
     min-width: var(--size-tap);
-    padding: 0;
+    max-width: 100%;
+    margin-block: calc(-1 * var(--zone-reach));
+    padding: var(--zone-reach) 0;
     border: none;
     background: transparent;
     color: var(--color-text);
@@ -85,6 +97,7 @@
 
   .title {
     font-weight: 600;
+    overflow-wrap: anywhere;
   }
 
   code {
@@ -97,20 +110,9 @@
     color: var(--color-muted);
   }
 
-  .slots {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-1);
-  }
-
-  .section {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-1);
-    padding-left: var(--space-3);
-  }
-
-  .opened {
-    padding-left: var(--space-3);
+  .under {
+    flex: 0 0 100%;
+    min-width: 0;
+    margin-top: calc(-1 * var(--zone-reach));
   }
 </style>

@@ -45,7 +45,7 @@ export class KernelEditor implements Editor, ReaderEditor {
   readonly minibuffer = new MinibufferSheet((text) => this.echoArea.say(text));
   readonly killRing: KillRing;
   readonly keys: KeyInput;
-  readonly globalMap: Keymap;
+  private readonly globalBindings: Keymap;
   private readonly bufferList = new BufferList((error) => this.report(error));
   private readonly modes = new ModeTable(this.lisp);
   private readonly parameterReaders = new Map<ParameterKind, ParameterReader>();
@@ -70,9 +70,9 @@ export class KernelEditor implements Editor, ReaderEditor {
         if (buffer) this.bufferList.kinds.get(buffer.kind)?.receiveKey?.(buffer, stroke);
       },
     });
-    this.globalMap = this.modes.defineKeymap("global-map");
-    this.globalMap.bindKeymap("C-x", this.modes.defineKeymap("ctl-x-map"));
-    this.globalMap.bindKeymap("C-h", this.modes.defineKeymap("help-map"));
+    this.globalBindings = this.modes.defineKeymap("global-map");
+    this.globalBindings.bindKeymap("C-x", this.modes.defineKeymap("ctl-x-map"));
+    this.globalBindings.bindKeymap("C-h", this.modes.defineKeymap("help-map"));
     this.modes.defineKeymap("minibuffer-map");
     this.lisp.onDefinitionsChanged(() => (this.definitionsVersion += 1));
     this.defineEditorVariables();
@@ -104,6 +104,11 @@ export class KernelEditor implements Editor, ReaderEditor {
 
   get messages(): readonly string[] {
     return this.echoArea.messages;
+  }
+
+  get globalMap(): Keymap {
+    void this.modes.keymapVersion;
+    return this.globalBindings;
   }
 
   get touchRow(): readonly TouchButton[] {

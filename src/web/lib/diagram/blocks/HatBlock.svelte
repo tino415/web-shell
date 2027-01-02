@@ -21,22 +21,25 @@
   .definition {
     display: flex;
     flex-direction: column;
+    gap: var(--space-1);
     min-width: 0;
+    padding: 7px;
+    border-radius: 12px;
+    background: var(--color-diagram-definition);
+    color: var(--color-diagram-on-fill);
+  }
+
+  .definition :global(:focus-visible) {
+    outline-color: var(--color-diagram-on-fill);
+  }
+
+  .definition.selected {
+    box-shadow: var(--block-ring);
   }
 
   .hat {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-    padding: var(--space-2) var(--space-3);
-    border: 1px solid var(--color-border);
-    border-top: var(--space-1) solid var(--color-accent);
-    border-radius: var(--space-4) var(--space-4) 0 0;
-    background: var(--color-surface);
-  }
-
-  .definition.selected .hat {
-    outline: 2px solid var(--color-accent);
-    outline-offset: -2px;
+    --head-muted: currentColor;
+    --head-key: currentColor;
+    padding: 0 var(--space-1) var(--space-1);
   }
 </style>

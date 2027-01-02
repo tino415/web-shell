@@ -1,5 +1,6 @@
 import { vi } from "vitest";
 import type { Buffer, Editor } from "../kernel/contract";
+import { Keymap } from "../kernel/keymap";
 import { createInterpreter, type LispValue, type Parameter } from "../lisp";
 import { TextBuffer } from "../text/text-buffer.svelte";
 import type { DiagramStyle } from "./style";
@@ -54,6 +55,7 @@ export function fakeEditor(source: string, view = "diagram"): FakeEditor {
   } satisfies Buffer;
   const editor = {
     lisp,
+    globalMap: new Keymap("global-map"),
     current: buffer,
     minibuffer: {
       read: vi.fn(async () => {
