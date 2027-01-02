@@ -151,6 +151,10 @@ export class FakeEditor implements Editor {
     await this.runCommand(name, args);
   }
 
+  callFunction(callee: LispValue, args: readonly LispValue[]): Promise<LispValue> {
+    return this.lisp.call(callee as LispFunction, args);
+  }
+
   registerQuestion(_kind: ParameterKind, _question: QuestionOfKind): void {}
 
   async readParameter(parameter: Parameter): Promise<LispValue> {

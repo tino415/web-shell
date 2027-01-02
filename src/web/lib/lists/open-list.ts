@@ -6,7 +6,13 @@ export const listMode = "list-mode";
 
 export async function openList(editor: Editor, name: string, spec: ListSpec): Promise<void> {
   const buffer = reusableBuffer(editor, name) ?? createListBuffer(editor, name);
-  await (buffer.content as ListContent).replace(spec);
+  const content = buffer.content as ListContent;
+  try {
+    await content.replace(spec);
+  } catch (error) {
+    if (!content.isFilled) editor.kill(buffer);
+    throw error;
+  }
   editor.show(buffer);
 }
 

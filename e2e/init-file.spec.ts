@@ -147,6 +147,34 @@ test("The file runs after the login, before any shell is open", async ({ page })
   await expect(echo(page)).toHaveText("ran");
 });
 
+test("A listing of your own is sorted, marked and acted on", async ({ shell }) => {
+  await haveOwnCommand(
+    shell,
+    `(show-list "Branches"
+    '((:title "main" :changed "2 days ago" :ahead 3)
+      (:title "list-view" :changed "1 hour ago" :ahead 0)
+      (:title "small-bugs" :changed "3 weeks ago" :ahead 12))
+    :fields '((:changed "Last commit") (:ahead "Ahead" number))
+    :sort :ahead
+    :open (lambda (branch) (message "Switch to %s" branch))
+    :actions '(("Delete" (lambda (branches)
+                           (message "Delete %s" (string-join branches " and "))))))`,
+  );
+  await ownButton(shell).click();
+  const rows = shell.getByRole("listbox", { name: "Branches" }).getByRole("option");
+  await expect(rows.locator(".row-title")).toHaveText(["list-view", "main", "small-bugs"]);
+  await expect(rows.first()).toContainText("1 hour ago");
+  await rows.filter({ hasText: "main" }).locator(".row-title").click();
+  await expect(echo(shell)).toHaveText("Switch to main");
+
+  await shell.getByRole("checkbox", { name: "Mark main" }).click();
+  await shell.getByRole("checkbox", { name: "Mark list-view" }).click();
+  await screenshot(shell, "init-file-own-listing");
+  const actions = shell.getByRole("toolbar", { name: "The marked rows" });
+  await actions.getByRole("button", { name: "Delete" }).click();
+  await expect(echo(shell)).toHaveText("Delete main and list-view");
+});
+
 test.describe("a command that reads the lines a line prints", () => {
   test.skip(({ isMobile }) => !isMobile, "the swipe keys are up by themselves on a phone");
 

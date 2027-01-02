@@ -30,6 +30,7 @@ export interface ListAction {
 
 export interface ListOrder {
   label: string;
+  field?: string;
   valueIn?: (row: ListRow) => FieldValue | undefined;
 }
 
@@ -40,6 +41,7 @@ export interface ListSpec {
   rows: RowSource;
   fields?: readonly ListField[];
   givenOrder?: string;
+  sortedBy?: string;
   actions?: readonly ListAction[];
   cursorAtEnd?: boolean;
   from?: CalledFrom;
@@ -60,9 +62,11 @@ export class ListContent {
   filterIsAskedFor = $state(false);
   filterHasTheKeys = $state(false);
   from: CalledFrom | undefined;
+  isFilled = false;
   private markedIds = $state.raw<ReadonlySet<string>>(new Set());
   private source: RowSource = () => [];
   private cursorAtEnd = false;
+  private latestRefresh = 0;
 
   readonly visibleRows = $derived(
     inOrder(
@@ -91,13 +95,16 @@ export class ListContent {
   }
 
   async replace(spec: ListSpec): Promise<void> {
+    const rows = await spec.rows();
+    this.latestRefresh += 1;
+    this.isFilled = true;
     this.title = spec.title;
     this.source = spec.rows;
     this.from = spec.from;
     this.fields = spec.fields ?? [];
     this.actions = spec.actions ?? [];
     this.orders = ordersOf(spec);
-    this.sortedBy = this.orders[0]!;
+    this.sortedBy = this.orders.find(({ field }) => field === spec.sortedBy) ?? this.orders[0]!;
     this.isTurnedRound = false;
     this.cursorAtEnd = spec.cursorAtEnd ?? false;
     this.filter = "";
@@ -105,12 +112,16 @@ export class ListContent {
     this.filterHasTheKeys = false;
     this.cursor = 0;
     this.unmarkAll();
-    await this.refresh();
+    this.rows = rows;
     if (this.cursorAtEnd) this.cursor = Math.max(0, this.visibleRows.length - 1);
   }
 
   async refresh(): Promise<void> {
-    this.rows = await this.source();
+    this.latestRefresh += 1;
+    const refresh = this.latestRefresh;
+    const rows = await this.source();
+    if (refresh !== this.latestRefresh) return;
+    this.rows = rows;
     this.cursor = clamp(this.cursor, this.visibleRows.length);
     this.markedIds = new Set(this.markedRows.map(idOf));
   }
@@ -168,21 +179,34 @@ export class ListContent {
   async runOnMarked(action: ListAction): Promise<void> {
     try {
       await action.run(this.markedRows);
-    } finally {
-      await this.refresh();
+    } catch (error) {
+      await this.refresh().catch(() => undefined);
+      throw error;
     }
+    await this.refresh();
   }
 }
 
-function ordersOf({ givenOrder, fields = [] }: ListSpec): ListOrder[] {
+export function ordersOf({
+  givenOrder,
+  fields = [],
+}: Pick<ListSpec, "givenOrder" | "fields">): ListOrder[] {
   return [
     givenOrder === undefined ? asListed : { label: givenOrder },
     { label: "Name", valueIn: (row) => row.title },
-    ...fields.map(({ name, label }): ListOrder => ({
+    ...fields.map(({ name, label, kind }): ListOrder => ({
       label,
-      valueIn: (row) => row.fields?.[name],
+      field: name,
+      valueIn: ({ fields }) =>
+        kind === "number" ? numberIfItReadsAsOne(fields?.[name]) : fields?.[name],
     })),
   ];
+}
+
+function numberIfItReadsAsOne(value: FieldValue | undefined): FieldValue | undefined {
+  if (typeof value !== "string" || value.trim() === "") return value;
+  const number = Number(value);
+  return Number.isNaN(number) ? value : number;
 }
 
 function inOrder(

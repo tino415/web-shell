@@ -38,6 +38,33 @@ describe("ListContent", () => {
     expect(list.cursor).toBe(0);
   });
 
+  it("drops a slow refresh that ends after a newer one", async () => {
+    const answers: ((rows: ListRow[]) => void)[] = [];
+    const list = new ListContent();
+    const source = vi.fn<() => Promise<ListRow[]>>(
+      () => new Promise((resolve) => answers.push(resolve)),
+    );
+    source.mockResolvedValueOnce(rows("a", "b"));
+    await list.replace({ title: "T", rows: source });
+    const slow = list.refresh();
+    const newer = list.refresh();
+    answers[1]!(rows("b"));
+    answers[0]!(rows("a", "b"));
+    await Promise.all([slow, newer]);
+    expect(list.rows.map(({ title }) => title)).toEqual(["b"]);
+  });
+
+  it("says why an action failed when the refresh after it fails too", async () => {
+    const list = new ListContent();
+    const source = vi.fn<() => ListRow[]>(() => {
+      throw new Error("no rows");
+    });
+    source.mockReturnValueOnce(rows("a"));
+    await list.replace({ title: "T", rows: source });
+    const run = () => Promise.reject(new Error("half done"));
+    await expect(list.runOnMarked({ label: "Drop", run })).rejects.toThrow("half done");
+  });
+
   it("can start with the cursor on the last row", async () => {
     const list = new ListContent();
     await list.replace({ title: "T", rows: () => rows("a", "b", "c"), cursorAtEnd: true });

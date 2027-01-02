@@ -234,6 +234,15 @@ export class KernelEditor implements Editor, ReaderEditor {
     if (run && failure) this.ranLog.failed(run, failure);
   }
 
+  async callFunction(callee: LispValue, args: readonly LispValue[]): Promise<LispValue> {
+    this.runningCommands += 1;
+    try {
+      return await this.lisp.call("funcall", [callee, ...args]);
+    } finally {
+      this.runningCommands -= 1;
+    }
+  }
+
   private runFromTheUser(name: string, startedBy: CommandStart): void {
     if (this.belongsToTheOpenPrompt(name)) void this.callCommand(name);
     else void this.runCommand(name, undefined, startedBy);

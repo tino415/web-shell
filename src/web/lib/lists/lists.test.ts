@@ -2,10 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeEditor } from "../screen/fake-editor.svelte";
 import { intern, list as lispList } from "../lisp/values";
 import { createEditor } from "../kernel/start";
-import { answer, minibufferOpens } from "../kernel/test-support";
+import { answer, evaluate, minibufferOpens } from "../kernel/test-support";
 import { messageRows } from "./help-rows";
 import { listsFeature } from "./index";
 import type { ListContent } from "./list-content.svelte";
+import { runActionOnMarked, runRow } from "./open-list";
 
 async function installed() {
   const editor = new FakeEditor();
@@ -467,5 +468,208 @@ describe("listsFeature", () => {
     await shownList(editor).rows[1]?.run?.();
     expect(editor.commandsRun).toEqual([{ name: "save", args: [], startedBy: "list" }]);
     expect(editor.lisp.calls.map((call) => call.callee)).toEqual([action]);
+  });
+
+  describe("show-list", () => {
+    const branches = `
+      (show-list "Branches"
+        '((:title "main" :changed "2 days ago" :ahead 3)
+          (:title "list-view" :changed "1 hour ago" :ahead 0))
+        :fields '((:changed "Last commit") (:ahead "Ahead" number))
+        :sort :ahead
+        :open 'switch-to-branch
+        :actions '(("Delete" delete-branches)))`;
+
+    const branchCommands = `
+      (defvar opened nil)
+      (defvar deleted nil)
+      (defcommand switch-to-branch ((branch string "Branch: ")) (setq opened branch))
+      (defcommand delete-branches ((branches expression "Branches: ")) (setq deleted branches))`;
+
+    async function listing(source: string, definitions = "") {
+      const editor = createEditor();
+      await listsFeature().install(editor);
+      await evaluate(editor, definitions);
+      await evaluate(editor, source);
+      return { editor, list: editor.current!.content as ListContent };
+    }
+
+    const rowTitled = (list: ListContent, title: string) =>
+      list.rows.find((row) => row.title === title)!;
+
+    it("gives a listing its fields, its order, its tap and its action", async () => {
+      const { editor, list } = await listing(branches, branchCommands);
+      expect(list.fields).toEqual([
+        { name: ":changed", label: "Last commit" },
+        { name: ":ahead", label: "Ahead", kind: "number" },
+      ]);
+      expect(list.visibleRows.map(({ title, fields }) => ({ title, ...fields }))).toEqual([
+        { title: "list-view", ":changed": "1 hour ago", ":ahead": 0 },
+        { title: "main", ":changed": "2 days ago", ":ahead": 3 },
+      ]);
+      expect(list.sortedBy.label).toBe("Ahead");
+
+      await runRow(editor, rowTitled(list, "main"));
+      expect(editor.lisp.variable("opened")).toBe("main");
+
+      list.markEveryVisibleRow();
+      expect(list.actions.map(({ label }) => label)).toEqual(["Delete"]);
+      await runActionOnMarked(editor, list, list.actions[0]!);
+      expect(editor.lisp.variable("deleted")).toEqual(lispList("main", "list-view"));
+      expect(editor.ranLog.entries).toMatchObject([
+        { command: { name: "switch-to-branch" }, startedBy: "list" },
+        { command: { name: "delete-branches" }, startedBy: "list" },
+      ]);
+    });
+
+    it("shows a list with no options as plain rows in the order given", async () => {
+      const { list } = await listing(
+        `(show-list "Mine" '((:title "b" :detail "Second" :keys "C-c b") (:title "a" :size 3)))`,
+      );
+      expect(list.title).toBe("Mine");
+      expect(
+        list.visibleRows.map(({ title, detail, keys, run }) => ({ title, detail, keys, run })),
+      ).toEqual([
+        { title: "b", detail: "Second", keys: "C-c b", run: undefined },
+        { title: "a", detail: undefined, keys: undefined, run: undefined },
+      ]);
+      expect(list.fields).toEqual([]);
+      expect(list.actions).toEqual([]);
+      expect(list.takesMarks).toBe(false);
+      expect(list.orders.map(({ label }) => label)).toEqual(["As listed", "Name"]);
+      expect(list.sortedBy.label).toBe("As listed");
+    });
+
+    it("takes functions that are no commands, named or written in place", async () => {
+      const { editor, list } = await listing(
+        `(show-list "Mine" '((:title "a") (:title "b"))
+           :open (lambda (title) (setq got (list 'open title)))
+           :actions '(("Named" note) ("Written" (lambda (titles) (setq got (cons 'written titles))))))`,
+        "(defvar got nil) (defun note (titles) (setq got (cons 'named titles)))",
+      );
+      await runRow(editor, list.rows[1]);
+      expect(editor.lisp.variable("got")).toEqual(lispList(intern("open"), "b"));
+      list.markEveryVisibleRow();
+      await runActionOnMarked(editor, list, list.actions[0]!);
+      expect(editor.lisp.variable("got")).toEqual(lispList(intern("named"), "a", "b"));
+      await runActionOnMarked(editor, list, list.actions[1]!);
+      expect(editor.lisp.variable("got")).toEqual(lispList(intern("written"), "a", "b"));
+      expect(editor.messages).toEqual([]);
+    });
+
+    it("keeps the command or the action a row brings over the open option", async () => {
+      const { editor, list } = await listing(
+        `(show-list "Mine"
+           (list (list :title "command" :command 'own)
+                 (list :title "action" :action (lambda () (setq got 'action)))
+                 '(:title "quoted" :action (lambda () (setq got 'quoted)))
+                 '(:title "named" :action own)
+                 (list :title "neither"))
+           :open (lambda (title) (setq got title)))`,
+        "(defvar got nil) (defcommand own () (setq got 'command))",
+      );
+      const got: unknown[] = [];
+      for (const row of list.rows) {
+        await runRow(editor, row);
+        got.push(editor.lisp.variable("got"));
+      }
+      expect(got).toEqual([
+        intern("command"),
+        intern("action"),
+        intern("quoted"),
+        intern("command"),
+        "neither",
+      ]);
+    });
+
+    it("asks a function for its rows again after an action and at a refresh", async () => {
+      const { editor, list } = await listing(
+        `(show-list "Mine" 'branch-rows
+           :open 'ignore
+           :actions '(("Delete" (lambda (titles) (setq branches (delete (car titles) branches))))))`,
+        `(defvar branches '("a" "b"))
+         (defun branch-rows () (mapcar (lambda (name) (list :title name)) branches))`,
+      );
+      const titles = () => list.rows.map(({ title }) => title);
+      list.mark(list.rows[0]!);
+      await runActionOnMarked(editor, list, list.actions[0]!);
+      expect(titles()).toEqual(["b"]);
+      expect(list.markedRows).toEqual([]);
+      await evaluate(editor, `(setq branches '("c" "b"))`);
+      await editor.runCommand("refresh-list");
+      expect(titles()).toEqual(["c", "b"]);
+    });
+
+    it("opens no list when the function for its rows fails", async () => {
+      const editor = createEditor();
+      await listsFeature().install(editor);
+      const opening = evaluate(editor, `(show-list "Mine" (lambda () (error "No branches")))`);
+      await expect(opening).rejects.toThrow("No branches");
+      expect(editor.buffers).toEqual([]);
+    });
+
+    it("leaves an open list as it is when opening it again fails", async () => {
+      const { editor, list } = await listing(
+        `(show-list "Mine" '((:title "a")) :actions '(("Delete" ignore)))`,
+      );
+      list.mark(list.rows[0]!);
+      const reopening = evaluate(editor, `(show-list "Mine" (lambda () (error "No branches")))`);
+      await expect(reopening).rejects.toThrow("No branches");
+      expect(editor.current?.content).toBe(list);
+      expect(list.markedRows.map(({ title }) => title)).toEqual(["a"]);
+      expect(list.actions.map(({ label }) => label)).toEqual(["Delete"]);
+    });
+
+    it("lets Quit stop a function a tap started", async () => {
+      const { editor, list } = await listing(
+        `(show-list "Mine" '((:title "a")) :open (lambda (title) (while t)))`,
+      );
+      const running = runRow(editor, list.rows[0]);
+      expect(editor.busy).toBe(true);
+      await editor.runCommand("quit");
+      await running;
+      expect(editor.busy).toBe(false);
+      expect(editor.echo).toBe("Quit");
+    });
+
+    it("sorts numbers a line printed as numbers and shows t as a value", async () => {
+      const { list } = await listing(
+        `(show-list "Mine" '((:title "a" :load "1.5" :up t) (:title "b" :load "1.25" :up nil))
+           :fields '((:load "Load" number) (:up "Up")) :sort :load)`,
+      );
+      expect(list.visibleRows.map(({ title, fields }) => ({ title, ...fields }))).toEqual([
+        { title: "b", ":load": "1.25", ":up": undefined },
+        { title: "a", ":load": "1.5", ":up": "t" },
+      ]);
+    });
+
+    it("says that the function of an action does not exist", async () => {
+      const { editor, list } = await listing(
+        `(show-list "Mine" '((:title "a")) :actions '(("Delete" delete-it)))`,
+      );
+      list.markEveryVisibleRow();
+      await runActionOnMarked(editor, list, list.actions[0]!);
+      expect(editor.echo).toBe("Symbol's function definition is void: delete-it");
+    });
+
+    it.each([
+      [":sort :size", "The list has no field :size to sort by"],
+      [':fields \'((:size "Size" numbr))', "The kind of a field is number or left out: numbr"],
+      [':fields \'((size "Size"))', "Wrong type argument: keywordp, size"],
+      [":fields '((:size))", "Wrong type argument: stringp, nil"],
+      [":actions '((delete-it))", "Wrong type argument: stringp, delete-it"],
+      [':actions \'(("Delete" . delete-it))', "Wrong type argument: functionp, nil"],
+      [':open "switch"', 'Wrong type argument: functionp, "switch"'],
+      [':action \'(("Delete" delete-it))', "show-list has no option :action"],
+      [':fields \'((:owner "Name"))', 'The list can be sorted by one "Name" only'],
+      ["'sort :size", "Wrong type argument: keywordp, sort"],
+    ])("refuses %s and opens no list", async (options, mistake) => {
+      const editor = createEditor();
+      await listsFeature().install(editor);
+      await expect(
+        evaluate(editor, `(show-list "Mine" '((:title "a")) ${options})`),
+      ).rejects.toThrow(mistake);
+      expect(editor.buffers).toEqual([]);
+    });
   });
 });

@@ -38,6 +38,7 @@ export interface Editor {
     name: string,
     args?: readonly LispValue[],
   ): Promise<void>;
+  callFunction(callee: LispValue, args: readonly LispValue[]): Promise<LispValue>;
   registerQuestion(kind: ParameterKind, question: QuestionOfKind): void;
   readParameter(parameter: Parameter): Promise<LispValue>;
   readForm(title: string, parameters: readonly Parameter[]): Promise<LispValue[]>;
