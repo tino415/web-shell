@@ -130,6 +130,11 @@ marks it: Save and Close then act on every marked row, and Close asks once for
 all of them. `m` marks the row at the cursor, `u` takes its mark away and `U`
 takes away every mark.
 
+One thing is shown as a card: its name, its facts and the buttons that act on it.
+Describe function opens one, with Run for a command, and so does About for the one
+buffer marked in Buffers. A value in blue leads on, as a buffer's mode does to its
+keys. `g` reads the facts again and `q` closes the card.
+
 The bar is one line, at the bottom of a phone's screen, where the thumb is, and
 on top of a wide one. It is hidden on a phone while a program takes the whole
 screen. The bar names the buffer, with a dot while a file has text
@@ -218,6 +223,13 @@ on each row, and Delete then calls `delete-branches` with the list of marked tit
 two rows of one list need two titles. `rows` can also be the name of a function that
 returns the rows. Refresh calls it again, and so does the end of an action, which takes
 the deleted rows off the list.
+
+`(show-card "main" '(("Last commit" "2 days ago") ("Ahead" 3)))` opens a card of your
+own, its facts pairs of a name and a value. A value of `nil` is left out. `:kind
+"Branch"` puts a word beside the name, and `:actions '(("Delete" delete-branch))` a
+button under the facts that calls `delete-branch` with the card's name. The facts can
+also be a function that returns them: Refresh card calls it again, and so does the end
+of an action.
 
 Menu, Show messages also lists the commands that ran, between what the app said, newest last. Each
 has the key, button or command that started it and the file it comes from. A line that one of

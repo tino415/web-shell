@@ -347,7 +347,7 @@ test.describe("the lists of the app", () => {
     await openInitFile(shell);
     await runCommand(shell, "describe-function");
     await type(shell, "show-as-diagram");
-    await expect(shell.getByTestId("list-view")).toContainText("show-as-diagram");
+    await expect(shell.getByTestId("card-view")).toContainText("Show as diagram");
     await screenshot(shell, "diagram-in-describe-function");
 
     await openInitFile(shell);

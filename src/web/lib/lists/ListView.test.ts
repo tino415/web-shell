@@ -129,6 +129,17 @@ describe("ListView", () => {
     expect(screen.queryByRole("toolbar")).toBeNull();
   });
 
+  it("greys an action that needs one row unless exactly one is marked", async () => {
+    await renderList([{ title: "a" }, { title: "b" }], {
+      actions: [{ label: "About", needsOneRow: true, run: () => undefined }],
+    });
+    const isGrey = () => screen.getByRole<HTMLButtonElement>("button", { name: "About" }).disabled;
+    await fireEvent.click(screen.getByLabelText("Mark a"));
+    expect(isGrey()).toBe(false);
+    await fireEvent.click(screen.getByLabelText("Mark b"));
+    expect(isGrey()).toBe(true);
+  });
+
   it("keeps the filter on screen while it holds text, also when few rows are left", async () => {
     const many = Array.from({ length: 13 }, (_, index) => ({ title: `row ${index}` }));
     let rows: ListRow[] = many;

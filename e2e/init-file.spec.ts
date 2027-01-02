@@ -116,7 +116,7 @@ test("Messages lists a command of your own with the line it sent", async ({ shel
   await keyRow(shell).getByRole("button", { name: "Refresh" }).click();
   await expect(rows.last().locator(".row-title")).toHaveText("Refresh list");
   await disk.click();
-  await expect(shell.getByRole("listbox", { name: "disk-space" })).toContainText("init.lisp");
+  await expect(shell.getByRole("region", { name: "Disk space" })).toContainText("init.lisp");
   await keyRow(shell).getByRole("button", { name: "Close" }).click();
   await expect(disk).toBeVisible();
 });
@@ -204,6 +204,27 @@ test("A listing of your own is sorted, marked and acted on", async ({ shell }) =
   const actions = shell.getByRole("toolbar", { name: "The marked rows" });
   await actions.getByRole("button", { name: "Delete" }).click();
   await expect(echo(shell)).toHaveText("Delete main and list-view");
+});
+
+test("A card of your own keeps its facts and every button in reach on a low screen", async ({
+  shell,
+}) => {
+  const branches = Array.from({ length: 60 }, (_, index) => `branch-${index + 1}`);
+  await haveOwnCommand(
+    shell,
+    `(show-card "main"
+    '(("Last commit" . "2 days ago") ("Ahead" . 3))
+    :kind "Branch"
+    :actions '(${branches.map((branch) => `("${branch}" (lambda (from) (message "%s to ${branch}" from)))`).join(" ")}))`,
+  );
+  await ownButton(shell).click();
+  const card = shell.getByRole("region", { name: "main" });
+  await expect(card.locator("dd")).toHaveText(["2 days ago", "3"]);
+  await shell.setViewportSize({ width: shell.viewportSize()!.width, height: 360 });
+  const facts = await card.locator(".about").boundingBox();
+  expect(facts!.height).toBeGreaterThan(60);
+  await card.getByRole("button", { name: "branch-60" }).click();
+  await expect(echo(shell)).toHaveText("main to branch-60");
 });
 
 test.describe("a command that reads the lines a line prints", () => {

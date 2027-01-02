@@ -3,8 +3,10 @@ import type { Editor } from "../kernel/contract";
 import { startEditor } from "../kernel/start";
 import { FakeKind } from "../kernel/test-support";
 import { intern } from "../lisp/values";
+import type { CardContent } from "./card-content.svelte";
 import { listsFeature } from "./index";
 import type { ListContent } from "./list-content.svelte";
+import { runCardAction } from "./open-card";
 import { runRow } from "./open-list";
 
 describe("a list opened from a list", () => {
@@ -37,14 +39,24 @@ describe("a list opened from a list", () => {
     expect(killed).toEqual(["notes"]);
   });
 
-  it.each([
-    ["*Commands* of the start screen", "show-commands", [], "Run row"],
-    ["*Help* of the start screen", "describe-function", [intern("run-row")], "Run row"],
-  ])("the row Run of %s ends", async (_, command, args, row) => {
+  it.each([["*Commands* of the start screen", "show-commands", [], "Run row"]])(
+    "the row Run of %s ends",
+    async (_, command, args, row) => {
+      const editor = await editorOn();
+      await editor.runCommand(command, args);
+      const runs = stopAfterTen(editor);
+      await tap(editor, row);
+      expect(runs()).toBeLessThan(3);
+    },
+  );
+
+  it("the button Run of *Help* of the start screen ends", async () => {
     const editor = await editorOn();
-    await editor.runCommand(command, args);
+    await editor.runCommand("describe-function", [intern("run-row")]);
     const runs = stopAfterTen(editor);
-    await tap(editor, row);
+    const card = editor.current!.content as CardContent;
+    expect(card.actions.map(({ label }) => label)).toEqual(["Run"]);
+    await runCardAction(editor, card, card.actions[0]!);
     expect(runs()).toBeLessThan(3);
   });
 

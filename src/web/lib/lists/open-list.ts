@@ -34,11 +34,11 @@ export async function runActionOnMarked(
   await runUnlessRunning(editor, action, () => list.runOnMarked(action));
 }
 
-const running = new WeakSet<ListRow | ListAction>();
+const running = new WeakSet<object>();
 
-async function runUnlessRunning(
+export async function runUnlessRunning(
   editor: Editor,
-  tapped: ListRow | ListAction,
+  tapped: object,
   run: () => unknown,
 ): Promise<void> {
   if (running.has(tapped)) return;

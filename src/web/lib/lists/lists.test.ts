@@ -4,6 +4,7 @@ import { intern, list as lispList } from "../lisp/values";
 import { createEditor } from "../kernel/start";
 import { answer, evaluate, minibufferOpens } from "../kernel/test-support";
 import { messageRows } from "./help-rows";
+import type { CardContent } from "./card-content.svelte";
 import { listsFeature } from "./index";
 import type { ListContent } from "./list-content.svelte";
 import { runActionOnMarked, runRow } from "./open-list";
@@ -16,6 +17,10 @@ async function installed() {
 
 function shownList(editor: FakeEditor): ListContent {
   return editor.current?.content as ListContent;
+}
+
+function shownCard(editor: FakeEditor): CardContent {
+  return editor.current?.content as CardContent;
 }
 
 function shownRows(editor: FakeEditor) {
@@ -52,6 +57,12 @@ describe("listsFeature", () => {
       expect(native?.interactive, name).toBe(true);
       expect(native?.category, name).toBe("Help");
     }
+  });
+
+  it("registers the card kind that is not saved and its view", async () => {
+    const editor = await installed();
+    expect(listsFeature().views).toHaveProperty("card");
+    expect(editor.bufferKinds.get("card")?.saved?.(undefined as never)).toBeUndefined();
   });
 
   it("closes a list by a button no other of the row is named like", async () => {
@@ -100,7 +111,6 @@ describe("listsFeature", () => {
     ["show-keys", "*Bindings*", "Close buffer"],
     ["show-commands", "*Commands*", "Close buffer"],
     ["describe-mode", "*Mode*", "Close buffer"],
-    ["describe-function", "*Help*", "Close buffer"],
   ])("runs no row of %s once its buffer is closed", async (command, listName, title) => {
     const editor = await installed();
     editor.defineMode({ name: "text-mode", label: "Text" });
@@ -126,6 +136,18 @@ describe("listsFeature", () => {
     expect(editor.commandNames).toEqual([]);
     expect(editor.messages).toEqual(["notes.txt is closed"]);
     expect(editor.current?.name).toBe(listName);
+  });
+
+  it("does not run the described command once its buffer is closed", async () => {
+    const editor = await installed();
+    const notes = editor.createBuffer({ kind: "text", name: "notes.txt", mode: "m", content: {} });
+    editor.show(notes);
+    await editor.lisp.run("describe-function", intern("show-buffers"));
+    editor.kill(notes);
+    await shownCard(editor).actions[0]!.run();
+    expect(editor.commandNames).toEqual([]);
+    expect(editor.messages).toEqual(["notes.txt is closed"]);
+    expect(editor.current?.name).toBe("*Help*");
   });
 
   it("reuses the list buffer of the same name", async () => {
@@ -192,18 +214,15 @@ describe("listsFeature", () => {
       definedAt: { origin: "init.el", start: 0, end: 10 },
     });
     await editor.lisp.run("describe-function", intern("rename-here"));
-    expect(shownList(editor).title).toBe("rename-here");
-    expect(shownRows(editor)).toEqual([
-      { title: "command", detail: "Kind", keys: undefined },
-      {
-        title: "new-name (string), &optional force (boolean)",
-        detail: "Parameters",
-        keys: undefined,
-      },
-      { title: "Rename the file.", detail: "Documentation", keys: undefined },
-      { title: "init.el", detail: "Defined", keys: undefined },
-      { title: "Rename here", detail: "Run it", keys: undefined },
+    const card = shownCard(editor);
+    expect([card.title, card.kind]).toEqual(["Rename here", "Command"]);
+    expect(card.facts.map(({ name, value }) => [name, value])).toEqual([
+      ["Does", "Rename the file."],
+      ["Asks", "new-name (string), &optional force (boolean)"],
+      ["Keys", "None"],
+      ["Defined", "init.el"],
     ]);
+    expect(card.actions.map(({ label }) => label)).toEqual(["Run"]);
   });
 
   it("describes the current mode, its parents and their own bindings", async () => {
@@ -248,9 +267,9 @@ describe("listsFeature", () => {
     editor.show(notes);
     await editor.lisp.run("show-messages");
     await editor.lisp.run("describe-function", intern("save"));
-    const row = shownList(editor).rows.at(-1);
-    expect(row).toMatchObject({ detail: "Run it", keys: "C-x C-s" });
-    await row?.run?.();
+    const card = shownCard(editor);
+    expect(card.facts.find(({ name }) => name === "Keys")?.value).toBe("C-x C-s");
+    await card.actions[0]!.run();
     expect(editor.current).toBe(notes);
   });
 
@@ -435,8 +454,9 @@ describe("listsFeature", () => {
     list.mark(list.rows.find(({ title }) => title === "box 2")!);
     shell.name = "box";
     for (const action of list.actions) await list.runOnMarked(action);
-    expect(list.actions.map(({ label }) => label)).toEqual(["Save", "Close"]);
+    expect(list.actions.map(({ label }) => label)).toEqual(["About", "Save", "Close"]);
     expect(editor.commandsRun).toEqual([
+      { name: "describe-buffer", args: [shell], startedBy: "list" },
       { name: "save-buffers", args: [lispList(shell)], startedBy: "list" },
       { name: "close-buffers", args: [lispList(shell)], startedBy: "list" },
     ]);

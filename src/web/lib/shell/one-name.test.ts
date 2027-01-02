@@ -10,6 +10,7 @@ import { ModeTable } from "../kernel/modes.svelte";
 import { minibufferOpens } from "../kernel/test-support";
 import { intern } from "../lisp";
 import { nameAsWords } from "../lisp/shown-name";
+import type { CardContent } from "../lists/card-content.svelte";
 import type { ListContent, ListRow } from "../lists/list-content.svelte";
 import { textFeature } from "../text";
 import { createFakeMachine } from "../text/fake-machine";
@@ -142,6 +143,8 @@ const buttonTexts = {
   "load-init-file": "Load",
 };
 
+const ofTheCards = ["refresh-card", "describe-buffer"];
+
 const ofTheForm = ["previous-question"];
 
 const ofTheLines = ["shell-run", "run-again"];
@@ -149,6 +152,7 @@ const theCommands = [
   ...renamed.map(([, current]) => current),
   ...unchanged,
   ...ofTheLists,
+  ...ofTheCards,
   ...ofTheForm,
   ...ofTheLines,
 ].toSorted();
@@ -207,8 +211,8 @@ function commandsOfTheSheetAfter(prefix: string): string[] {
 }
 
 describe("one name for every command", () => {
-  it("the app defines the hundred commands of the plan and no other", () => {
-    expect(theCommands).toHaveLength(100);
+  it("the app defines the 102 commands of the plan and no other", () => {
+    expect(theCommands).toHaveLength(102);
     expect(
       commands()
         .map(({ name }) => name)
@@ -229,7 +233,7 @@ describe("one name for every command", () => {
   });
 
   it("no two commands show the same text", () => {
-    expect(new Set(commands().map(({ name }) => nameAsWords(name).toLowerCase())).size).toBe(100);
+    expect(new Set(commands().map(({ name }) => nameAsWords(name).toLowerCase())).size).toBe(102);
   });
 
   it("an old name among the first steps of the diagram keeps its place", async () => {
@@ -259,10 +263,12 @@ describe("every list shows a command by its name as words", () => {
     expect(rows.map(({ title }) => title).toSorted()).toEqual(theCommandsAsWords.toSorted());
   });
 
-  it("the Run it row of describe-function", async () => {
+  it("the card of describe-function, with its button Run", async () => {
     for (const name of theCommands) {
-      const rows = await rowsOf("describe-function", [intern(name)]);
-      expect(rows.find(({ detail }) => detail === "Run it")?.title).toBe(nameAsWords(name));
+      await editor.runCommand("describe-function", [intern(name)]);
+      const { title, actions } = editor.current!.content as CardContent;
+      expect(title).toBe(nameAsWords(name));
+      expect(actions.map(({ label }) => label)).toEqual(["Run"]);
     }
   });
 
@@ -352,7 +358,7 @@ describe("the old names", () => {
     expect(editor.lisp.variable("own-runs")).toBe(0);
   });
 
-  it("no key and no key row of the app names a command outside the hundred", () => {
+  it("no key and no key row of the app names a command outside these", () => {
     const modes = defineMode.mock.results.map(({ value }) => value as Mode);
     const keymaps = [
       ...defineKeymap.mock.results.map(({ value }) => value as Keymap),

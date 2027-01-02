@@ -1,13 +1,16 @@
 import type { Buffer, Editor, Mode } from "../kernel/contract";
+import { userError } from "../kernel/failures";
 import { bindingsAfter, whereIs, type KeyBinding, type Keymap } from "../kernel/keymap";
 import { formatKeySequence, type KeySequence } from "../kernel/keys";
-import type { LineSender, LogEntry, RanCommand, SentLine } from "../kernel/ran-log";
+import type { CommandStart, LineSender, LogEntry, RanCommand, SentLine } from "../kernel/ran-log";
 import type { FunctionDescription, Parameter } from "../lisp/contract";
-import { nameAsWords, shownNameIn } from "../lisp/shown-name";
+import { nameAsWords, shownNameIn, shownNameOf } from "../lisp/shown-name";
 import { intern } from "../lisp/values";
 import { parentOf } from "../machine/paths";
 import type { CalledFrom } from "./called-from";
+import type { CardFact, CardSpec } from "./card-content.svelte";
 import type { ListRow } from "./list-content.svelte";
+import { cardKind } from "./open-card";
 import { listKind } from "./open-list";
 
 export function bufferRows(editor: Editor): ListRow[] {
@@ -26,15 +29,20 @@ export function bufferRows(editor: Editor): ListRow[] {
 }
 
 function folderShownOf({ kind, path, directory }: Buffer): string | undefined {
-  if (kind === listKind) return undefined;
+  if (kind === listKind || kind === cardKind) return undefined;
   return path === undefined ? directory : parentOf(path);
 }
 
-function showIfOpen(editor: Editor, buffer: Buffer): boolean {
-  const open = editor.buffers.includes(buffer);
-  if (open) editor.show(buffer);
-  else editor.message(`${buffer.name} is closed`);
-  return open;
+export function showIfOpen(editor: Editor, buffer: Buffer): boolean {
+  const isOpen = isOpenOrSaysSo(editor, buffer);
+  if (isOpen) editor.show(buffer);
+  return isOpen;
+}
+
+export function isOpenOrSaysSo(editor: Editor, buffer: Buffer): boolean {
+  const isOpen = editor.buffers.includes(buffer);
+  if (!isOpen) editor.message(`${buffer.name} is closed`);
+  return isOpen;
 }
 
 export function bindingRows(editor: Editor, from: CalledFrom): ListRow[] {
@@ -56,24 +64,33 @@ export function commandListRows(editor: Editor, from: CalledFrom): ListRow[] {
     }));
 }
 
-export function functionRows(editor: Editor, name: string, from: CalledFrom): ListRow[] {
+export function functionCard(editor: Editor, name: string, from: CalledFrom): CardSpec {
+  const description = describedFunction(editor, name);
+  return {
+    title: shownNameOf(description),
+    kind: nameAsWords(description.kind),
+    facts: () => functionFacts(describedFunction(editor, name), from),
+    actions:
+      description.kind === "command"
+        ? [{ label: "Run", run: () => runFrom(editor, from, name, "card") }]
+        : [],
+    from,
+  };
+}
+
+function describedFunction(editor: Editor, name: string): FunctionDescription {
   const description = editor.lisp.describeFunction(name);
-  if (description === undefined) return [{ title: `${name} is not a function` }];
-  const rows: ListRow[] = [
-    { title: description.kind, detail: "Kind" },
-    { title: parametersText(description.parameters), detail: "Parameters" },
-    { title: description.doc || "Not documented.", detail: "Documentation" },
-    { title: definedAtText(description), detail: "Defined" },
-  ];
-  if (description.kind !== "command") return rows;
+  if (description === undefined) throw userError(`${name} is not a function`);
+  return description;
+}
+
+function functionFacts(description: FunctionDescription, from: CalledFrom): CardFact[] {
+  const keys = whereIs(from.keymaps, description.name).map(formatKeySequence);
   return [
-    ...rows,
-    {
-      title: nameAsWords(description.name),
-      detail: "Run it",
-      keys: shortestKeys(from.keymaps, description.name),
-      run: () => runFrom(editor, from, description.name),
-    },
+    { name: "Does", value: description.doc || "Not documented." },
+    { name: "Asks", value: parametersText(description.parameters) },
+    { name: "Keys", value: keys.join(", ") || "None", isCode: keys.length > 0 },
+    { name: "Defined", value: definedAtText(description) },
   ];
 }
 
@@ -160,9 +177,14 @@ function commandRow(editor: Editor, from: CalledFrom, keys: KeySequence, command
   };
 }
 
-async function runFrom(editor: Editor, from: CalledFrom, command: string): Promise<void> {
+async function runFrom(
+  editor: Editor,
+  from: CalledFrom,
+  command: string,
+  startedBy: CommandStart = "list",
+): Promise<void> {
   if (from.buffer !== undefined && !showIfOpen(editor, from.buffer)) return;
-  await editor.runCommand(command, undefined, "list");
+  await editor.runCommand(command, undefined, startedBy);
 }
 
 function shortestKeys(keymaps: readonly Keymap[], command: string): string | undefined {
@@ -184,12 +206,12 @@ function modeHeading(mode: Mode): string {
   return mode.parent === undefined ? mode.name : `${mode.name}, from ${mode.parent}`;
 }
 
-function modeLabel(editor: Editor, name: string): string {
+export function modeLabel(editor: Editor, name: string): string {
   return editor.modeNamed(name)?.label ?? name;
 }
 
 function parametersText(parameters: readonly Parameter[]): string {
-  if (parameters.length === 0) return "None";
+  if (parameters.length === 0) return "Nothing";
   return parameters.map(parameterText).join(", ");
 }
 

@@ -63,20 +63,24 @@
       {@render button("All", () => list.markEveryVisibleRow())}
       {@render button("Clear", () => list.unmarkAll())}
       {#each list.actions as action (action)}
-        {@render button(
-          action.label,
-          () => void runActionOnMarked(editor, list, action),
-          action.losesWork,
-        )}
+        {@render button(action.label, () => void runActionOnMarked(editor, list, action), {
+          losesWork: action.losesWork,
+          isGrey: action.needsOneRow && list.markedRows.length !== 1,
+        })}
       {/each}
     </div>
   {/if}
 </div>
 
-{#snippet button(label: string, onTap: () => void, losesWork = false)}
+{#snippet button(
+  label: string,
+  onTap: () => void,
+  { losesWork = false, isGrey = false }: { losesWork?: boolean; isGrey?: boolean } = {},
+)}
   <button
     type="button"
     class={{ "loses-work": losesWork }}
+    disabled={isGrey}
     onpointerdown={keepFocus}
     onclick={onTap}
   >
@@ -143,6 +147,12 @@
     font: inherit;
     font-size: 0.875rem;
     cursor: pointer;
+  }
+
+  .actions button:disabled {
+    color: var(--color-muted);
+    cursor: default;
+    opacity: 0.6;
   }
 
   .actions .loses-work {
