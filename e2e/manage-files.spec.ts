@@ -66,7 +66,7 @@ test("marked entries move to the folder one walks to, and carry the stripe there
   await tap(files.getByRole("button", { name: "Up one folder" }));
   await tap(row(files, "app, folder"));
   await expect(rows(files)).toHaveCount(3);
-  await chooseFromTheMenu(shell, "Buffers");
+  await chooseFromTheMenu(shell, "Show buffers");
   await tap(shell.getByRole("option", { name: /^\*shell\*/ }).first());
   await expect(shell.getByRole("article", { name: /^mv / })).toHaveCount(1);
 });
@@ -134,7 +134,7 @@ test("a file and a folder go together, once the question is answered", async ({ 
   await expect(rows(files)).toHaveCount(4);
   expect(namesIn("app")).toEqual(["README.md", "run.sh", "src", "todo.txt"]);
 
-  await chooseFromTheMenu(shell, "Buffers");
+  await chooseFromTheMenu(shell, "Show buffers");
   await tap(shell.getByRole("option", { name: /^\*shell\*/ }).first());
   const line = `rm -f -- ${folder}/app/notes.txt; rm -rf -- ${folder}/app/build`;
   await expect(status(block(shell, line)).getByLabel("exit 0")).toBeVisible();
@@ -208,10 +208,10 @@ test("a file with unsaved text follows its folder, and Save writes it there", as
   await tap(action(files, "Move here"));
   await expect(files.getByRole("status")).toHaveText(`Moved 2 entries to ${folder}/docs.`);
 
-  await chooseFromTheMenu(shell, "Buffers");
+  await chooseFromTheMenu(shell, "Show buffers");
   await tap(shell.getByRole("option", { name: /^a\.js/ }));
   await expect(textOf(shell)).toHaveText("unsaved app/build/a.js");
-  await tap(shell.locator('[data-command="save-buffer"]'));
+  await tap(shell.locator('[data-command="save"]'));
   await expect(shell.getByTestId("echo-area")).toHaveText(`Wrote ${folder}/docs/build/a.js`);
   expect(readFileSync(join(folder, "docs/build/a.js"), "utf8")).toBe("unsaved app/build/a.js\n");
   expect(existsSync(join(folder, "app/build"))).toBe(false);
@@ -223,7 +223,7 @@ test("a tap on a text file opens the editor, and the buffer stays in Buffers", a
   const files = await manageFilesOf(shell, "app");
   await tap(row(files, "notes.txt, file"));
   await expect(textOf(shell)).toHaveText("app/notes.txt");
-  await chooseFromTheMenu(shell, "Buffers");
+  await chooseFromTheMenu(shell, "Show buffers");
   await tap(shell.getByRole("option", { name: /^\*files\* / }));
   await expect(rows(files)).toHaveCount(6);
 });
@@ -250,7 +250,7 @@ test("the sheet's button opens its folder with nothing marked, and the menu row 
 }) => {
   const files = await manageFilesOf(shell, "app");
   await mark(files, "notes.txt", "todo.txt");
-  await chooseFromTheMenu(shell, "Buffers");
+  await chooseFromTheMenu(shell, "Show buffers");
   await chooseFromTheMenu(shell, "Manage files");
   await expect(files.getByText("2 marked")).toBeVisible();
   await expect(check(files, "notes.txt")).toBeChecked();
@@ -273,7 +273,7 @@ test("the C-x sheet of the key row opens the buffer", async ({ shell }) => {
   await expect(rows(files)).toHaveCount(6);
 });
 
-test("without a shell the buffer only looks, and New shell brings the checks", async ({
+test("without a shell the buffer only looks, and Start shell brings the checks", async ({
   shell,
 }) => {
   const files = await manageFilesOf(shell, "app");
@@ -281,7 +281,7 @@ test("without a shell the buffer only looks, and New shell brings the checks", a
   await expect(files.getByRole("status")).toHaveText(/^Changes need a shell on .+\.$/);
   await expect(files.getByRole("checkbox")).toHaveCount(0);
   await screenshot(shell, "manage-noshell");
-  await tap(files.getByRole("button", { name: "New shell" }));
+  await tap(files.getByRole("button", { name: "Start shell" }));
   await expect(files.getByRole("checkbox")).toHaveCount(6);
   await expect(files.getByRole("status")).toBeEmpty();
 });

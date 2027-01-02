@@ -23,18 +23,18 @@ describe("the keys of a diagram", () => {
     const keymap = await keymapNamed("diagram-mode-map");
     expect(keymap.lookup(parseKeySequence("f"))).toEqual({
       kind: "command",
-      command: "diagram-toggle-fold",
+      command: "toggle-fold",
     });
     expect(keymap.lookup(parseKeySequence("TAB"))).toEqual({ kind: "unbound" });
   });
 
   it.each([
-    ["lisp-mode-map", "C-c C-d", "diagram-show"],
-    ["init-file-mode-map", "C-c C-d", "diagram-show"],
-    ["diagram-mode-map", "C-c C-d", "diagram-show-text"],
-    ["diagram-mode-map", "q", "diagram-show-text"],
-    ["diagram-mode-map", "v", "diagram-cycle-style"],
-    ["diagram-mode-map", "a", "diagram-add"],
+    ["lisp-mode-map", "C-c C-d", "show-as-diagram"],
+    ["init-file-mode-map", "C-c C-d", "show-as-diagram"],
+    ["diagram-mode-map", "C-c C-d", "show-as-text"],
+    ["diagram-mode-map", "q", "show-as-text"],
+    ["diagram-mode-map", "v", "switch-diagram-style"],
+    ["diagram-mode-map", "a", "add-to-diagram"],
   ])("lead in and out: %s %s runs %s", async (map, key, command) => {
     const keymap = await keymapNamed(map);
     expect(keymap.lookup(parseKeySequence(key))).toEqual({ kind: "command", command });

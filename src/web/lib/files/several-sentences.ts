@@ -8,7 +8,7 @@ import { hasArrived, type AfterDelete, type Carrying, type Whereabouts } from ".
 
 export const markMoreLabel = "Move, copy or mark more…";
 export const manageFilesLabel = "Manage files";
-export const newShellLabel = "New shell";
+export const newShellLabel = "Start shell";
 export const keepThemLabel = "Keep them";
 export const hereLabels: Record<Carrying, string> = { move: "Move here", copy: "Copy here" };
 

@@ -31,6 +31,6 @@ export function diagramFeature({
 function putDiagramFirstInTheRowsOfLisp(editor: Editor): void {
   for (const { text } of modePairs) {
     const mode = editor.modeNamed(text)!;
-    mode.touchRow = [{ command: "diagram-show" }, ...mode.touchRow];
+    mode.touchRow = [{ command: "show-as-diagram" }, ...mode.touchRow];
   }
 }

@@ -234,11 +234,11 @@ describe("load", () => {
     expect([editor.loading, editor.busy]).toEqual([false, false]);
   });
 
-  it("ends by keyboard-quit when its source never does", async () => {
+  it("ends by quit when its source never does", async () => {
     const editor = createEditor();
     const loading = editor.load("(while t)", "init.lisp");
     await settle();
-    await editor.runCommand("keyboard-quit");
+    await editor.runCommand("quit");
     expect(await loading).toEqual({
       text: "init.lisp:1: Quit",
       line: 1,
@@ -293,16 +293,16 @@ describe("startEditor", () => {
       }),
     );
     expect(bindings).toEqual({
-      "C-g": "keyboard-quit",
-      "M-x": "execute-extended-command",
-      "C-x M-x": "execute-extended-command",
+      "C-g": "quit",
+      "M-x": "run-command",
+      "C-x M-x": "run-command",
       "C-x b": "switch-to-buffer",
-      "C-x k": "kill-buffer",
-      "C-x <left>": "previous-buffer",
-      "C-x <right>": "next-buffer",
-      "M-:": "eval-expression",
+      "C-x k": "close-buffer",
+      "C-x <left>": "switch-to-previous-buffer",
+      "C-x <right>": "switch-to-next-buffer",
+      "M-:": "evaluate-expression",
       "C-h k": "describe-key",
-      "C-h w": "where-is",
+      "C-h w": "find-key",
     });
     expect(editor.touchRow.map((button) => button.label)).toEqual([
       "ESC",

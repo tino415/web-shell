@@ -1,6 +1,8 @@
 import { printValue, type ParameterKind, type SyntaxNode, type SyntaxTree } from "../lisp";
+import { nameAsWords } from "../lisp/shown-name";
 import type { TextPatch } from "../text/contract";
-import type { Definition, DefinitionParameter, OptionField, TextField } from "./diagram";
+import type { Definition, DefinitionParameter, TextField } from "./diagram";
+import { nodesWithin } from "./nodes";
 import { insertion } from "./patches";
 import { insertAfter } from "./step-edits";
 import { columnOf, removal, whitespaceEndAfter } from "./text-layout";
@@ -18,8 +20,8 @@ export function addDefinition(tree: SyntaxTree, formText: string): TextPatch[] {
   return [insertion(source.length, `${separator}${formText}\n`)];
 }
 
-export function newCommandText(name: string, label: string): string {
-  return `(defcommand ${name} ()\n  :label ${printValue(label)})`;
+export function newCommandText(name: string): string {
+  return `(defcommand ${name} ())`;
 }
 
 export function renameDefinition(
@@ -30,32 +32,29 @@ export function renameDefinition(
   return [{ from: definition.name.start, to: definition.name.end, insert: name }];
 }
 
+export function renameCommand(
+  tree: SyntaxTree,
+  { name: { text: before }, button }: Definition,
+  name: string,
+): TextPatch[] {
+  const wordsOnTheButton =
+    button?.text === nameAsWords(before)
+      ? [{ from: button.start, to: button.end, insert: printValue(nameAsWords(name)) }]
+      : [];
+  return [...renameEverywhere(tree, before, name), ...wordsOnTheButton];
+}
+
+export function renameEverywhere(tree: SyntaxTree, before: string, name: string): TextPatch[] {
+  return tree.forms
+    .flatMap(nodesWithin)
+    .filter((node) => node.kind === "symbol" && node.name === before)
+    .map(({ start, end }) => ({ from: start, to: end, insert: name }));
+}
+
 export function setDoc(tree: SyntaxTree, definition: Definition, doc: string): TextPatch[] {
   if (definition.doc) return replaceOrRemove(tree, definition.doc, definition.doc, doc);
   if (doc === "") return [];
   return [insertInHeader(tree, definition, definition.parameterList, printValue(doc))];
-}
-
-export type DefinitionOption = "label" | "category";
-
-export function setOption(
-  tree: SyntaxTree,
-  definition: Definition,
-  option: DefinitionOption,
-  value: string,
-): TextPatch[] {
-  if (definition.head !== "defcommand")
-    throw new Error("Only a defcommand has a label and a category");
-  const existing = definition[option];
-  if (existing) return replaceOrRemove(tree, existing, wholeOption(existing), value);
-  if (value === "") return [];
-  const previous =
-    option === "category" && definition.label
-      ? nodeAt(definition, definition.label.end)
-      : definition.doc
-        ? nodeAt(definition, definition.doc.end)
-        : definition.parameterList;
-  return [insertInHeader(tree, definition, previous, `:${option} ${printValue(value)}`)];
 }
 
 export interface NewParameter {
@@ -116,10 +115,6 @@ function replaceOrRemove(
   return [{ from: field.start, to: field.end, insert: printValue(value) }];
 }
 
-function wholeOption(option: OptionField): { start: number; end: number } {
-  return { start: option.keyword.start, end: option.end };
-}
-
 function insertInHeader(
   tree: SyntaxTree,
   definition: Definition,
@@ -129,8 +124,4 @@ function insertInHeader(
   const index = definition.node.children.indexOf(previous);
   const next = definition.node.children[index + 1];
   return insertAfter(tree, previous, next, text, columnOf(tree.source, definition.start) + 2);
-}
-
-function nodeAt(definition: Definition, end: number): SyntaxNode {
-  return definition.node.children.find((child) => child.end === end) as SyntaxNode;
 }

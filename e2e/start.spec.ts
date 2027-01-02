@@ -32,17 +32,17 @@ test("The start screen opens a file, a folder, a shell and scratch", async ({ sh
   await expect(startScreen(shell).getByRole("button", { name: /^Buffers/ })).toHaveCount(0);
   await screenshot(shell, "start-screen");
 
-  await startWith(shell, "Open a file");
+  await startWith(shell, "Open file");
   await minibufferInput(shell).fill(file);
   await shell.keyboard.press("Enter");
   await expect(textOf(shell)).toHaveText("read me");
   await killBuffer(shell);
 
-  await startWith(shell, "Open a folder");
+  await startWith(shell, "Open folder");
   await expect(files(shell).locator("[aria-current=true]")).toHaveText("~");
   await files(shell).getByRole("button", { name: "Close files" }).click();
 
-  await startWith(shell, "Scratch");
+  await startWith(shell, "Open scratch");
   await expect(heading(shell)).toHaveText("*scratch*");
   await killBuffer(shell);
 
@@ -50,12 +50,12 @@ test("The start screen opens a file, a folder, a shell and scratch", async ({ sh
   await expect(output(await runLine(shell, "echo started"))).toHaveText("started");
 });
 
-test("Open a file lists the names in the home folder", async ({ shell }) => {
+test("Open file lists the names in the home folder", async ({ shell }) => {
   const folder = mkdtempSync(join(homeOfTheAccount(), "web-shell-start-"));
   writeFileSync(join(folder, "near.txt"), "close by\n");
   await closeEverySession(shell);
 
-  await startWith(shell, "Open a file");
+  await startWith(shell, "Open file");
   await expect(minibufferInput(shell)).toHaveValue("~/");
   const names = shell.getByRole("listbox", { name: "Candidates" }).getByRole("option");
   await expect(names.first()).toBeVisible();
@@ -106,13 +106,13 @@ test("Closing the last shell shows the start screen, and no shell starts", async
   await closeSettings(shell);
 });
 
-test("Open a folder walks folders and opens a file with no shell open", async ({ shell }) => {
+test("Open folder walks folders and opens a file with no shell open", async ({ shell }) => {
   const folder = mkdtempSync(join(homeOfTheAccount(), "web-shell-start-"));
   mkdirSync(join(folder, "inner"));
   writeFileSync(join(folder, "inner", "deep.txt"), "found it\n");
   await closeEverySession(shell);
 
-  await startWith(shell, "Open a folder");
+  await startWith(shell, "Open folder");
   await files(shell)
     .getByRole("button", { name: `${basename(folder)}, folder`, exact: true })
     .click();
@@ -131,8 +131,8 @@ test("The row that runs the row under the cursor ends, with no buffer open", asy
   await expect(startScreen(shell)).toBeVisible();
   await shell.keyboard.press("Control+h");
   await shell.keyboard.press("c");
-  await shell.getByRole("searchbox", { name: "Filter" }).fill("list-run-row");
-  await shell.getByRole("option", { name: "list-run-row" }).click();
+  await shell.getByRole("searchbox", { name: "Filter" }).fill("run row");
+  await shell.getByRole("option", { name: "Run row" }).click();
   await shell
     .getByRole("toolbar", { name: "Commands" })
     .getByRole("button", { name: "Close" })

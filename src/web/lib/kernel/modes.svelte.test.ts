@@ -60,13 +60,13 @@ describe("modes", () => {
     const editor = createEditor();
     await evaluate(
       editor,
-      `(define-mode 'shell-mode :label "Shell" :isolated t :touch-row '(save-buffer "TAB" "C-c"))
+      `(define-mode 'shell-mode :label "Shell" :isolated t :touch-row '(save "TAB" "C-c"))
        (define-mode 'remote-shell-mode :parent 'shell-mode)
        (define-key shell-mode-map "C-c C-c" 'interrupt)`,
     );
     const mode = editor.modeNamed("remote-shell-mode")!;
     expect(mode.isolated).toBe(true);
-    expect(mode.touchRow).toEqual([{ command: "save-buffer" }, { key: "TAB" }, { key: "C-c" }]);
+    expect(mode.touchRow).toEqual([{ command: "save" }, { key: "TAB" }, { key: "C-c" }]);
     expect(editor.modeNamed("shell-mode")?.label).toBe("Shell");
     expect(mode.keymap.lookup(["C-c", "C-c"])).toEqual({ kind: "command", command: "interrupt" });
     await expect(evaluate(editor, `(define-mode 'x-mode :touch-row '("C-x C-s"))`)).rejects.toThrow(
@@ -107,7 +107,7 @@ describe("keymaps", () => {
        (define-key my-prefix-map "a" 'alpha)
        (global-set-key "C-c p" my-prefix-map)
        (global-set-key "C-c q" 'quux)
-       (define-key ctl-x-map "C-f" 'find-file)
+       (define-key ctl-x-map "C-f" 'open-file)
        (global-set-key (kbd "C-c r") 'rho)
        (global-unset-key "C-c q")`,
     );
@@ -117,7 +117,7 @@ describe("keymaps", () => {
     });
     expect(editor.globalMap.lookup(["C-x", "C-f"])).toEqual({
       kind: "command",
-      command: "find-file",
+      command: "open-file",
     });
     expect(editor.globalMap.lookup(["C-c", "r"])).toEqual({ kind: "command", command: "rho" });
     expect(editor.globalMap.lookup(["C-c", "q"])).toEqual({ kind: "unbound" });
@@ -170,12 +170,12 @@ describe("touchRow", () => {
     const { editor, kind } = editorWithBuffers("a");
     await evaluate(
       editor,
-      `(defcommand save-buffer () :label "Save" nil)
+      `(defcommand save () :button "Disk" nil)
        (defcommand undo () nil)
-       (global-set-key "C-x C-s" 'save-buffer)
-       (global-set-key "<f2>" 'save-buffer)
-       (define-mode 'fundamental-mode :touch-row '(save-buffer "TAB"))
-       (setq touch-row '("ESC" save-buffer undo))`,
+       (global-set-key "C-x C-s" 'save)
+       (global-set-key "<f2>" 'save)
+       (define-mode 'fundamental-mode :touch-row '(save "TAB"))
+       (setq touch-row '("ESC" save undo))`,
     );
     return { editor, kind };
   }
@@ -183,10 +183,10 @@ describe("touchRow", () => {
   it("is the mode's entries then those of touch-row, without repeats", async () => {
     const { editor } = await editorWithTouchRow();
     expect(editor.touchRow).toEqual([
-      { label: "Save", keys: "<f2>", entry: { command: "save-buffer" } },
+      { label: "Disk", keys: "<f2>", entry: { command: "save" } },
       { label: "TAB", keys: "", entry: { key: "TAB" } },
       { label: "ESC", keys: "", entry: { key: "ESC" } },
-      { label: "undo", keys: "", entry: { command: "undo" } },
+      { label: "Undo", keys: "", entry: { command: "undo" } },
     ]);
   });
 
@@ -200,10 +200,10 @@ describe("touchRow", () => {
     const { editor } = await editorWithTouchRow();
     await evaluate(
       editor,
-      `(defcommand quit-here () :label "Quit" nil)
-       (global-set-key "C-g" 'keyboard-quit)
+      `(defcommand quit-here () :button "Quit" nil)
+       (global-set-key "C-g" 'quit)
        (define-key fundamental-mode-map "C-g" 'quit-here)
-       (setq touch-row '(keyboard-quit))`,
+       (setq touch-row '(quit))`,
     );
     expect(editor.touchRow.at(-1)).toEqual({
       label: "Quit",
@@ -214,7 +214,7 @@ describe("touchRow", () => {
 
   it("runs a command button and presses a key button", async () => {
     const { editor, kind } = await editorWithTouchRow();
-    await evaluate(editor, "(defvar saved 0) (defcommand save-buffer () (setq saved (1+ saved)))");
+    await evaluate(editor, "(defvar saved 0) (defcommand save () (setq saved (1+ saved)))");
     const [save, tab] = editor.touchRow;
     editor.pressTouchButton(save!);
     editor.pressTouchButton(tab!);
@@ -235,7 +235,7 @@ describe("touchRow", () => {
     flushSync();
     editor.globalMap.bind("C-/", "undo");
     flushSync();
-    await evaluate(editor, '(defcommand undo () :label "Undo" nil)');
+    await evaluate(editor, '(defcommand undo () :button "Back" nil)');
     flushSync();
     editor.current!.mode = "other-mode";
     flushSync();
@@ -245,11 +245,11 @@ describe("touchRow", () => {
     flushSync();
     stop();
     expect(rows).toEqual([
-      "Save/<f2> TAB/ ESC/ undo/",
-      "Save/<f2> TAB/ ESC/ undo/C-/",
-      "Save/<f2> TAB/ ESC/ Undo/C-/",
-      "Undo/C-/ ESC/ Save/<f2>",
-      "ESC/ Save/<f2> Undo/C-/",
+      "Disk/<f2> TAB/ ESC/ Undo/",
+      "Disk/<f2> TAB/ ESC/ Undo/C-/",
+      "Disk/<f2> TAB/ ESC/ Back/C-/",
+      "Back/C-/ ESC/ Disk/<f2>",
+      "ESC/ Disk/<f2> Back/C-/",
       "",
     ]);
   });

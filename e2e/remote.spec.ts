@@ -117,7 +117,7 @@ test.describe("a remote machine over ssh", () => {
     await tap(files.getByRole("button", { name: "Move here" }));
     await expect(files.getByRole("status")).toHaveText(`Moved 2 entries to ${folder}/docs.`);
 
-    await chooseFromTheMenu(shell, "Close this buffer");
+    await chooseFromTheMenu(shell, "Close buffer");
     const listed = await runLine(shell, "ls . ../docs");
     await expect(output(listed)).toHaveText(/^\s*\.:\s*\.\.\/docs:\s*build\s+notes\.txt\s*$/);
     expect(readdirSync(join(folder, "app"))).toEqual(["build", "notes.txt"]);
@@ -168,7 +168,7 @@ test.describe("a remote machine over ssh", () => {
     await shell.keyboard.press("Control+p");
     await shell.keyboard.press("Control+a");
     await shell.keyboard.type("not so ");
-    await shell.locator('[data-command="save-buffer"]').click();
+    await shell.locator('[data-command="save"]').click();
     await expect(shell.getByTestId("echo-area")).toHaveText(
       /^Wrote \/remote:\/tmp\/.+\/notes\.txt$/,
     );
@@ -268,7 +268,7 @@ test.describe("a remote machine over ssh", () => {
   }) => {
     await openSettings(shell);
     const unreachable = machineRow(shell, "unreachable");
-    await unreachable.getByRole("button", { name: "New session on unreachable" }).click();
+    await unreachable.getByRole("button", { name: "Start shell on unreachable" }).click();
     await expect(unreachable.getByRole("status")).toHaveText("Could not connect", {
       timeout: 20_000,
     });
@@ -316,7 +316,7 @@ test.describe("a remote machine over ssh", () => {
 async function newSessionOn(page: Page, machine: string): Promise<void> {
   await openSettings(page);
   await machineRow(page, machine)
-    .getByRole("button", { name: `New session on ${machine}` })
+    .getByRole("button", { name: `Start shell on ${machine}` })
     .click();
   await expect(settings(page)).toBeHidden({ timeout: 20_000 });
   await expect(machineInHeader(page)).toHaveText(machine);

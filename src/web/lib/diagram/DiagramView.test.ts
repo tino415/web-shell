@@ -8,7 +8,7 @@ import { DIAGRAM_STYLES, type DiagramStyle } from "./style";
 
 const PROGRAM = `(defcommand greet ()
   "Say hello."
-  (save-buffer)
+  (save)
   (when (buffer-modified-p)
     (message "hello")))
 `;
@@ -52,8 +52,8 @@ describe("the diagram view", () => {
 
   it("draws the steps of a definition", () => {
     setUp();
-    expect(screen.getByRole("heading", { name: "greet defcommand greet" })).toBeTruthy();
-    expect(heads()).toEqual(["save-buffer", "when", "message"]);
+    expect(screen.getByRole("heading", { name: "Greet defcommand" })).toBeTruthy();
+    expect(heads()).toEqual(["save", "when", "message"]);
     expect(screen.getAllByTestId("slot").map((slot) => slot.textContent?.trim())).toEqual([
       "condition (buffer-modified-p)",
       '"hello"',
@@ -76,10 +76,10 @@ describe("the diagram view", () => {
     fake.answers.push("say");
     fake.values.push("hi there");
     await fireEvent.click(screen.getAllByTestId("add-step").at(-1)!);
-    await waitFor(() => expect(heads()).toEqual(["save-buffer", "when", "message", "say"]));
+    await waitFor(() => expect(heads()).toEqual(["save", "when", "message", "say"]));
     expect(fake.text.text()).toBe(`(defcommand greet ()
   "Say hello."
-  (save-buffer)
+  (save)
   (when (buffer-modified-p)
     (message "hello"))
   (say "hi there"))
@@ -92,7 +92,7 @@ describe("the diagram view", () => {
     await fireEvent.click(titleOf(screen.getAllByTestId("step")[0]!));
     await fireEvent.click(screen.getByTestId("step-delete"));
     await waitFor(() => expect(heads()).toEqual(["when", "message"]));
-    expect(fake.text.text()).not.toContain("save-buffer");
+    expect(fake.text.text()).not.toContain("save");
   });
 
   it("removes a parameter by its chip", async () => {
@@ -111,17 +111,17 @@ describe("the diagram view", () => {
 
   it("draws the blocks and then the tree as the style cycles", async () => {
     const fake = setUp();
-    await fake.editor.lisp.call("diagram-cycle-style", []);
+    await fake.editor.lisp.call("switch-diagram-style", []);
     await waitFor(() => expect(screen.getByTestId("diagram").dataset.style).toBe("blocks"));
     const blocks = screen.getByTestId("blocks-items");
     expect(screen.getAllByTestId("definition").map((each) => blocks.contains(each))).toEqual([
       true,
     ]);
-    await fake.editor.lisp.call("diagram-cycle-style", []);
+    await fake.editor.lisp.call("switch-diagram-style", []);
     await waitFor(() => expect(screen.getByTestId("tree-items")).toBeTruthy());
     expect(screen.queryByTestId("blocks-items")).toBeNull();
-    await fake.editor.lisp.call("diagram-cycle-style", []);
-    await waitFor(() => expect(heads()).toEqual(["save-buffer", "when", "message"]));
+    await fake.editor.lisp.call("switch-diagram-style", []);
+    await waitFor(() => expect(heads()).toEqual(["save", "when", "message"]));
   });
 
   it("follows a setq of diagram-style in an evaluation", async () => {
@@ -163,7 +163,7 @@ describe("the diagram view", () => {
     fake.answers.push("defcommand", "Greet");
     await fireEvent.click(screen.getByTestId("add"));
     await waitFor(() => expect(screen.getByTestId("definition")).toBeTruthy());
-    expect(fake.text.text()).toBe('(defcommand greet ()\n  :label "Greet")\n');
+    expect(fake.text.text()).toBe("(defcommand greet ())\n");
     expect(screen.queryByText("No commands yet. Start with Add.")).toBeNull();
     expect(screen.getByTestId("rename-definition")).toBeTruthy();
   });
@@ -303,7 +303,7 @@ describe("the line between the diagram and the bar", () => {
     const button = screen.getByTestId("start-from-example");
     expect(button.textContent?.trim()).toBe("Start from the example");
     await fireEvent.click(button);
-    await waitFor(() => expect(heads()).toEqual(["save-buffer", "when", "message"]));
+    await waitFor(() => expect(heads()).toEqual(["save", "when", "message"]));
     expect(fake.text.text()).toBe(PROGRAM);
     expect(screen.queryByTestId("start-from-example")).toBeNull();
     fake.text.undo();
@@ -334,12 +334,12 @@ describe("what is selected", () => {
     "is scrolled into view once each time it changes, in the %s",
     async (style) => {
       const fake = setUp(PROGRAM, style);
-      await fake.editor.lisp.call("diagram-next-step", []);
+      await fake.editor.lisp.call("select-next-step", []);
       await waitFor(() => expect(scrolled).toHaveLength(1));
-      await fake.editor.lisp.call("diagram-next-step", []);
+      await fake.editor.lisp.call("select-next-step", []);
       await waitFor(() =>
         expect(scrolled).toEqual([
-          ["save-buffer", { block: "nearest" }],
+          ["save", { block: "nearest" }],
           ["when", { block: "nearest" }],
         ]),
       );

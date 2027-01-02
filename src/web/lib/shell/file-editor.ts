@@ -56,7 +56,7 @@ export async function installFileEditor(
     fileNameReader(onceItsMachinesAreNamed(machine, machines), () => knownHomeOf(machines)),
   );
   const waitForTheFiles = waitingFor(filesAreBack, machines.connection);
-  for (const name of ["find-file", "scratch-buffer", "edit-init-file", "load-init-file"])
+  for (const name of ["open-file", "open-scratch", "open-init-file", "load-init-file"])
     runOnceBack(editor, name, waitForTheFiles);
   editor.registerBufferKind(keepingUnsavedText(editor, machine));
   return {

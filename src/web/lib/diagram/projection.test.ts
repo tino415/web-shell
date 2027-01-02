@@ -45,7 +45,7 @@ describe("the projection", () => {
     expect(definition.head).toBe("defcommand");
     expect(definition.name.text).toBe("rename-here");
     expect(definition.doc?.text).toBe("Rename the file under the cursor.");
-    expect(definition.label?.text).toBe("Rename");
+    expect(definition.button?.text).toBe("Rename");
     expect(definition.category?.text).toBe("Files");
     expect(definition.parameters.map(({ name, kind, prompt }) => ({ name, kind, prompt }))).toEqual(
       [
@@ -120,7 +120,7 @@ describe("the projection", () => {
     interpreter.defineFunction({
       name: "copy-to",
       doc: "Copy.",
-      label: "Copy",
+      interactive: true,
       parameters: [
         { name: "source", kind: "file" },
         { name: "times", kind: "number", optional: true },
@@ -129,7 +129,7 @@ describe("the projection", () => {
       run: () => null,
     });
     const step = onlyStep('(copy-to "/a" 2 "x" "y")', (name) => interpreter.describeFunction(name));
-    expect(step.title).toBe("Copy");
+    expect(step.title).toBe("Copy to");
     expect(step.slots.map((slot) => [slot.parameter?.name, slot.parameter?.kind])).toEqual([
       ["source", "file"],
       ["times", "number"],

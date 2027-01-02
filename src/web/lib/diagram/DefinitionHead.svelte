@@ -1,5 +1,7 @@
 <script lang="ts">
   import { act } from "./act";
+  import { shownNameOf } from "../lisp/shown-name";
+  import { describeDefinition } from "./definitions";
   import type { Definition } from "./diagram";
   import type { DiagramController } from "./diagram-controller.svelte";
 
@@ -7,7 +9,7 @@
     $props();
 
   const editor = $derived(controller.editor);
-  const title = $derived(definition.label?.text ?? definition.name.text);
+  const title = $derived(shownNameOf(describeDefinition(definition)));
 </script>
 
 <h2>
@@ -18,7 +20,7 @@
     onclick={() => act(editor, () => controller.toggleSelected(definition))}
   >
     <span>{title}</span>
-    <span class="kind">{definition.head} {definition.name.text}</span>
+    <span class="kind">{definition.head}</span>
   </button>
 </h2>
 {#if controller.isOnTheKeyRow(definition)}

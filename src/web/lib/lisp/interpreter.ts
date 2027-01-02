@@ -39,6 +39,10 @@ class LispInterpreter implements Interpreter {
     this.evaluator.definitionsChanged.emit();
   }
 
+  acceptFormerName(former: string, current: string): void {
+    this.evaluator.acceptFormerName(intern(former), intern(current));
+  }
+
   isBound(name: string): boolean {
     return this.evaluator.variables.isBound(intern(name));
   }

@@ -14,7 +14,7 @@ import {
   test,
 } from "./support";
 
-test("enrolling a passkey lands on the start screen, and New shell opens a shell", async ({
+test("enrolling a passkey lands on the start screen, and Start shell opens a shell", async ({
   page,
 }) => {
   await addVirtualAuthenticator(page);

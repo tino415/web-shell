@@ -11,7 +11,6 @@ import type {
   Definition,
   DefinitionHead,
   DefinitionParameter,
-  OptionField,
   Step,
   TextField,
 } from "./diagram";
@@ -32,6 +31,9 @@ const PARAMETER_KINDS = new Set<string>([
   "expression",
 ]);
 
+const DEFINITION_OPTIONS = new Set<string>([":button", ":label", ":category"]);
+
+type DefinitionOption = ":button" | ":label" | ":category";
 type StepsOf = (body: Omit<Body, "steps">) => Step[];
 
 export function isDefinitionForm(node: SyntaxNode): node is ListNode {
@@ -55,17 +57,16 @@ function definitionOf(node: ListNode, stepsOf: StepsOf): Definition {
   let index = 3;
   const doc = docAt(node, head);
   if (doc) index += 1;
-  const options: Partial<Record<"label" | "category", OptionField>> = {};
+  const options: Partial<Record<DefinitionOption, TextField>> = {};
   while (head === "defcommand") {
     const keyword = node.children[index];
     const value = node.children[index + 1];
     if (keyword?.kind !== "symbol" || value?.kind !== "string") break;
-    if (keyword.name !== ":label" && keyword.name !== ":category") break;
-    options[keyword.name === ":label" ? "label" : "category"] = {
+    if (!isOption(keyword.name)) break;
+    options[keyword.name] = {
       text: value.value,
       start: value.start,
       end: value.end,
-      keyword: { start: keyword.start, end: keyword.end },
     };
     index += 2;
   }
@@ -84,10 +85,14 @@ function definitionOf(node: ListNode, stepsOf: StepsOf): Definition {
     parameterList,
     parameters: parametersOf(parameterList, head),
     doc,
-    label: options.label,
-    category: options.category,
+    button: options[":button"] ?? options[":label"],
+    category: options[":category"],
     body: { ...bounds, steps: stepsOf(bounds) },
   };
+}
+
+function isOption(keyword: string): keyword is DefinitionOption {
+  return DEFINITION_OPTIONS.has(keyword);
 }
 
 function docAt(node: ListNode, head: DefinitionHead): TextField | undefined {
@@ -165,7 +170,7 @@ export function describeDefinition(definition: Definition): FunctionDescription 
     doc: definition.doc?.text ?? "",
     parameters,
     native: false,
-    ...(definition.label ? { label: definition.label.text } : {}),
+    ...(definition.button ? { button: definition.button.text } : {}),
     ...(definition.category ? { category: definition.category.text } : {}),
   };
 }

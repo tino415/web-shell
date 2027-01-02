@@ -406,8 +406,8 @@ function isTakenByAnother(editor: Editor, buffer: Buffer, name: string): boolean
 }
 
 async function openDirectory(editor: Editor, path: string): Promise<void> {
-  if (!editor.lisp.functionNamed("open-directory")) throw userError(`${path} is a folder`);
-  await editor.lisp.call("open-directory", [path]);
+  if (!editor.lisp.functionNamed("open-folder")) throw userError(`${path} is a folder`);
+  await editor.lisp.call("open-folder", [path]);
 }
 
 async function confirm(editor: Editor, question: string): Promise<boolean> {

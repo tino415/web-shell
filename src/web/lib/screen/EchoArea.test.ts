@@ -17,10 +17,10 @@ describe("EchoArea", () => {
     expect(echo.textContent?.trim()).toBe("C-x 4-");
   });
 
-  it("runs view-messages on a tap", async () => {
+  it("runs show-messages on a tap", async () => {
     const editor = new FakeEditor();
     render(EchoArea, { editor });
     await fireEvent.click(screen.getByTestId("echo-area"));
-    expect(editor.commandsRun).toMatchObject([{ name: "view-messages", startedBy: "button" }]);
+    expect(editor.commandsRun).toMatchObject([{ name: "show-messages", startedBy: "button" }]);
   });
 });

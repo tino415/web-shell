@@ -1,4 +1,4 @@
-import { Closure, type ClosureKind } from "../callables";
+import { Closure, type ClosureDetails, type ClosureKind } from "../callables";
 import { parseCommandParameters } from "../command-parameters";
 import { wrongType } from "../errors";
 import type { Evaluator } from "../evaluator";
@@ -9,7 +9,7 @@ import { specialForm } from "./special-form";
 import { symbolArgument } from "./variables";
 
 const LAMBDA = intern("lambda");
-const COMMAND_OPTIONS = new Set([":label", ":category"]);
+const COMMAND_OPTIONS = new Set([":button", ":label", ":category"]);
 
 export const functionForms = [
   specialForm(
@@ -30,7 +30,7 @@ export const functionForms = [
     "parameters &rest body",
     "Make an anonymous function that closes over the variables around it.",
     async (_evaluator, [parameters = null, ...forms], scope) => {
-      const { doc, body } = splitDocString(forms);
+      const { doc, body } = splitDocString(forms, false);
       const lambdaList = parseLambdaList(parameters);
       const details = { doc, parameters: describeLambdaList(lambdaList) };
       return new Closure("lambda", "function", lambdaList, body, scope, details);
@@ -53,7 +53,7 @@ export const functionForms = [
   specialForm(
     "defcommand",
     "name parameters &rest body",
-    "Define NAME as a command with prompted PARAMETERS, a doc string, :label and :category.",
+    "Define NAME as a command with prompted PARAMETERS, a doc string, :button and :category.",
     async (evaluator, [name = null, parameters = null, ...forms], scope, form) => {
       const { lambdaList, parameters: described } = parseCommandParameters(parameters);
       return defineClosure(evaluator, "command", name, lambdaList, forms, scope, form, described);
@@ -72,7 +72,7 @@ function defineClosure(
   parameters = describeLambdaList(lambdaList),
 ): LispSymbol {
   const symbol = symbolArgument(name);
-  const { doc, body: rest } = splitDocString(forms);
+  const { doc, body: rest } = splitDocString(forms, kind === "command");
   const { options, body } =
     kind === "command" ? splitCommandOptions(rest) : { options: {}, body: rest };
   const details = { doc, parameters, ...options, definedAt: evaluator.locationOf(form) };
@@ -83,17 +83,24 @@ function defineClosure(
   return symbol;
 }
 
-function splitDocString(forms: LispValue[]): { doc: string; body: LispValue[] } {
+function splitDocString(
+  forms: LispValue[],
+  aloneIsADoc: boolean,
+): { doc: string; body: LispValue[] } {
   const [first, ...rest] = forms;
-  if (typeof first === "string" && rest.length > 0) return { doc: first, body: rest };
+  if (typeof first === "string" && (rest.length > 0 || aloneIsADoc))
+    return { doc: first, body: rest };
   return { doc: "", body: forms };
 }
 
+type CommandOptions = Pick<ClosureDetails, "button" | "category">;
+
 function splitCommandOptions(forms: LispValue[]): {
-  options: { label?: string; category?: string };
+  options: CommandOptions;
   body: LispValue[];
 } {
-  const options: { label?: string; category?: string } = {};
+  const options: CommandOptions = {};
+  let formerButton: string | undefined;
   let index = 0;
   for (;;) {
     const key = forms[index];
@@ -101,11 +108,16 @@ function splitCommandOptions(forms: LispValue[]): {
       break;
     const value = forms[index + 1] ?? null;
     if (typeof value !== "string") throw wrongType("stringp", value);
-    if (key.name === ":label") options.label = value;
+    if (key.name === ":button") options.button = value;
+    else if (key.name === ":label") formerButton = value;
     else options.category = value;
     index += 2;
   }
-  return { options, body: forms.slice(index) };
+  const button = options.button ?? formerButton;
+  return {
+    options: button === undefined ? options : { ...options, button },
+    body: forms.slice(index),
+  };
 }
 
 function isLambda(form: LispValue): boolean {

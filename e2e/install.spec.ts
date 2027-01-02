@@ -71,7 +71,7 @@ test("offline, the start screen opens scratch", async ({ shell }) => {
   await closeEverySession(shell);
   await shell.context().setOffline(true);
   await shell.reload();
-  await startScreen(shell).getByRole("button", { name: "Scratch" }).click();
+  await startScreen(shell).getByRole("button", { name: "Open scratch" }).click();
   await expect(shell.getByRole("heading", { level: 1 })).toHaveText("*scratch*");
 
   await shell.context().setOffline(false);
@@ -141,7 +141,7 @@ test("After ✕ the menu reloads to the new version", async ({ shell }) => {
   const reloaded = shell.waitForEvent("load");
   await shell
     .getByRole("dialog", { name: "Menu" })
-    .getByRole("button", { name: "Reload to the new version" })
+    .getByRole("button", { name: "Reload app" })
     .click();
   await reloaded;
   expect(await shell.evaluate(() => "samePage" in window)).toBe(false);

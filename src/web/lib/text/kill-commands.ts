@@ -46,7 +46,7 @@ export function yank(text: TextBuffer, ring: KillRing): void {
 
 export function yankPop(text: TextBuffer, ring: KillRing): void {
   const last = text.lastAction;
-  if (last?.kind !== "yank") throw userError("Previous command was not a yank");
+  if (last?.kind !== "yank") throw userError("The last command was not a paste");
   const killed = ring.rotate() ?? "";
   text.replaceAndMovePast(last.from, last.to, killed);
   text.setMark(last.from, false);

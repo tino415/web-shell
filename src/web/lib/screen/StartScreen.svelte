@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Editor } from "../kernel/contract";
+  import { nameAsWords } from "../lisp/shown-name";
 
   interface Props {
     editor: Editor;
@@ -7,32 +8,23 @@
 
   let { editor }: Props = $props();
 
-  const waysToStart = [
-    { label: "Open a file", command: "find-file" },
-    { label: "Open a folder", command: "open-directory" },
-    { label: "New shell", command: "shell" },
-    { label: "Scratch", command: "scratch-buffer" },
-    { label: "Run a command", command: "execute-extended-command" },
-  ];
-  const openBuffers = $derived(editor.buffers.length);
-  const entries = $derived(
-    openBuffers === 0
-      ? waysToStart
-      : [...waysToStart, { label: `Buffers ${openBuffers}`, command: "switch-to-buffer" }],
+  const waysToStart = ["open-file", "open-folder", "start-shell", "open-scratch", "run-command"];
+  const commands = $derived(
+    editor.buffers.length === 0 ? waysToStart : [...waysToStart, "switch-to-buffer"],
   );
 </script>
 
 <div class="start" data-testid="start-screen">
   <p class="name"><img src="/icon.svg" alt="" width="32" height="32" /> web-shell</p>
   <div class="entries">
-    {#each entries as entry (entry.command)}
+    {#each commands as command (command)}
       <button
         type="button"
         class="entry"
-        data-command={entry.command}
-        onclick={() => void editor.runCommand(entry.command, undefined, "start")}
+        data-command={command}
+        onclick={() => void editor.runCommand(command, undefined, "start")}
       >
-        {entry.label}
+        {nameAsWords(command)}
       </button>
     {/each}
   </div>

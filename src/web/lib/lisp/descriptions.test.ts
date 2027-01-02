@@ -29,7 +29,7 @@ describe("function descriptions", () => {
                                  (style choice "Style: " "short" "long") &optional (verbose boolean))
          "Rename a file."
          :category "Files"
-         :label "Rename"
+         :button "Rename"
          (list new-name target count style verbose))`,
       "init.el",
     );
@@ -37,7 +37,7 @@ describe("function descriptions", () => {
       name: "rename-file-to",
       kind: "command",
       doc: "Rename a file.",
-      label: "Rename",
+      button: "Rename",
       category: "Files",
       native: false,
       parameters: [
@@ -74,11 +74,11 @@ describe("function descriptions", () => {
   it("describes natives as functions or, when interactive, commands", () => {
     const interpreter = createInterpreter();
     interpreter.defineFunction({
-      name: "find-file",
+      name: "open-file",
       doc: "Open a file.",
-      parameters: [{ name: "file", kind: "file", prompt: "Find file: " }],
+      parameters: [{ name: "file", kind: "file", prompt: "Open file: " }],
       interactive: true,
-      label: "Open",
+      button: "Open",
       category: "Files",
       run: () => null,
     });
@@ -88,12 +88,12 @@ describe("function descriptions", () => {
       parameters: [],
       run: () => 0,
     });
-    expect(interpreter.describeFunction("find-file")).toEqual({
-      name: "find-file",
+    expect(interpreter.describeFunction("open-file")).toEqual({
+      name: "open-file",
       kind: "command",
       doc: "Open a file.",
-      parameters: [{ name: "file", kind: "file", prompt: "Find file: " }],
-      label: "Open",
+      parameters: [{ name: "file", kind: "file", prompt: "Open file: " }],
+      button: "Open",
       category: "Files",
       native: true,
     });

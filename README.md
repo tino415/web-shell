@@ -34,7 +34,7 @@ completion table are the shell's own.
 
 The app opens on what was on screen when it was left: a file, or a shell the
 server still has. With neither it opens on the start screen, which offers a
-file, a folder, a new shell, scratch, a command, and the open buffers when there
+file, a folder, a shell, scratch, a command, and the open buffers when there
 are any. No shell starts by itself.
 
 The folder button in the bar opens Files, as `C-x d` does: a sheet that walks
@@ -116,9 +116,9 @@ the messages are buffers too. The row under the composer holds Ctrl, Alt, ESC,
 typed. The same chords work on a physical keyboard, and every plain key goes
 into the command line. `C-x` therefore opens the frame's keys in the command
 line too, and Shift-Delete cuts there. `C-x k` closes the buffer on screen,
-whether a session, a file or a list, and so does Close this buffer in the menu.
+whether a session, a file or a list, and so does Close buffer in the menu.
 It asks first when a program runs in the session or the file has changes not
-saved. `C-x t` opens a new session. The row hides while a running program has
+saved. `C-x t` starts a shell. The row hides while a running program has
 the keys, and in a shell on a screen too low for it. A file and a list keep it
 with the keyboard up, unless no line of text would fit beside it.
 
@@ -129,7 +129,7 @@ not saved yet, and then its mode, or the folder of a shell, cut at its left end
 when the screen is narrow. A ring turns while a command works. A tap on the name
 lists the buffers. Menu at the right end opens the commands with their keys,
 upward from the bar on a phone, so `M-x` reaches every one of them. Its row
-Machines and settings opens the drawer with the machines, their sessions, the
+Show machines and settings opens the drawer with the machines, their sessions, the
 notifications of this device, the text size and the build.
 
 A new version of the app never loads by itself. A toast over the row offers
@@ -154,7 +154,7 @@ calls no push service.
 
 ## Your own commands
 
-Menu, Init file opens `~/.config/web-shell/init.lisp`, in the home of the account
+Menu, Open init file opens `~/.config/web-shell/init.lisp`, in the home of the account
 the server runs as, as a diagram: one card for each command with its steps. While
 there is no such file the diagram is empty, and Start from the example fills it.
 The line above the bar says whether the file is saved and loaded. Save and load,
@@ -187,7 +187,7 @@ to its end or to the ten seconds. What a line prints is text: put a picked name
 back into a line as a word, `(shell-run "git switch --" branch)`, and never with
 `concat`.
 
-Menu, Messages also lists the commands that ran, between what the app said, newest last. Each
+Menu, Show messages also lists the commands that ran, between what the app said, newest last. Each
 has the key, button or command that started it and the file it comes from. A line that one of
 your commands sent to a shell stands under it, also the lines of `shell-lines`, which no shell
 shows. The list is kept in the page and is empty after a reload.
@@ -195,6 +195,12 @@ shows. The list is kept in the page and is empty after a reload.
 The Lisp runs in the browser and can do what you can do in the app. It is read from
 this one file on disk and from what you type at `M-:`. Opening a file never runs
 it.
+
+A command has one name. Lists show it as words: `disk-space` reads Disk space in
+the menu, in Run command and in Messages, and typing those words finds it.
+`:button "Disk"` gives its button in the row of keys a shorter text. A file
+written before commands had one name loads as it is: its `:label` is read as
+the button text, and an old name of an app command still runs it.
 
 ## Layout
 

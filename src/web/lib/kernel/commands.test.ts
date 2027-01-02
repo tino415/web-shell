@@ -152,7 +152,7 @@ describe("reading the parameters of a command", () => {
     expect(await evaluate(editor, "(car got)")).toBe("c");
   });
 
-  it("completes a command with its label and keys and returns a symbol", async () => {
+  it("completes a command with its words and keys and returns a symbol", async () => {
     const editor = createEditor();
     editor.globalMap.bind("C-x b", "switch-to-buffer");
     await defineRecorder(editor, "(name command)");
@@ -160,7 +160,7 @@ describe("reading the parameters of a command", () => {
     await minibufferOpens(editor);
     editor.minibuffer.setInput("switch-to-b");
     expect(editor.minibuffer.active?.candidates).toEqual([
-      { value: "switch-to-buffer", label: "Buffer", detail: "C-x b" },
+      { value: "Switch to buffer", detail: "C-x b" },
     ]);
     editor.minibuffer.accept();
     await running;
@@ -196,7 +196,7 @@ describe("reading the parameters of a command", () => {
 
   it("reads a key until the sequence runs a command and returns its description", async () => {
     const editor = createEditor();
-    editor.globalMap.bind("C-x C-s", "save-buffer");
+    editor.globalMap.bind("C-x C-s", "save");
     await defineRecorder(editor, "(which key)");
     const running = editor.runCommand("record");
     await settle();
@@ -355,17 +355,17 @@ describe("call-interactively", () => {
   });
 });
 
-describe("kill-buffer of a modified buffer", () => {
+describe("close-buffer of a modified buffer", () => {
   it("asks first and kills only on yes", async () => {
     const { editor } = editorWithBuffers("a", "b");
     editor.current!.modified = true;
-    const refused = editor.runCommand("kill-buffer");
+    const refused = editor.runCommand("close-buffer");
     await minibufferOpens(editor);
     expect(editor.minibuffer.active?.prompt).toBe("Buffer a modified; kill anyway? (y or n) ");
     editor.minibuffer.pick({ value: "n" });
     await refused;
     expect(editor.current?.name).toBe("a");
-    const accepted = editor.runCommand("kill-buffer");
+    const accepted = editor.runCommand("close-buffer");
     await answer(editor, "y");
     await accepted;
     expect(editor.current?.name).toBe("b");

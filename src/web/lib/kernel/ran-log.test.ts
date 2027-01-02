@@ -73,11 +73,11 @@ describe("what started a command", () => {
     expect(ran().map(({ startedBy }) => startedBy)).toEqual(["C-c", "button"]);
   });
 
-  it("is Command when Run a command ran it, and the app when nothing is named", async () => {
-    await editor.runCommand("execute-extended-command", ["quiet"]);
+  it("is Run command when that ran it, and the app when nothing is named", async () => {
+    await editor.runCommand("run-command", ["quiet"]);
     expect(ran().map(({ command, startedBy }) => [command.name, startedBy])).toEqual([
-      ["execute-extended-command", "app"],
-      ["quiet", "Command"],
+      ["run-command", "app"],
+      ["quiet", "Run command"],
     ]);
   });
 });
@@ -93,7 +93,7 @@ describe("a key pressed inside a prompt", () => {
   });
 
   it("gets none from the Quit button either, while another command does", async () => {
-    await evaluate(editor, "(setq touch-row '(keyboard-quit other))");
+    await evaluate(editor, "(setq touch-row '(quit other))");
     const [quit, other] = editor.touchRow;
     const running = editor.runCommand("asks");
     await minibufferOpens(editor);
@@ -103,7 +103,7 @@ describe("a key pressed inside a prompt", () => {
     await running;
     editor.pressTouchButton(quit!);
     await settle();
-    expect(wordsOfTheLog()).toEqual(["asks 1", "other 1", "keyboard-quit 1"]);
+    expect(wordsOfTheLog()).toEqual(["asks 1", "other 1", "quit 1"]);
   });
 });
 

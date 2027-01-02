@@ -36,6 +36,8 @@ export class Evaluator implements LibraryHost {
   readonly traces = new Listeners<TraceEvent>();
   readonly definitionsChanged = new Listeners<void>();
   private readonly functions = new Map<LispSymbol, Callable>();
+  private readonly natives = new Map<LispSymbol, NativeProcedure>();
+  private readonly formerNames = new Map<LispSymbol, LispSymbol>();
   private readonly activeCatchTags: LispValue[] = [];
   private nesting = 0;
   private formsSincePause = 0;
@@ -139,7 +141,9 @@ export class Evaluator implements LibraryHost {
   }
 
   defineNative(native: NativeFunction, conversion: ResultConversion): void {
-    this.functions.set(intern(native.name), new NativeProcedure(native, conversion));
+    const procedure = new NativeProcedure(native, conversion);
+    this.functions.set(intern(native.name), procedure);
+    this.natives.set(intern(native.name), procedure);
   }
 
   defineSpecialForm(definition: SpecialFormDefinition): void {
@@ -147,7 +151,16 @@ export class Evaluator implements LibraryHost {
   }
 
   functionOf(symbol: LispSymbol): Callable | undefined {
-    return this.functions.get(symbol);
+    return this.functions.get(symbol) ?? this.nativeOnceNamed(symbol);
+  }
+
+  acceptFormerName(former: LispSymbol, current: LispSymbol): void {
+    this.formerNames.set(former, current);
+  }
+
+  private nativeOnceNamed(former: LispSymbol): Callable | undefined {
+    const current = this.formerNames.get(former);
+    return current && this.natives.get(current);
   }
 
   describeFunctions(): FunctionDescription[] {
@@ -161,7 +174,7 @@ export class Evaluator implements LibraryHost {
   }
 
   isCallableValue(value: LispValue): boolean {
-    if (value instanceof LispSymbol) value = this.functions.get(value) ?? null;
+    if (value instanceof LispSymbol) value = this.functionOf(value) ?? null;
     if (value instanceof Closure) return value.kind !== "macro";
     return value instanceof NativeProcedure;
   }
@@ -171,7 +184,7 @@ export class Evaluator implements LibraryHost {
   }
 
   isFunctionBound(symbol: LispSymbol): boolean {
-    return this.functions.has(symbol);
+    return this.functionOf(symbol) !== undefined;
   }
 
   private async evaluateListForm(form: Cons, scope: Scope): Promise<LispValue> {
@@ -204,7 +217,7 @@ export class Evaluator implements LibraryHost {
 
   private async calleeAtHead(head: LispValue, scope: Scope): Promise<Callable> {
     if (head instanceof LispSymbol) {
-      const callee = this.functions.get(head);
+      const callee = this.functionOf(head);
       if (!callee) throw voidFunction(head);
       return callee;
     }
@@ -216,7 +229,7 @@ export class Evaluator implements LibraryHost {
   private async resolveCallable(designator: LispValue): Promise<Callable> {
     if (isCallable(designator)) return designator;
     if (designator instanceof LispSymbol) {
-      const callee = this.functions.get(designator);
+      const callee = this.functionOf(designator);
       if (!callee) throw voidFunction(designator);
       return callee;
     }

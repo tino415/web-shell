@@ -112,7 +112,7 @@ describe("the buffer on screen and the open session", () => {
 
   it("leaves a list on screen when its session closes behind it", async () => {
     await startWith(sessionOn(box, "s1"), sessionOn(far, "s2"));
-    await fake.editor.runCommand("list-buffers");
+    await fake.editor.runCommand("show-buffers");
     const list = fake.shown;
     await fake.receive({ type: "sessionClosed", sessionId: "s1" });
     await fake.settle();
@@ -160,7 +160,7 @@ describe("the session remembered for the next page", () => {
     fake.editor.show(fake.buffers.bufferOf("s2")!);
     await fake.settle();
     expect(fake.memory.recall()).toBe("s2");
-    await fake.editor.runCommand("view-messages");
+    await fake.editor.runCommand("show-messages");
     await fake.settle();
     expect(fake.memory.recall()).toBeUndefined();
   });
@@ -210,7 +210,7 @@ describe("the session remembered for the next page", () => {
 describe("a row of the lists", () => {
   it("opens no session from the row of a closed one", async () => {
     await startWith(sessionOn(box, "s1"), sessionOn(far, "s2"));
-    await fake.editor.runCommand("list-buffers");
+    await fake.editor.runCommand("show-buffers");
     const closed = fake.buffers.bufferOf("s2")!;
     await fake.receive({ type: "sessionClosed", sessionId: "s2" });
     fake.editor.show(closed);
@@ -228,7 +228,7 @@ describe("killing a session's buffer", () => {
     const { requestId } = fake.asked("attachSession");
     const session = sessionOn(box, "s1");
     await fake.receive({ type: "sessionAttached", requestId, session, blocks: [] });
-    void fake.editor.runCommand("kill-buffer", [fake.buffers.bufferOf("s1")!]);
+    void fake.editor.runCommand("close-buffer", [fake.buffers.bufferOf("s1")!]);
     await fake.settle();
     expect(fake.asked("closeSession")).toMatchObject({ sessionId: "s1" });
     expect(fake.bufferNames).toEqual(["*shell* far"]);

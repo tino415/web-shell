@@ -14,7 +14,7 @@ beforeEach(async () => {
 
 describe("the commands of the app", () => {
   it("name the build the page runs", async () => {
-    await editor.runCommand("web-shell-version");
+    await editor.runCommand("show-version");
     expect(editor.echo).toBe("web-shell build abc1234");
     expect(editor.lisp.variable("web-shell-build")).toBe("abc1234");
   });
@@ -37,6 +37,10 @@ describe("the commands of the app", () => {
 
   it("are listed under App", () => {
     const listed = editor.lisp.describeFunctions().filter(({ category }) => category === "App");
-    expect(listed.map(({ label }) => label).toSorted()).toEqual(["Reconnect", "Reload", "Version"]);
+    expect(listed.map(({ name }) => name).toSorted()).toEqual([
+      "reconnect",
+      "reload-app",
+      "show-version",
+    ]);
   });
 });

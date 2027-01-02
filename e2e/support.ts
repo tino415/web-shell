@@ -60,7 +60,7 @@ export function connectionStatus(page: Page): Locator {
 export async function startFreshSession(page: Page): Promise<void> {
   const drawer = await openSettings(page);
   await drawer
-    .getByRole("button", { name: /^New session on / })
+    .getByRole("button", { name: /^Start shell on / })
     .first()
     .click();
   await expect(drawer).toBeHidden();
@@ -70,7 +70,7 @@ export async function startFreshSession(page: Page): Promise<void> {
 
 export async function openSettings(page: Page): Promise<Locator> {
   const menu = await openMenu(page);
-  await menu.getByRole("button", { name: "Machines and settings" }).click();
+  await menu.getByRole("button", { name: "Show machines and settings" }).click();
   await expect(menu).toBeHidden();
   await expect(settings(page)).toBeVisible();
   return settings(page);
@@ -270,7 +270,7 @@ async function closeFromTheDrawer(page: Page, button: Locator): Promise<void> {
 }
 
 export async function startShellFromTheStartScreen(page: Page): Promise<void> {
-  await startScreen(page).getByRole("button", { name: "New shell" }).click();
+  await startScreen(page).getByRole("button", { name: "Start shell" }).click();
   const machine = page.getByRole("listbox", { name: "Candidates" }).getByRole("option").first();
   await expect(machine.or(composer(page))).toBeVisible();
   if (await machine.isVisible()) await machine.click();

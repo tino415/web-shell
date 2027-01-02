@@ -12,6 +12,7 @@ import {
   type SyntaxNode,
   type UnreadablePart,
 } from "../lisp";
+import { nameAsWords, shownNameOf } from "../lisp/shown-name";
 import { baseName } from "../machine/paths";
 import type { TextPatch } from "../text/contract";
 import { requireWritable, userError } from "../text/target";
@@ -25,8 +26,8 @@ import {
   newCommandText,
   removeParameter,
   renameDefinition,
+  renameCommand,
   setDoc,
-  setOption,
   type NewParameter,
 } from "./definition-edits";
 import { definitionsOf, describeDefinition } from "./definitions";
@@ -354,7 +355,7 @@ export class DiagramController {
     const { start, end } = container!;
     const { diagram } = this.projection;
     const definition = diagram.definitions.find((each) => each.node === container);
-    if (definition) return definition.label?.text ?? definition.name.text;
+    if (definition) return shownNameOf(describeDefinition(definition));
     const calls = (slots: Slot[]) => slots.flatMap(({ call }) => call ?? []);
     return stepsInOrder(diagram, calls).findLast((step) => step.start <= start && end <= step.end)!
       .title;
@@ -398,18 +399,19 @@ export class DiagramController {
   }
 
   private async readNewCommand(): Promise<string> {
-    const words = (await this.editor.minibuffer.read({ prompt: "Name: " })).trim();
-    const name = nameFromWords(words);
+    const name = nameFromWords(await this.editor.minibuffer.read({ prompt: "Name: " }));
     this.refuseATakenName(name);
-    return newCommandText(name, words);
+    return newCommandText(name);
   }
 
   private refuseATakenName(name: string): void {
-    if (this.descriptionInThisFile(name)) throw userError(`This file already has ${name}`);
+    const inThisFile = this.descriptionInThisFile(name);
+    if (inThisFile) throw userError(`This file already has ${shownNameOf(inThisFile)}`);
     const known = this.editor.lisp.describeFunction(name);
     const { path } = this.buffer;
     const isFromThisFile = path !== undefined && known?.definedAt?.origin === baseName(path);
-    if (known && !isFromThisFile) throw userError(`${name} is already a command of the app`);
+    if (known && !isFromThisFile)
+      throw userError(`${shownNameOf(known)} is already a command of the app`);
   }
 
   async editStep(step: Step): Promise<void> {
@@ -447,23 +449,31 @@ export class DiagramController {
 
   rename(definition: Definition): Promise<void> {
     return definition.head === "defcommand"
-      ? this.renameItsButton(definition)
+      ? this.renameTheCommand(definition)
       : this.renameInTheFile(definition);
   }
 
-  private async renameItsButton(definition: Definition): Promise<void> {
-    const before = definition.label?.text ?? definition.name.text;
-    const label = (await this.askWords("Rename to: ", before)).trim();
-    if (label !== before) this.apply(setOption(this.tree, definition, "label", label));
+  private async renameTheCommand(definition: Definition): Promise<void> {
+    const before = definition.name.text;
+    const shownBefore = nameAsWords(before);
+    const words = (await this.askWords("Rename to: ", shownBefore)).trim();
+    const name = words === shownBefore ? before : nameFromWords(words);
+    if (name === before) return;
+    this.refuseATakenName(name);
+    this.apply(renameCommand(this.tree, definition, name));
+    this.sayWhereItStillStands(before);
   }
 
   private async renameInTheFile(definition: Definition): Promise<void> {
     const before = definition.name.text;
     const name = oneName(await this.ask("Rename to: ", before), "A name is one word");
     this.apply(renameDefinition(this.tree, definition, name));
-    const lines = linesNaming(this.tree, before);
-    if (name !== before && lines.length > 0)
-      this.editor.message(`${before} still stands on line ${lines.join(", ")}`);
+    if (name !== before) this.sayWhereItStillStands(before);
+  }
+
+  private sayWhereItStillStands(name: string): void {
+    const lines = linesNaming(this.tree, name);
+    if (lines.length > 0) this.editor.message(`${name} still stands on line ${lines.join(", ")}`);
   }
 
   async editDoc(definition: Definition): Promise<void> {

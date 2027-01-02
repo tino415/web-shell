@@ -1,6 +1,8 @@
 import { LispError } from "../../lisp/contract";
 import { isLispFunction, LispSymbol, type LispValue } from "../../lisp/values";
+import type { Interpreter } from "../../lisp/contract";
 import type { KernelEditor } from "../editor.svelte";
+import { currentNameOf } from "../former-names";
 import { Keymap } from "../keymap";
 import { formatKeySequence, parseKeySequence } from "../keys";
 import {
@@ -46,7 +48,7 @@ export function keyNatives(editor: KernelEditor): KernelNative[] {
       parameters: [expression("keymap"), expression("key"), expression("command")],
       category: "Keys",
       run: (keymap, key, command) => {
-        bindKey(keymapArgument(keymap), stringArgument(key), command);
+        bindKey(editor.lisp, keymapArgument(keymap), stringArgument(key), command);
         return command;
       },
     },
@@ -56,7 +58,7 @@ export function keyNatives(editor: KernelEditor): KernelNative[] {
       parameters: [expression("key"), expression("command")],
       category: "Keys",
       run: (key, command) => {
-        bindKey(editor.globalMap, stringArgument(key), command);
+        bindKey(editor.lisp, editor.globalMap, stringArgument(key), command);
         return command;
       },
     },
@@ -89,11 +91,10 @@ export function keyNatives(editor: KernelEditor): KernelNative[] {
       },
     },
     {
-      name: "keyboard-quit",
+      name: "quit",
       doc: "Stop what is going on: the keys typed so far, the minibuffer and a running command.",
       parameters: [],
       interactive: true,
-      label: "Quit",
       category: "Keys",
       run: () => {
         editor.keys.cancel();
@@ -103,23 +104,23 @@ export function keyNatives(editor: KernelEditor): KernelNative[] {
       },
     },
     {
-      name: "execute-extended-command",
+      name: "run-command",
       doc: "Read the name of a command and run it.",
-      parameters: [{ name: "command", kind: "command", prompt: "M-x " }],
+      parameters: [{ name: "command", kind: "command", prompt: "Run command: " }],
       interactive: true,
-      label: "Command",
+      button: "Command",
       category: "Keys",
       run: async (command) => {
-        await editor.runCommand(nameArgument(command), undefined, "Command");
+        await editor.runCommand(nameArgument(command), undefined, "Run command");
       },
     },
   ];
 }
 
-function bindKey(keymap: Keymap, key: string, command: LispValue): void {
+function bindKey(lisp: Interpreter, keymap: Keymap, key: string, command: LispValue): void {
   if (command === null) keymap.unbind(key);
   else if (command instanceof Keymap) keymap.bindKeymap(key, command);
-  else if (command instanceof LispSymbol) keymap.bind(key, command.name);
+  else if (command instanceof LispSymbol) keymap.bind(key, currentNameOf(lisp, command.name));
   else throw wrongType("commandp", command);
 }
 

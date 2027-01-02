@@ -35,7 +35,7 @@ describe("kill commands", () => {
     expect(ring.current()).toBe("cd");
   });
 
-  it("refuses kill-line at the end of the buffer", () => {
+  it("refuses cut-to-line-end at the end of the buffer", () => {
     expect(() => kills.killLine(textWithPoint("ab|"), new FakeKillRing())).toThrow("End of buffer");
   });
 
@@ -86,14 +86,14 @@ describe("kill commands", () => {
     expect(ring.current()).toBe("kept");
   });
 
-  it("refuses yank-pop after a kill of nothing", () => {
+  it("refuses paste-older after a kill of nothing", () => {
     const ring = new FakeKillRing();
     ring.push("older");
     ring.push("newer");
     const text = textWithPoint("|");
     kills.yank(text, ring);
     kills.killWord(text, ring);
-    expect(() => kills.yankPop(text, ring)).toThrow("Previous command was not a yank");
+    expect(() => kills.yankPop(text, ring)).toThrow("The last command was not a paste");
   });
 
   it("joins two kills with a kill of nothing between them", () => {
@@ -105,7 +105,7 @@ describe("kill commands", () => {
     expect(ring.entries).toEqual(["one two"]);
   });
 
-  it("joins a kill-line to the cut before it", () => {
+  it("joins a cut-to-line-end to the cut before it", () => {
     const ring = new BoundedKillRing();
     const text = textWithPoint("|one two\nthree");
     text.setMark();
@@ -115,7 +115,7 @@ describe("kill commands", () => {
     expect(ring.current()).toBe("one two");
   });
 
-  it("yanks the last kill and cycles older ones with yank-pop", () => {
+  it("yanks the last kill and cycles older ones with paste-older", () => {
     const ring = new FakeKillRing();
     ring.push("old");
     ring.push("new");
@@ -146,14 +146,14 @@ describe("kill commands", () => {
     expect(atTheEnd.point).toBe(3);
   });
 
-  it("refuses yank-pop after another command and yank on an empty ring", () => {
+  it("refuses paste-older after another command and yank on an empty ring", () => {
     const ring = new FakeKillRing();
     const text = textWithPoint("|");
     expect(() => kills.yank(text, ring)).toThrow("Kill ring is empty");
     ring.push("x");
     kills.yank(text, ring);
     motion.backwardChar(text);
-    expect(() => kills.yankPop(text, ring)).toThrow("Previous command was not a yank");
+    expect(() => kills.yankPop(text, ring)).toThrow("The last command was not a paste");
   });
 
   describe("in a view", () => {
@@ -188,7 +188,7 @@ describe("kill commands", () => {
       expect(ring.entries).toEqual(["one\n"]);
     });
 
-    it("takes yank-pop after a yank and a transaction of the parser", () => {
+    it("takes paste-older after a yank and a transaction of the parser", () => {
       attach("");
       ring.push("older");
       ring.push("newer");
@@ -210,7 +210,7 @@ describe("kill commands", () => {
     });
   });
 
-  it("keeps consecutive kills as one entry, so yank-pop reaches the kill before them", () => {
+  it("keeps consecutive kills as one entry, so paste-older reaches the kill before them", () => {
     const ring = new FakeKillRing();
     ring.push("older");
     const text = textWithPoint("|ab\ncd\n");

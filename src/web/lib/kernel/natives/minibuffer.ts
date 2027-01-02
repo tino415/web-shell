@@ -42,22 +42,16 @@ export function minibufferNatives(editor: KernelEditor): KernelNative[] {
       category: "Minibuffer",
       run: (question) => yOrNo(editor, stringArgument(question)),
     },
-    minibufferCommand(
-      "minibuffer-accept",
-      "Accept the input or the chosen candidate.",
-      "Accept",
-      () => editor.minibuffer.accept(),
+    minibufferCommand("accept-answer", "Accept the input or the chosen candidate.", () =>
+      editor.minibuffer.accept(),
     ),
-    minibufferCommand(
-      "minibuffer-complete",
-      "Complete the input as far as the candidates agree.",
-      "Complete",
-      () => editor.minibuffer.complete(),
+    minibufferCommand("complete-answer", "Complete the input as far as the candidates agree.", () =>
+      editor.minibuffer.complete(),
     ),
-    minibufferCommand("minibuffer-next", "Choose the next candidate.", "Next", () =>
+    minibufferCommand("select-next-answer", "Choose the next candidate.", () =>
       editor.minibuffer.moveSelection(1),
     ),
-    minibufferCommand("minibuffer-previous", "Choose the previous candidate.", "Previous", () =>
+    minibufferCommand("select-previous-answer", "Choose the previous candidate.", () =>
       editor.minibuffer.moveSelection(-1),
     ),
     {
@@ -78,11 +72,6 @@ export function minibufferNatives(editor: KernelEditor): KernelNative[] {
   ];
 }
 
-function minibufferCommand(
-  name: string,
-  doc: string,
-  label: string,
-  run: () => void,
-): KernelNative {
-  return { name, doc, parameters: [], interactive: true, label, category: "Minibuffer", run };
+function minibufferCommand(name: string, doc: string, run: () => void): KernelNative {
+  return { name, doc, parameters: [], interactive: true, category: "Minibuffer", run };
 }

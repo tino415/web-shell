@@ -12,9 +12,9 @@ function summary(lookup: KeyLookup): string {
 describe("Keymap.bind and lookup", () => {
   it("makes the prefix maps on the way", () => {
     const global = new Keymap("global");
-    global.bind("C-x C-f", "find-file");
+    global.bind("C-x C-f", "open-file");
     expect(summary(global.lookup(["C-x"]))).toBe("prefix");
-    expect(commandOf(global.lookup(["C-x", "C-f"]))).toBe("find-file");
+    expect(commandOf(global.lookup(["C-x", "C-f"]))).toBe("open-file");
   });
 
   it("accepts a sequence and normalizes its strokes", () => {
@@ -29,15 +29,15 @@ describe("Keymap.bind and lookup", () => {
     [[], "unbound"],
   ])("answers %j with %s", (keys, expected) => {
     const global = new Keymap("global");
-    global.bind("C-x C-f", "find-file");
+    global.bind("C-x C-f", "open-file");
     expect(summary(global.lookup(keys))).toBe(expected);
   });
 
   it("replaces a prefix when a command is bound to its key", () => {
     const global = new Keymap("global");
-    global.bind("C-x C-f", "find-file");
-    global.bind("C-x", "kill-region");
-    expect(commandOf(global.lookup(["C-x"]))).toBe("kill-region");
+    global.bind("C-x C-f", "open-file");
+    global.bind("C-x", "cut");
+    expect(commandOf(global.lookup(["C-x"]))).toBe("cut");
     expect(summary(global.lookup(["C-x", "C-f"]))).toBe("unbound");
   });
 
@@ -59,11 +59,11 @@ describe("Keymap.bind and lookup", () => {
 describe("Keymap.unbind", () => {
   it("removes a binding and the prefix maps it leaves empty", () => {
     const global = new Keymap("global");
-    global.bind("C-x C-f", "find-file");
-    global.bind("C-x C-s", "save-buffer");
+    global.bind("C-x C-f", "open-file");
+    global.bind("C-x C-s", "save");
     global.unbind("C-x C-f");
     expect(summary(global.lookup(["C-x", "C-f"]))).toBe("unbound");
-    expect(commandOf(global.lookup(["C-x", "C-s"]))).toBe("save-buffer");
+    expect(commandOf(global.lookup(["C-x", "C-s"]))).toBe("save");
     global.unbind(["C-x", "C-s"]);
     expect(summary(global.lookup(["C-x"]))).toBe("unbound");
   });
@@ -79,16 +79,16 @@ describe("Keymap.unbind", () => {
 describe("Keymap.entries", () => {
   it("lists the command bindings of this map alone with full sequences", () => {
     const parent = new Keymap("parent");
-    parent.bind("C-g", "keyboard-quit");
+    parent.bind("C-g", "quit");
     const child = new Keymap("child", parent);
-    child.bind("C-x C-f", "find-file");
-    child.bind("M-x", "execute-extended-command");
+    child.bind("C-x C-f", "open-file");
+    child.bind("M-x", "run-command");
     expect(child.entries()).toEqual([
-      { key: "C-f", keys: ["C-x", "C-f"], target: { kind: "command", command: "find-file" } },
+      { key: "C-f", keys: ["C-x", "C-f"], target: { kind: "command", command: "open-file" } },
       {
         key: "M-x",
         keys: ["M-x"],
-        target: { kind: "command", command: "execute-extended-command" },
+        target: { kind: "command", command: "run-command" },
       },
     ]);
   });
@@ -97,22 +97,22 @@ describe("Keymap.entries", () => {
 describe("Keymap parents", () => {
   function family() {
     const parent = new Keymap("parent");
-    parent.bind("C-g", "keyboard-quit");
-    parent.bind("C-x C-f", "find-file");
-    parent.bind("C-x C-s", "save-buffer");
+    parent.bind("C-g", "quit");
+    parent.bind("C-x C-f", "open-file");
+    parent.bind("C-x C-s", "save");
     parent.bind("C-c", "parent-command");
     const child = new Keymap("child", parent);
     child.bind("C-x C-s", "child-save");
-    child.bind("C-x k", "kill-buffer");
+    child.bind("C-x k", "close-buffer");
     child.bind("C-c x", "child-prefix-command");
     return child;
   }
 
   it.each([
-    [["C-g"], "keyboard-quit"],
-    [["C-x", "C-f"], "find-file"],
+    [["C-g"], "quit"],
+    [["C-x", "C-f"], "open-file"],
     [["C-x", "C-s"], "child-save"],
-    [["C-x", "k"], "kill-buffer"],
+    [["C-x", "k"], "close-buffer"],
     [["C-c"], "prefix"],
     [["C-c", "x"], "child-prefix-command"],
   ])("finds %j as %s", (keys, expected) => {
@@ -123,12 +123,12 @@ describe("Keymap parents", () => {
     const prefix = family().lookup(["C-x"]);
     if (prefix.kind !== "prefix") throw new Error("expected a prefix");
     expect(commandOf(prefix.keymap.lookup(["C-s"]))).toBe("child-save");
-    expect(commandOf(prefix.keymap.lookup(["C-f"]))).toBe("find-file");
+    expect(commandOf(prefix.keymap.lookup(["C-f"]))).toBe("open-file");
   });
 
   it("lets a child command shadow a parent prefix", () => {
     const parent = new Keymap("parent");
-    parent.bind("C-x C-f", "find-file");
+    parent.bind("C-x C-f", "open-file");
     const child = new Keymap("child", parent);
     child.bind("C-x", "child-command");
     expect(commandOf(child.lookup(["C-x"]))).toBe("child-command");
@@ -146,12 +146,12 @@ describe("lookupKey", () => {
     mode.bind("C-x C-s", "mode-save");
     mode.bind("C-g", "mode-quit");
     const global = new Keymap("global");
-    global.bind("RET", "newline");
-    global.bind("C-g", "keyboard-quit");
-    global.bind("C-x C-s", "save-buffer");
-    global.bind("C-x C-f", "find-file");
+    global.bind("RET", "insert-newline");
+    global.bind("C-g", "quit");
+    global.bind("C-x C-s", "save");
+    global.bind("C-x C-f", "open-file");
     global.bind("C-c", "global-c");
-    global.bind("M-x", "execute-extended-command");
+    global.bind("M-x", "run-command");
     global.bind("C-x M-f", "find-file-other");
     return [minibuffer, mode, global];
   }
@@ -160,7 +160,7 @@ describe("lookupKey", () => {
     [["RET"], "exit-minibuffer"],
     [["C-g"], "mode-quit"],
     [["C-x", "C-s"], "mode-save"],
-    [["C-x", "C-f"], "find-file"],
+    [["C-x", "C-f"], "open-file"],
     [["C-x", "m"], "minibuffer-x-m"],
     [["C-x"], "prefix"],
     [["C-c"], "prefix"],
@@ -175,7 +175,7 @@ describe("lookupKey", () => {
     const prefix = lookupKey(activeMaps(), ["C-x"]);
     if (prefix.kind !== "prefix") throw new Error("expected a prefix");
     expect(commandOf(prefix.keymap.lookup(["C-s"]))).toBe("mode-save");
-    expect(commandOf(prefix.keymap.lookup(["C-f"]))).toBe("find-file");
+    expect(commandOf(prefix.keymap.lookup(["C-f"]))).toBe("open-file");
     expect(commandOf(prefix.keymap.lookup(["m"]))).toBe("minibuffer-x-m");
   });
 
@@ -185,7 +185,7 @@ describe("lookupKey", () => {
 
   describe("ESC as the meta prefix", () => {
     it.each([
-      [["ESC", "x"], "execute-extended-command"],
+      [["ESC", "x"], "run-command"],
       [["C-x", "ESC", "f"], "find-file-other"],
       [["ESC", "y"], "unbound"],
       [["ESC"], "prefix"],
@@ -197,7 +197,7 @@ describe("lookupKey", () => {
 
     it("prefers a binding of ESC as written", () => {
       const global = new Keymap("global");
-      global.bind("M-x", "execute-extended-command");
+      global.bind("M-x", "run-command");
       global.bind("ESC x", "escape-x");
       expect(commandOf(lookupKey([global], ["ESC", "x"]))).toBe("escape-x");
     });
@@ -220,7 +220,7 @@ describe("lookupKey", () => {
 
     it("lists the meta bindings after a lone ESC without their meta", () => {
       const global = new Keymap("global");
-      global.bind("M-x", "execute-extended-command");
+      global.bind("M-x", "run-command");
       global.bind("M-F", "forward-word-select");
       global.bind("C-M-f", "forward-sexp");
       global.bind("C-a", "beginning-of-line");
@@ -241,13 +241,13 @@ describe("bindingsAfter", () => {
     mode.bind("C-x C-s", "mode-save");
     mode.bind("C-x b", "mode-switch");
     const global = new Keymap("global");
-    global.bind("C-x C-s", "save-buffer");
-    global.bind("C-x C-f", "find-file");
-    global.bind("C-x k", "kill-buffer");
+    global.bind("C-x C-s", "save");
+    global.bind("C-x C-f", "open-file");
+    global.bind("C-x k", "close-buffer");
     global.bind("C-x b", "switch-to-buffer");
     global.bind("C-x M-:", "repeat-complex-command");
     global.bind("C-x RET f", "set-file-coding");
-    global.bind("C-x <left>", "previous-buffer");
+    global.bind("C-x <left>", "switch-to-previous-buffer");
     global.bind("C-x 4 f", "find-file-other-window");
     expect(
       bindingsAfter([mode, global], ["C-x"]).map((binding) => [
@@ -255,14 +255,14 @@ describe("bindingsAfter", () => {
         formatTarget(binding.target),
       ]),
     ).toEqual([
-      ["C-f", "find-file"],
+      ["C-f", "open-file"],
       ["C-s", "mode-save"],
       ["M-:", "repeat-complex-command"],
-      ["<left>", "previous-buffer"],
+      ["<left>", "switch-to-previous-buffer"],
       ["RET", "prefix"],
       ["4", "prefix"],
       ["b", "mode-switch"],
-      ["k", "kill-buffer"],
+      ["k", "close-buffer"],
     ]);
   });
 
@@ -281,22 +281,22 @@ describe("bindingsAfter", () => {
   it("lists the top level with an empty prefix", () => {
     const global = new Keymap("global");
     global.bind("a", "self-insert");
-    global.bind("C-x C-f", "find-file");
-    global.bind("M-x", "execute-extended-command");
+    global.bind("C-x C-f", "open-file");
+    global.bind("M-x", "run-command");
     expect(bindingsAfter([global], []).map((binding) => binding.key)).toEqual(["C-x", "M-x", "a"]);
   });
 
   it("includes the bindings of a parent", () => {
     const parent = new Keymap("parent");
-    parent.bind("C-x C-f", "find-file");
+    parent.bind("C-x C-f", "open-file");
     const child = new Keymap("child", parent);
-    child.bind("C-x k", "kill-buffer");
+    child.bind("C-x k", "close-buffer");
     expect(bindingsAfter([child], ["C-x"]).map((binding) => binding.key)).toEqual(["C-f", "k"]);
   });
 
   it("is empty after a command or an unbound key", () => {
     const global = new Keymap("global");
-    global.bind("C-g", "keyboard-quit");
+    global.bind("C-g", "quit");
     expect(bindingsAfter([global], ["C-g"])).toEqual([]);
     expect(bindingsAfter([global], ["C-v"])).toEqual([]);
   });
@@ -305,10 +305,10 @@ describe("bindingsAfter", () => {
 describe("whereIs", () => {
   it("lists every sequence reaching a command, shortest first", () => {
     const global = new Keymap("global");
-    global.bind("C-x C-s", "save-buffer");
-    global.bind("<f2>", "save-buffer");
-    global.bind("C-c s s", "save-buffer");
-    expect(whereIs([global], "save-buffer")).toEqual([["<f2>"], ["C-x", "C-s"], ["C-c", "s", "s"]]);
+    global.bind("C-x C-s", "save");
+    global.bind("<f2>", "save");
+    global.bind("C-c s s", "save");
+    expect(whereIs([global], "save")).toEqual([["<f2>"], ["C-x", "C-s"], ["C-c", "s", "s"]]);
   });
 
   it("leaves out a sequence an earlier map shadows", () => {
@@ -316,20 +316,20 @@ describe("whereIs", () => {
     mode.bind("C-x C-s", "mode-save");
     mode.bind("C-c", "mode-command");
     const global = new Keymap("global");
-    global.bind("C-x C-s", "save-buffer");
-    global.bind("C-c s", "save-buffer");
-    global.bind("s-s", "save-buffer");
-    expect(whereIs([mode, global], "save-buffer")).toEqual([["s-s"]]);
+    global.bind("C-x C-s", "save");
+    global.bind("C-c s", "save");
+    global.bind("s-s", "save");
+    expect(whereIs([mode, global], "save")).toEqual([["s-s"]]);
   });
 
   it("finds bindings through a parent", () => {
     const parent = new Keymap("parent");
-    parent.bind("C-x C-s", "save-buffer");
-    expect(whereIs([new Keymap("child", parent)], "save-buffer")).toEqual([["C-x", "C-s"]]);
+    parent.bind("C-x C-s", "save");
+    expect(whereIs([new Keymap("child", parent)], "save")).toEqual([["C-x", "C-s"]]);
   });
 
   it("is empty for a command bound nowhere", () => {
-    expect(whereIs([new Keymap("global")], "save-buffer")).toEqual([]);
+    expect(whereIs([new Keymap("global")], "save")).toEqual([]);
   });
 });
 
@@ -351,23 +351,23 @@ describe("Keymap.bindKeymap", () => {
 
   it("keeps the command on the way to a refused keymap", () => {
     const keymap = new Keymap("own-map");
-    keymap.bind("C-f", "find-file");
+    keymap.bind("C-f", "open-file");
     expect(() => keymap.bindKeymap("C-f C-x", keymap)).toThrow("own-map would lead back to itself");
-    expect(summary(keymap.lookup(["C-f"]))).toBe("find-file");
+    expect(summary(keymap.lookup(["C-f"]))).toBe("open-file");
   });
 
   it("takes one keymap under two keys", () => {
     const shared = new Keymap("shared-map");
-    shared.bind("a", "find-file");
+    shared.bind("a", "open-file");
     const global = new Keymap("global");
     global.bindKeymap("C-x", shared);
     global.bindKeymap("C-c", shared);
-    expect(commandOf(global.lookup(["C-c", "a"]))).toBe("find-file");
+    expect(commandOf(global.lookup(["C-c", "a"]))).toBe("open-file");
   });
 
   function globalWithControlX() {
     const controlX = new Keymap("ctl-x-map");
-    controlX.bind("C-f", "find-file");
+    controlX.bind("C-f", "open-file");
     const global = new Keymap("global-map");
     global.bindKeymap("C-x", controlX);
     return { global, controlX };
@@ -375,13 +375,13 @@ describe("Keymap.bindKeymap", () => {
 
   it("makes an existing keymap the prefix of a key", () => {
     const { global } = globalWithControlX();
-    expect(commandOf(global.lookup(["C-x", "C-f"]))).toBe("find-file");
+    expect(commandOf(global.lookup(["C-x", "C-f"]))).toBe("open-file");
   });
 
   it("sees what is bound in that keymap later", () => {
     const { global, controlX } = globalWithControlX();
-    controlX.bind("k", "kill-buffer");
-    expect(commandOf(global.lookup(["C-x", "k"]))).toBe("kill-buffer");
+    controlX.bind("k", "close-buffer");
+    expect(commandOf(global.lookup(["C-x", "k"]))).toBe("close-buffer");
   });
 
   it("binds through the prefix into that keymap", () => {
@@ -393,7 +393,7 @@ describe("Keymap.bindKeymap", () => {
   it("keeps the prefix when unbinding empties the keymap", () => {
     const { global, controlX } = globalWithControlX();
     global.unbind("C-x C-f");
-    controlX.bind("k", "kill-buffer");
-    expect(commandOf(global.lookup(["C-x", "k"]))).toBe("kill-buffer");
+    controlX.bind("k", "close-buffer");
+    expect(commandOf(global.lookup(["C-x", "k"]))).toBe("close-buffer");
   });
 });

@@ -38,7 +38,7 @@ export interface FunctionDescription {
   kind: FunctionKind;
   doc: string;
   parameters: readonly Parameter[];
-  label?: string;
+  button?: string;
   category?: string;
   native: boolean;
   definedAt?: SourceLocation;
@@ -58,7 +58,7 @@ export interface NativeFunction {
   doc: string;
   parameters: readonly Parameter[];
   interactive?: boolean;
-  label?: string;
+  button?: string;
   category?: string;
   run: (...args: LispValue[]) => unknown;
 }
@@ -82,6 +82,7 @@ export interface TraceEvent {
 export interface Interpreter {
   defineFunction(native: NativeFunction): void;
   defineVariable(variable: NativeVariable): void;
+  acceptFormerName(former: string, current: string): void;
 
   isBound(name: string): boolean;
   variable(name: string): LispValue;

@@ -3,15 +3,22 @@ import { completionFrom, longestCommonPrefix } from "./completion";
 
 describe("completionFrom", () => {
   const source = completionFrom([
-    "find-file",
+    "fix-fill",
     "Save-buffer",
-    { value: "file-find", label: "Find" },
+    { value: "fill-fix", label: "Fill" },
     "kill",
   ]);
 
   it("lists prefix matches before matches inside, each in the given order, ignoring case", () => {
-    expect(source("FI")).toEqual([{ value: "find-file" }, { value: "file-find", label: "Find" }]);
-    expect(source("file")).toEqual([{ value: "file-find", label: "Find" }, { value: "find-file" }]);
+    expect(source("FI")).toEqual([{ value: "fix-fill" }, { value: "fill-fix", label: "Fill" }]);
+    expect(source("fill")).toEqual([{ value: "fill-fix", label: "Fill" }, { value: "fix-fill" }]);
+  });
+
+  it("compares by the spelling it is given", () => {
+    const withoutDots = completionFrom(["a.b", "b.c"], (text) => text.replaceAll(".", ""));
+    expect(withoutDots("ab")).toEqual([{ value: "a.b" }]);
+    expect(withoutDots("B.")).toEqual([]);
+    expect(withoutDots("b.")).toEqual([{ value: "b.c" }, { value: "a.b" }]);
   });
 
   it("offers every candidate for an empty input", () => {

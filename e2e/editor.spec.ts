@@ -119,7 +119,7 @@ test("Cut takes the word the page selected", async ({ shell }) => {
   await textOf(shell).click();
   await selectInFirstLine(shell, "beta");
 
-  await keyRow(shell).locator('[data-command="kill-region"]').click();
+  await keyRow(shell).locator('[data-command="cut"]').click();
   await expect(textOf(shell)).toHaveText("alpha  gamma");
 });
 
@@ -127,7 +127,7 @@ test("the mark still extends the region after a page down and up", async ({ shel
   await openFromFiles(shell, fileWith("pages.txt", numberedLines(300)));
   await textOf(shell).click();
   await shell.keyboard.press("Alt+Shift+<");
-  await keyRow(shell).locator('[data-command="set-mark-command"]').click();
+  await keyRow(shell).locator('[data-command="set-mark"]').click();
 
   await shell.keyboard.press("Control+v");
   await shell.keyboard.press("Alt+v");
@@ -186,7 +186,7 @@ test("a revert keeps the lines on screen", async ({ shell }) => {
   await expect(textOf(shell)).toContainText("line 60");
 
   writeFileSync(file, numberedLines(300).replace("line 2\n", "two\n").replace("line 299", "last"));
-  await runCommand(shell, "revert-buffer");
+  await runCommand(shell, "revert");
   await expect(echo(shell)).toHaveText("Reverted long.txt");
   await expect.poll(() => scrollTopOf(shell)).toBe(1000);
 });
@@ -338,11 +338,11 @@ function selectedText(page: Page): Promise<string> {
 }
 
 async function save(page: Page): Promise<void> {
-  await keyRow(page).locator('[data-command="save-buffer"]').click();
+  await keyRow(page).locator('[data-command="save"]').click();
 }
 
 async function runCommand(page: Page, name: string): Promise<void> {
-  await keyRow(page).locator('[data-command="execute-extended-command"]').click();
+  await keyRow(page).locator('[data-command="run-command"]').click();
   await minibufferInput(page).fill(name);
   await page.getByTestId("minibuffer-accept").click();
 }

@@ -13,7 +13,7 @@ import {
 export interface KeyReaderHost {
   activeKeymaps(): Keymap[];
   runCommand(name: string, keys: KeySequence): void;
-  labelOfCommand(name: string): string;
+  shownNameOfCommand(name: string): string;
   labelOfPrefix(binding: KeyBinding): string;
   clearEcho(): void;
   say(text: string): void;
@@ -144,7 +144,7 @@ export class KeyInput implements KeyReader {
       key: binding.key,
       label:
         binding.target.kind === "command"
-          ? this.host.labelOfCommand(binding.target.command)
+          ? this.host.shownNameOfCommand(binding.target.command)
           : this.host.labelOfPrefix(binding),
       isPrefix,
     };

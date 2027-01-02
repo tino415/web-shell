@@ -6,7 +6,7 @@ import { fakeEditor, type FakeEditor } from "../fake-editor.svelte";
 
 const PROGRAM = `(defcommand greet ()
   "Say hello."
-  (save-buffer)
+  (save)
   (when (buffer-modified-p)
     (say "hello")))
 `;
@@ -54,11 +54,11 @@ describe("the tree", () => {
     setUp();
     expect(screen.getByTestId("diagram").dataset.style).toBe("tree");
     expect(screen.getByTestId("definition").dataset.definition).toBe("greet");
-    expect(heads()).toEqual(["save-buffer", "when", "say"]);
+    expect(heads()).toEqual(["save", "when", "say"]);
     expect(
       screen.getAllByTestId("step").map((row) => [row.dataset.step, row.dataset.depth]),
     ).toEqual([
-      ["save-buffer", "1"],
+      ["save", "1"],
       ["when", "1"],
       ["say", "2"],
     ]);
@@ -72,11 +72,11 @@ describe("the tree", () => {
     const fold = within(step("when")).getByTestId("fold");
     expect(fold.textContent).toBe("▾");
     await fireEvent.click(fold);
-    expect(heads()).toEqual(["save-buffer", "when"]);
+    expect(heads()).toEqual(["save", "when"]);
     expect(screen.queryAllByTestId("slot-row")).toEqual([]);
     expect(within(step("when")).getByTestId("fold").textContent).toBe("▸");
     await fireEvent.click(within(step("when")).getByTestId("fold"));
-    expect(heads()).toEqual(["save-buffer", "when", "say"]);
+    expect(heads()).toEqual(["save", "when", "say"]);
   });
 
   it("edits a slot from its row as the chip does", async () => {
@@ -87,7 +87,7 @@ describe("the tree", () => {
     await waitFor(() =>
       expect(fake.text.text()).toBe(`(defcommand greet ()
   "Say hello."
-  (save-buffer)
+  (save)
   (when (buffer-modified-p)
     (say "bye")))
 `),
@@ -97,34 +97,34 @@ describe("the tree", () => {
 
   it("moves the selected step down", async () => {
     const fake = setUp();
-    await tapText(step("save-buffer"));
+    await tapText(step("save"));
     await fireEvent.click(screen.getByTestId("step-down"));
     expect(fake.text.text()).toBe(`(defcommand greet ()
   "Say hello."
   (when (buffer-modified-p)
     (say "hello"))
-  (save-buffer))
+  (save))
 `);
-    expect(heads()).toEqual(["when", "say", "save-buffer"]);
+    expect(heads()).toEqual(["when", "say", "save"]);
   });
 
   it("unselects a step on a second tap", async () => {
     setUp();
-    await tapText(step("save-buffer"));
+    await tapText(step("save"));
     expect(screen.getByTestId("step-edit")).toBeTruthy();
-    await tapText(step("save-buffer"));
+    await tapText(step("save"));
     expect(screen.queryByTestId("step-edit")).toBeNull();
   });
 
   it("adds a step below the selected one", async () => {
     const fake = setUp();
     fake.answers.push("ding");
-    await tapText(step("save-buffer"));
+    await tapText(step("save"));
     await fireEvent.click(screen.getByTestId("add"));
-    await waitFor(() => expect(heads()).toEqual(["save-buffer", "ding", "when", "say"]));
+    await waitFor(() => expect(heads()).toEqual(["save", "ding", "when", "say"]));
     expect(fake.text.text()).toBe(`(defcommand greet ()
   "Say hello."
-  (save-buffer)
+  (save)
   (ding)
   (when (buffer-modified-p)
     (say "hello")))
@@ -145,10 +145,10 @@ describe("the tree", () => {
       "Add step to greet",
     ]);
     await fireEvent.click(adds[1] as HTMLElement);
-    await waitFor(() => expect(heads()).toEqual(["save-buffer", "when", "say", "say"]));
+    await waitFor(() => expect(heads()).toEqual(["save", "when", "say", "say"]));
     expect(fake.text.text()).toBe(`(defcommand greet ()
   "Say hello."
-  (save-buffer)
+  (save)
   (when (buffer-modified-p)
     (say "hello"))
   (say "hi there"))
@@ -159,10 +159,10 @@ describe("the tree", () => {
   it("folds the selected step with the fold command", async () => {
     const fake = setUp();
     await tapText(step("when"));
-    await fake.editor.lisp.call("diagram-toggle-fold", []);
-    await waitFor(() => expect(heads()).toEqual(["save-buffer", "when"]));
-    await fake.editor.lisp.call("diagram-toggle-fold", []);
-    await waitFor(() => expect(heads()).toEqual(["save-buffer", "when", "say"]));
+    await fake.editor.lisp.call("toggle-fold", []);
+    await waitFor(() => expect(heads()).toEqual(["save", "when"]));
+    await fake.editor.lisp.call("toggle-fold", []);
+    await waitFor(() => expect(heads()).toEqual(["save", "when", "say"]));
   });
 
   it("selects a command by its row, and takes a parameter out by its own", async () => {

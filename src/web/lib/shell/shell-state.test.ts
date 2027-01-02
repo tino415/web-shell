@@ -183,7 +183,7 @@ describe("ShellState", () => {
       await startOnFarWhile(() => (shell.composerLine = "git ch"));
       expect(shell.sessionId).toBe("s-new");
       expect(shell.sessions.map((session) => session.id)).toContain("s-far");
-      expect(shell.notice).toBe("The session on far is ready under Buffers.");
+      expect(shell.notice).toBe("The session on far is ready under Show buffers.");
     });
 
     it("stays in the list with a notice when the user has opened another session", async () => {
@@ -192,7 +192,7 @@ describe("ShellState", () => {
         attachAnswer(socket, older);
       });
       expect(shell.sessionId).toBe("s-old");
-      expect(shell.notice).toBe("The session on far is ready under Buffers.");
+      expect(shell.notice).toBe("The session on far is ready under Show buffers.");
     });
 
     it("leaves the server sending the output of the session on screen", async () => {

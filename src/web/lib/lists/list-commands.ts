@@ -1,4 +1,5 @@
 import type { Editor } from "../kernel/contract";
+import { currentNameOf } from "../kernel/former-names";
 import type { NativeFunction, Parameter } from "../lisp/contract";
 import { isLispFunction, isSymbol, type LispValue } from "../lisp/values";
 import {
@@ -14,7 +15,6 @@ import { rowsOfLisp } from "./lisp-rows";
 import { listContentOf, openList, runRow } from "./open-list";
 
 type Command = Omit<NativeFunction, "interactive" | "category" | "parameters"> & {
-  label: string;
   parameters?: readonly Parameter[];
 };
 
@@ -38,15 +38,13 @@ export function defineListCommands(editor: Editor): void {
 function helpCommands(editor: Editor): Command[] {
   return [
     {
-      name: "list-buffers",
-      label: "Buffers",
+      name: "show-buffers",
       doc: "List the open buffers; a tap shows one.",
       run: () =>
         openList(editor, "*Buffers*", { title: "Buffers", rows: () => bufferRows(editor) }),
     },
     {
-      name: "describe-bindings",
-      label: "Keys",
+      name: "show-keys",
       doc: "List every key bound where this command was called.",
       run: () => {
         const from = calledFrom(editor);
@@ -58,8 +56,7 @@ function helpCommands(editor: Editor): Command[] {
       },
     },
     {
-      name: "list-commands",
-      label: "Commands",
+      name: "show-commands",
       doc: "List every command with its category and keys.",
       run: () => {
         const from = calledFrom(editor);
@@ -72,12 +69,11 @@ function helpCommands(editor: Editor): Command[] {
     },
     {
       name: "describe-function",
-      label: "Describe function",
       doc: "Show a function's kind, parameters, documentation and origin.",
       parameters: [{ name: "function", kind: "function", prompt: "Describe function: " }],
       run: (value) => {
         const from = calledFrom(editor);
-        const name = functionName(value ?? null);
+        const name = currentNameOf(editor.lisp, functionName(value ?? null));
         return openList(editor, "*Help*", {
           title: name,
           rows: () => functionRows(editor, name, from),
@@ -87,7 +83,6 @@ function helpCommands(editor: Editor): Command[] {
     },
     {
       name: "describe-mode",
-      label: "Describe mode",
       doc: "Show the current mode, its parents and their keys.",
       run: () => {
         const from = calledFrom(editor);
@@ -99,8 +94,7 @@ function helpCommands(editor: Editor): Command[] {
       },
     },
     {
-      name: "view-messages",
-      label: "Messages",
+      name: "show-messages",
       doc: "Show what the app said and the commands that ran, newest last.",
       run: () => {
         const from = calledFrom(editor);
@@ -119,35 +113,32 @@ function listModeCommands(editor: Editor): Command[] {
   const list = () => listContentOf(editor.current);
   return [
     {
-      name: "list-next-row",
-      label: "Next",
+      name: "select-next-row",
       doc: "Move to the next row.",
       run: () => list()?.moveCursor(1),
     },
     {
-      name: "list-previous-row",
-      label: "Previous",
+      name: "select-previous-row",
       doc: "Move to the previous row.",
       run: () => list()?.moveCursor(-1),
     },
     {
-      name: "list-run-row",
-      label: "Run",
+      name: "run-row",
       doc: "Run the row under the cursor.",
       run: () => runRow(editor, list()?.rowAtCursor),
     },
     {
-      name: "list-refresh",
-      label: "Refresh",
+      name: "refresh-list",
+      button: "Refresh",
       doc: "Build the rows again.",
       run: async () => {
         await list()?.refresh();
       },
     },
     {
-      name: "list-quit",
-      label: "Close",
-      doc: "Kill this list buffer.",
+      name: "close-list",
+      button: "Close",
+      doc: "Close this list.",
       run: () => {
         const buffer = editor.current;
         if (listContentOf(buffer) !== undefined) editor.kill(buffer!);

@@ -155,7 +155,7 @@ export async function playTapScenes(page: Page, director: Director): Promise<voi
   const drawer = page.getByRole("dialog", { name: "Machines and settings" });
   await tapToTheDrawer(page, director);
   await director.hold("menu");
-  await director.tap(drawer.getByRole("button", { name: "New session on demo" }));
+  await director.tap(drawer.getByRole("button", { name: "Start shell on demo" }));
   await expect(headerDirectory(page, "~")).toBeVisible();
   await director.hold("second-session");
   await director.scene("The first session kept its folder");
@@ -193,7 +193,7 @@ export async function playTapScenes(page: Page, director: Director): Promise<voi
   await director.tap(page.getByRole("button", { name: "Cancel", exact: true }));
   await director.scene("Command runs anything by its name");
   await director.tap(frameRow.getByRole("button", { name: "Command" }));
-  await director.type(page.getByRole("textbox", { name: "M-x" }), "list-buffers");
+  await director.type(page.getByRole("textbox", { name: "Run command:" }), "show buffers");
   await director.hold("frame-run-a-command");
   await director.press(page, "Enter");
   await expect(headerMachine(page)).toHaveText("*Buffers*");
@@ -208,7 +208,7 @@ export async function playTapScenes(page: Page, director: Director): Promise<voi
   await tapToTheDrawer(page, director);
   const remote = drawer.getByRole("listitem", { name: "remote" });
   await director.hold("machines-menu");
-  await director.tap(remote.getByRole("button", { name: "New session on remote" }));
+  await director.tap(remote.getByRole("button", { name: "Start shell on remote" }));
   await expect(drawer).toBeHidden({ timeout: 20_000 });
   await expect(headerMachine(page)).toHaveText("remote");
   await director.scene("Its commands, files and completions come from there");
@@ -238,7 +238,7 @@ async function tapToTheDrawer(page: Page, director: Director): Promise<void> {
   await director.tap(
     page
       .getByRole("dialog", { name: "Menu" })
-      .getByRole("button", { name: "Machines and settings" }),
+      .getByRole("button", { name: "Show machines and settings" }),
   );
 }
 

@@ -6,6 +6,7 @@ import type {
   SyntaxNode,
   SyntaxTree,
 } from "../lisp";
+import { shownNameOf } from "../lisp/shown-name";
 import { definitionsOf, describeDefinition, isDefinitionForm } from "./definitions";
 import type { Body, Diagram, Place, Section, Slot, SlotType, Step, StepType } from "./diagram";
 
@@ -83,7 +84,13 @@ class Projector {
     const slots = node.children
       .slice(1)
       .map((child, offset) => this.argument(node, offset + 1, description));
-    const step = this.base(node, place, "call", head, description?.label ?? head);
+    const step = this.base(
+      node,
+      place,
+      "call",
+      head,
+      description ? shownNameOf(description) : head,
+    );
     return { ...step, description, slots };
   }
 

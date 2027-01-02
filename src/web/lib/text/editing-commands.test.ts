@@ -23,17 +23,17 @@ async function afterTabIn(name: string, marked: string): Promise<string> {
 
 describe("motion commands", () => {
   it.each([
-    ["forward-char", "a|bc", motion.forwardChar, "ab|c"],
-    ["forward-char across a line end", "a|\nb", motion.forwardChar, "a\n|b"],
-    ["backward-char", "ab|c", motion.backwardChar, "a|bc"],
-    ["forward-word", "|  foo bar", motion.forwardWord, "  foo| bar"],
-    ["backward-word", "foo bar|  ", motion.backwardWord, "foo |bar  "],
-    ["next-line", "ab|c\nde\nfgh", motion.nextLine, "abc\nde|\nfgh"],
-    ["previous-line", "abc\nd|e", motion.previousLine, "a|bc\nde"],
-    ["move-beginning-of-line", "x\nab|c", motion.moveBeginningOfLine, "x\n|abc"],
-    ["move-end-of-line", "a|bc\nx", motion.moveEndOfLine, "abc|\nx"],
-    ["beginning-of-buffer", "ab\nc|d", motion.beginningOfBuffer, "|ab\ncd"],
-    ["end-of-buffer", "a|b\ncd", motion.endOfBuffer, "ab\ncd|"],
+    ["move-right", "a|bc", motion.forwardChar, "ab|c"],
+    ["move-right across a line end", "a|\nb", motion.forwardChar, "a\n|b"],
+    ["move-left", "ab|c", motion.backwardChar, "a|bc"],
+    ["move-to-next-word", "|  foo bar", motion.forwardWord, "  foo| bar"],
+    ["move-to-previous-word", "foo bar|  ", motion.backwardWord, "foo |bar  "],
+    ["move-down", "ab|c\nde\nfgh", motion.nextLine, "abc\nde|\nfgh"],
+    ["move-up", "abc\nd|e", motion.previousLine, "a|bc\nde"],
+    ["move-to-line-start", "x\nab|c", motion.moveBeginningOfLine, "x\n|abc"],
+    ["move-to-line-end", "a|bc\nx", motion.moveEndOfLine, "abc|\nx"],
+    ["move-to-top", "ab\nc|d", motion.beginningOfBuffer, "|ab\ncd"],
+    ["move-to-bottom", "a|b\ncd", motion.endOfBuffer, "ab\ncd|"],
   ])("%s", (_name, marked, command, expected) => {
     expect(after(marked, command)).toBe(expected);
   });
@@ -62,11 +62,11 @@ describe("motion commands", () => {
 
 describe("editing commands", () => {
   it.each([
-    ["delete-char", "a|bc", editing.deleteChar, "a|c"],
-    ["open-line", "ab|c", editing.openLine, "ab|\nc"],
-    ["transpose-chars", "ab|c", editing.transposeCharacters, "acb|"],
+    ["delete-character", "a|bc", editing.deleteChar, "a|c"],
+    ["insert-newline-after", "ab|c", editing.openLine, "ab|\nc"],
+    ["swap-characters", "ab|c", editing.transposeCharacters, "acb|"],
     ["newline", "ab|c", editing.newline, "ab\n|c"],
-    ["indent-for-tab-command in plain text", "|a", editing.indentForTabCommand, "\t|a"],
+    ["indent in plain text", "|a", editing.indentForTabCommand, "\t|a"],
     ["DEL", "ab|c", editing.deleteBackwardChar, "a|c"],
     ["<delete>", "ab|c", editing.deleteForwardChar, "ab|"],
   ])("%s", (_name, marked, command, expected) => {
@@ -115,7 +115,7 @@ describe("editing commands", () => {
     expect(text.fileText()).toBe(expected);
   });
 
-  it("refuses delete-char at the end of the buffer", () => {
+  it("refuses delete-character at the end of the buffer", () => {
     expect(() => after("ab|", editing.deleteChar)).toThrow("End of buffer");
   });
 
@@ -163,7 +163,7 @@ describe("editing commands", () => {
     expect(() => editing.redoChange(text)).toThrow("No further redo information");
   });
 
-  it("refuses comment-dwim without comment syntax", () => {
+  it("refuses toggle-comment without comment syntax", () => {
     expect(() => after("|a", editing.commentDwim)).toThrow("No comment syntax is defined");
   });
 });

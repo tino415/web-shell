@@ -132,7 +132,7 @@ describe("the drawer", () => {
   });
 
   it("leaves the commands and Log out to the menu", () => {
-    for (const row of ["Run a command", "Buffers", "Keys", "Messages", "Log out"]) {
+    for (const row of ["Run command", "Show buffers", "Show keys", "Show messages", "Log out"]) {
       expect(screen.queryByRole("button", { name: row }), row).toBeNull();
     }
   });
@@ -145,9 +145,9 @@ describe("the machines in the drawer", () => {
   });
 
   it("shows a remote machine connecting, then its failure in full with a way to try again", async () => {
-    await fireEvent.click(machine("far").getByRole("button", { name: "New session on far" }));
+    await fireEvent.click(machine("far").getByRole("button", { name: "Start shell on far" }));
     expect(machine("far").getByRole("status").textContent).toBe("Connecting…");
-    expect(machine("far").getByRole("button", { name: "New session on far" })).toHaveProperty(
+    expect(machine("far").getByRole("button", { name: "Start shell on far" })).toHaveProperty(
       "disabled",
       true,
     );
@@ -169,7 +169,7 @@ describe("the machines in the drawer", () => {
   });
 
   it("closes once the new session is open", async () => {
-    await fireEvent.click(machine("far").getByRole("button", { name: "New session on far" }));
+    await fireEvent.click(machine("far").getByRole("button", { name: "Start shell on far" }));
     const onFar: SessionSummary = { id: "s2", targetId: "ssh:far", cwd: "/home/u", createdAt: 2 };
     socket.receive({
       type: "sessionCreated",

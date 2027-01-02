@@ -43,13 +43,13 @@ describe("the blocks style", () => {
   afterEach(cleanup);
 
   it("draws a definition as a hat over its blocks in order", () => {
-    setUp('(defcommand greet ()\n  "Say hello."\n  (save-buffer)\n  (message "hello"))\n');
+    setUp('(defcommand greet ()\n  "Say hello."\n  (save)\n  (message "hello"))\n');
     const hat = screen.getByTestId("definition");
     expect(hat.dataset.definition).toBe("greet");
-    expect(within(hat).getByRole("heading", { name: "greet defcommand greet" })).toBeTruthy();
-    expect(within(hat).getByText("defcommand greet")).toBeTruthy();
+    expect(within(hat).getByRole("heading", { name: "Greet defcommand" })).toBeTruthy();
+    expect(within(hat).getByText("defcommand")).toBeTruthy();
     expect(within(hat).getByText("Say hello.")).toBeTruthy();
-    expect(heads(hat)).toEqual(["save-buffer", "message"]);
+    expect(heads(hat)).toEqual(["save", "message"]);
   });
 
   it("draws calls inside slots in place three levels deep, and folds the fourth", async () => {

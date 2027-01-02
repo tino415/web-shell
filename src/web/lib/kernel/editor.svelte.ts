@@ -1,6 +1,7 @@
 import { LispError, type Interpreter, type Parameter, type ParameterKind } from "../lisp/contract";
 import { printValue } from "../lisp/printer";
 import { createInterpreter } from "../lisp/interpreter";
+import { shownNameIn } from "../lisp/shown-name";
 import {
   intern,
   isLispFunction,
@@ -25,6 +26,7 @@ import type {
 } from "./contract";
 import { EchoArea } from "./echo-area.svelte";
 import { failureOf, loadFailureOf, type Failure } from "./failures";
+import { currentNameOf } from "./former-names";
 import { KeyInput } from "./key-reader.svelte";
 import { lookupKey, whereIs, type Keymap, type KeyBinding } from "./keymap";
 import { formatKeySequence, type KeySequence } from "./keys";
@@ -59,7 +61,7 @@ export class KernelEditor implements Editor, ReaderEditor {
     this.keys = new KeyInput({
       activeKeymaps: () => this.activeKeymaps(),
       runCommand: (name, keys) => this.runFromTheUser(name, keys),
-      labelOfCommand: (name) => this.labelOfCommand(name),
+      shownNameOfCommand: (name) => shownNameIn(this.lisp, name),
       labelOfPrefix: (binding) => this.labelOfPrefix(binding),
       clearEcho: () => this.clearEcho(),
       say: (text) => this.echoArea.say(text),
@@ -113,7 +115,8 @@ export class KernelEditor implements Editor, ReaderEditor {
       variableEntries: touchRowEntriesOf(this.touchRowValue),
       keymaps: this.activeKeymaps(),
       globalMap: this.globalMap,
-      labelOfCommand: (name) => this.labelOfCommand(name),
+      describe: (name) => this.lisp.describeFunction(name),
+      currentName: (name) => currentNameOf(this.lisp, name),
     });
   }
 
@@ -231,9 +234,10 @@ export class KernelEditor implements Editor, ReaderEditor {
   }
 
   private async callCommand(
-    name: string,
+    asked: string,
     args?: readonly LispValue[],
   ): Promise<Failure | undefined> {
+    const name = currentNameOf(this.lisp, asked);
     if (!this.isCommand(name)) {
       this.echoArea.say(`${name} is not a command`);
       return undefined;
@@ -374,10 +378,6 @@ export class KernelEditor implements Editor, ReaderEditor {
     } catch (error) {
       this.report(error);
     }
-  }
-
-  private labelOfCommand(name: string): string {
-    return this.lisp.describeFunction(name)?.label ?? name;
   }
 
   private labelOfPrefix(binding: KeyBinding): string {

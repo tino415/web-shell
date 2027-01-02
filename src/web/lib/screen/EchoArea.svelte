@@ -17,7 +17,7 @@
   class="echo"
   data-testid="echo-area"
   title="Messages"
-  onclick={() => void editor.runCommand("view-messages", undefined, "button")}
+  onclick={() => void editor.runCommand("show-messages", undefined, "button")}
 >
   <span class="text" aria-live="polite">{text}</span>
 </button>

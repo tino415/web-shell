@@ -44,68 +44,60 @@ function diagramCommands(editor: Editor, styles: StyleStore): Command[] {
     });
   return [
     {
-      name: "diagram-show",
-      label: "Diagram",
+      name: "show-as-diagram",
+      button: "Diagram",
       doc: "Show this Lisp file as a diagram. Nothing of it is run.",
       run: () => showDiagram(editor),
     },
     {
-      name: "diagram-show-text",
-      label: "Text",
+      name: "show-as-text",
+      button: "Text",
       doc: "Show the text of this diagram, with the cursor on what was selected.",
       run: () => showText(editor),
     },
     {
-      name: "diagram-cycle-style",
-      label: "Style",
+      name: "switch-diagram-style",
+      button: "Style",
       doc: "Draw every diagram in the next style: flow, blocks or tree.",
       run: () => cycleStyle(editor, styles),
     },
     {
-      name: "diagram-next-step",
-      label: "Next",
+      name: "select-next-step",
       doc: "Select the next step of the diagram.",
       run: inDiagram((controller) => controller.selectNext(1)),
     },
     {
-      name: "diagram-previous-step",
-      label: "Previous",
+      name: "select-previous-step",
       doc: "Select the previous step of the diagram.",
       run: inDiagram((controller) => controller.selectNext(-1)),
     },
     {
-      name: "diagram-add",
-      label: "Add",
+      name: "add-to-diagram",
       doc: "Add a command, or a step below the selected one or at the end of the selected command.",
       run: inDiagram((controller) => controller.add()),
     },
     {
-      name: "diagram-edit-step",
-      label: "Edit",
+      name: "edit-step",
       doc: "Edit the text of the selected step.",
       run: onSelectedStep((controller, step) => controller.editStep(step)),
     },
     {
-      name: "diagram-delete-step",
-      label: "Delete",
+      name: "delete-step",
       doc: "Delete the selected step.",
       run: onSelectedStep((controller, step) => controller.deletePart(step)),
     },
     {
-      name: "diagram-move-step-up",
-      label: "Up",
+      name: "move-step-up",
       doc: "Move the selected step before the one above it.",
       run: onSelectedStep((controller, step) => controller.moveStep(step, -1)),
     },
     {
-      name: "diagram-move-step-down",
-      label: "Down",
+      name: "move-step-down",
       doc: "Move the selected step after the one below it.",
       run: onSelectedStep((controller, step) => controller.moveStep(step, 1)),
     },
     {
-      name: "diagram-toggle-fold",
-      label: "Fold",
+      name: "toggle-fold",
       doc: "Fold the selected step of the tree, or unfold it.",
       run: onSelectedStep((controller, step) => {
         if (controller.style !== "tree") throw userError("Only the tree folds");

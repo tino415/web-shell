@@ -32,7 +32,7 @@ function slowly(language: Language) {
   return { loads: () => loaded.resolve([]) };
 }
 
-describe("find-file", () => {
+describe("open-file", () => {
   it("opens a file in a buffer named after it and runs find-file-hook", async () => {
     const { fake, server, context } = setup();
     server.answer("/api/files/read", () => ({ path: "/p/a.ts", text: "let a;", modifiedMs: 5 }));
@@ -55,7 +55,7 @@ describe("find-file", () => {
     expect(fake.buffers).toHaveLength(1);
   });
 
-  it("two find-file of one path during a slow read open one buffer", async () => {
+  it("two open-file of one path during a slow read open one buffer", async () => {
     const { fake, server, context } = setup();
     const readsReturn = Promise.withResolvers<void>();
     server.answer("/api/files/read", async () => {
@@ -136,12 +136,12 @@ describe("find-file", () => {
     expect(fake.editor.current!.path).toBe("/home/u/notes.org");
   });
 
-  it("hands a folder to open-directory when it exists", async () => {
+  it("hands a folder to open-folder when it exists", async () => {
     const { fake, server, context } = setup();
     server.answer("/api/files/read", refuse("is-a-directory", "The path is a folder."));
     await expect(findFile(context, "/p")).rejects.toThrow("/p is a folder");
     const opened: unknown[] = [];
-    fake.lispFunctions.set("open-directory", (path) => {
+    fake.lispFunctions.set("open-folder", (path) => {
       opened.push(path);
       return null;
     });
@@ -159,7 +159,7 @@ describe("find-file", () => {
   });
 });
 
-describe("save-buffer", () => {
+describe("save", () => {
   async function opened(text = "a") {
     const env = setup();
     env.server.answer("/api/files/read", () => ({ path: "/p/f", text, modifiedMs: 5 }));
@@ -738,7 +738,7 @@ describe("saving into a folder that does not exist", () => {
   });
 });
 
-describe("write-file and revert-buffer", () => {
+describe("save-as and revert", () => {
   it("runs after-save-hook once the buffer has its new name", async () => {
     const { fake, server, context } = setup();
     await scratchBuffer(fake.editor);
@@ -1054,7 +1054,7 @@ describe("a file being saved under another name", () => {
   });
 });
 
-describe("scratch-buffer", () => {
+describe("open-scratch", () => {
   it("shows one *scratch* buffer in lisp-mode with no file", async () => {
     const { fake } = setup();
     await scratchBuffer(fake.editor);

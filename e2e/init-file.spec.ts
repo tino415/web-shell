@@ -36,7 +36,7 @@ test.afterEach(removeTheInitFile);
 test("The menu's example becomes a command of your own", async ({ shell }) => {
   const menu = await openMenu(shell);
   await screenshot(shell, "init-file-menu");
-  await menu.getByRole("button", { name: "Init file" }).click();
+  await menu.getByRole("button", { name: "Open init file" }).click();
   await expect(nameInHeader(shell)).toHaveText("init.lisp");
   await shell.getByTestId("start-from-example").click();
   await expect(shell.locator('[data-definition="disk-space"]')).toBeVisible();
@@ -49,7 +49,7 @@ test("The menu's example becomes a command of your own", async ({ shell }) => {
 
   await keyRow(shell).getByRole("button", { name: "Command" }).click();
   await shell.getByTestId("minibuffer-input").fill("disk");
-  const disk = answers(shell).filter({ hasText: "Disk" });
+  const disk = answers(shell).filter({ hasText: "Disk space" });
   await expect(disk).toContainText("C-x j");
   await screenshot(shell, "init-file-own-command");
   await disk.click();
@@ -68,22 +68,22 @@ test("Messages lists a command of your own with the line it sent", async ({ shel
   await expect(output(block(shell, "df -h"))).toContainText("Filesystem");
 
   const menu = await openMenu(shell);
-  await menu.getByRole("button", { name: "Messages" }).click();
+  await menu.getByRole("button", { name: "Show messages" }).click();
   const rows = shell.getByRole("listbox", { name: "Messages" }).getByRole("option");
-  const disk = rows.filter({ hasText: "disk-space" });
-  await expect(disk.locator(".row-title")).toHaveText("Disk");
-  await expect(disk.locator(".detail")).toHaveText(/^disk-space, init\.lisp, \d\d:\d\d:\d\d$/);
+  const disk = rows.filter({ hasText: "Disk space" });
+  await expect(disk.locator(".row-title")).toHaveText("Disk space");
+  await expect(disk.locator(".detail")).toHaveText(/^init\.lisp, \d\d:\d\d:\d\d$/);
   await expect(disk.locator(".keys")).toHaveText("button");
   const line = disk.locator("xpath=following-sibling::li[1]");
   await expect(line.locator(".row-title")).toHaveText("$ df -h");
   await expect(line.locator(".row-title")).toHaveCSS("white-space", "pre-wrap");
   await expect(line.locator(".detail")).toHaveText("shell-run");
-  await expect(rows.last().locator(".row-title")).toHaveText("Messages");
+  await expect(rows.last().locator(".row-title")).toHaveText("Show messages");
   await expect(rows.last().locator(".keys")).toHaveText("menu");
   await screenshot(shell, "messages-what-ran");
 
   await keyRow(shell).getByRole("button", { name: "Refresh" }).click();
-  await expect(rows.last().locator(".row-title")).toHaveText("Refresh");
+  await expect(rows.last().locator(".row-title")).toHaveText("Refresh list");
   await disk.click();
   await expect(shell.getByRole("listbox", { name: "disk-space" })).toContainText("init.lisp");
   await keyRow(shell).getByRole("button", { name: "Close" }).click();
@@ -102,7 +102,7 @@ test("A mistake is said with its line, and the menu leads to it", async ({ shell
   await expect(shell.getByTestId("diagram").locator('[aria-pressed="true"]')).toHaveText(
     /define-kye/,
   );
-  await keyRow(shell).locator('[data-command="diagram-show-text"]').click();
+  await keyRow(shell).locator('[data-command="show-as-text"]').click();
   await expect(textOf(shell).locator(".cm-activeLine")).toContainText("define-kye");
   await screenshot(shell, "init-file-mistake");
   await textOf(shell).focus();

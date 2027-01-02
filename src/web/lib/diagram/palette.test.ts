@@ -15,12 +15,11 @@ function described(
 const DESCRIPTIONS = [
   described("concat", "function", { category: "Strings", doc: "Join strings." }),
   described("upcase", "function", { category: "Strings" }),
-  described("save-buffer", "command", {
+  described("save", "command", {
     category: "Files",
-    label: "Save",
     doc: "Save the buffer.",
   }),
-  described("find-file", "command", { category: "Files", label: "Open" }),
+  described("open-file", "command", { category: "Files" }),
   described("buffer-file", "function", { category: "Files" }),
   described("when", "special-form"),
   described("rename-here", "command", { category: "Strings" }),
@@ -40,13 +39,14 @@ describe("the palette", () => {
         group.entries.map((entry) => entry.name),
       ]),
     ).toEqual([
-      ["Files", ["find-file", "save-buffer", "buffer-file"]],
+      ["Files", ["open-file", "save", "buffer-file"]],
       ["Strings", ["rename-here", "concat", "upcase"]],
     ]);
   });
 
-  it("searches the name, the label and the doc", () => {
-    expect(valuesFor("open")).toEqual(["find-file"]);
+  it("searches the name, its words and the doc", () => {
+    expect(valuesFor("open")).toEqual(["open-file"]);
+    expect(valuesFor("open f")).toEqual(["open-file"]);
     expect(valuesFor("join")).toEqual(["concat"]);
     expect(paletteCandidates(OUTSIDE, "upc")).toEqual([
       { value: "upcase", label: "upcase", detail: "Strings" },
@@ -54,7 +54,7 @@ describe("the palette", () => {
   });
 
   it("says This file before the doc of what the file defines", () => {
-    const own = described("greet", "command", { label: "Greet", doc: "Say hello.\nLoudly." });
+    const own = described("greet", "command", { doc: "Say hello.\nLoudly." });
     expect(paletteCandidates({ ...OUTSIDE, ofTheFile: [own] }, "greet")).toEqual([
       { value: "greet", label: "Greet", detail: "This file · Say hello." },
     ]);
@@ -69,14 +69,7 @@ describe("the palette", () => {
 });
 
 describe("the rows that are no function", () => {
-  const AS_THE_LIST = [
-    "find-file",
-    "save-buffer",
-    "buffer-file",
-    "rename-here",
-    "concat",
-    "upcase",
-  ];
+  const AS_THE_LIST = ["open-file", "save", "buffer-file", "rename-here", "concat", "upcase"];
 
   it("have words of their own", () => {
     const inside = paletteCandidates({ ...OUTSIDE, place: "inside" }, "");
@@ -114,15 +107,15 @@ describe("the rows that are no function", () => {
     const things: ThingsToAdd = {
       ...OUTSIDE,
       place: "inside",
-      firstSteps: ["upcase", "unknown", "save-buffer"],
+      firstSteps: ["upcase", "unknown", "save"],
     };
     expect(paletteCandidates(things, "").map(({ value }) => value)).toEqual([
       "upcase",
-      "save-buffer",
+      "save",
       "when",
       "if",
       "defcommand",
-      "find-file",
+      "open-file",
       "buffer-file",
       "rename-here",
       "concat",
@@ -171,7 +164,7 @@ describe("the text of a slot from a value", () => {
     expect(slotTextFor('say "hi"', "string")).toBe('"say \\"hi\\""');
     expect(slotTextFor("/tmp/a b", "file")).toBe('"/tmp/a b"');
     expect(slotTextFor(3, "number")).toBe("3");
-    expect(slotTextFor(intern("save-buffer"), "command")).toBe("'save-buffer");
+    expect(slotTextFor(intern("save"), "command")).toBe("'save");
     expect(slotTextFor("fill-column", "variable")).toBe("'fill-column");
     expect(slotTextFor("(+ 1 2)", "expression")).toBe("(+ 1 2)");
   });

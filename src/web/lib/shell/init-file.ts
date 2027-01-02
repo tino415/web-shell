@@ -46,8 +46,8 @@ export function installInitFile(
 
   putLoadFirstInTheRowOf(initFileMode);
   describeDiagramsOf(editor, initDiagramMode, { status, example: exampleFor });
-  defineCommand("edit-init-file", "Init file", "Open the file with your own commands.", edit);
-  defineCommand("load-init-file", "Load", "Save the init file and run it.", load);
+  defineCommand("open-init-file", "Open the file with your own commands.", edit);
+  defineCommand("load-init-file", "Save the init file and run it.", load, "Load");
   return { loadAtStart };
 
   function putLoadFirstInTheRowOf(name: string) {
@@ -55,8 +55,8 @@ export function installInitFile(
     mode.touchRow = [{ command: "load-init-file" }, ...mode.touchRow];
   }
 
-  function defineCommand(name: string, label: string, doc: string, run: () => Promise<void>) {
-    const described = { name, label, doc, category: "Files", parameters: [] };
+  function defineCommand(name: string, doc: string, run: () => Promise<void>, button?: string) {
+    const described = { name, button, doc, category: "Files", parameters: [] };
     editor.lisp.defineFunction({ ...described, interactive: true, run });
   }
 
@@ -172,7 +172,7 @@ export function installInitFile(
     const buffer = editor.bufferVisiting(path);
     const file = buffer ? await savedInitFile(buffer, path) : await readInitFile(path);
     if (file === "not saved") return;
-    if (!file) throw userError("There is no init file yet. Menu, Init file starts one.");
+    if (!file) throw userError("There is no init file yet. Menu, Open init file starts one.");
     refuseWhileLoading();
     if (buffer) showWhatIsOnDisk(buffer, file);
     await evaluate(file.text);

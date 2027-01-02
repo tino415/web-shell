@@ -1,23 +1,24 @@
 <script lang="ts">
   import { tick } from "svelte";
   import type { Editor } from "../kernel";
+  import { nameAsWords } from "../lisp/shown-name";
   import { keysOfCommand } from "../screen/command-keys";
 
-  const rows = [
-    { label: "Run a command", command: "execute-extended-command" },
-    { label: "Open a file", command: "find-file" },
-    { label: "Open a folder", command: "open-directory" },
-    { label: "Manage files", command: "manage-files" },
-    { label: "New shell", command: "shell" },
-    { label: "Buffers", command: "list-buffers" },
-    { label: "Close this buffer", command: "kill-buffer" },
-    { label: "Keys", command: "describe-bindings" },
-    { label: "Messages", command: "view-messages" },
-    { label: "Init file", command: "edit-init-file" },
-    { label: "Machines and settings", command: "machines-and-settings" },
-    { label: "Log out", command: "log-out" },
+  const commands = [
+    "run-command",
+    "open-file",
+    "open-folder",
+    "manage-files",
+    "start-shell",
+    "show-buffers",
+    "close-buffer",
+    "show-keys",
+    "show-messages",
+    "open-init-file",
+    "show-machines-and-settings",
+    "log-out",
   ];
-  const newVersion = { label: "Reload to the new version", command: "reload-app" };
+  const newVersion = "reload-app";
 
   interface Props {
     editor: Editor;
@@ -38,9 +39,9 @@
   const shownRows = $derived(open ? rowsWithTheirKeys() : []);
 
   function rowsWithTheirKeys() {
-    return (offersNewVersion ? [newVersion, ...rows] : rows).map((row) => ({
-      ...row,
-      keys: keysOfCommand(editor, row.command),
+    return (offersNewVersion ? [newVersion, ...commands] : commands).map((command) => ({
+      command,
+      keys: keysOfCommand(editor, command),
     }));
   }
 
@@ -63,15 +64,15 @@
   onclick={closeOnBackdrop}
 >
   <div class="rows">
-    {#each shownRows as { label, command, keys } (command)}
+    {#each shownRows as { command, keys } (command)}
       <button
         type="button"
-        class={["row", { "new-version": command === newVersion.command }]}
+        class={["row", { "new-version": command === newVersion }]}
         data-command={command}
         aria-describedby={keys ? `menu-key-of-${command}` : undefined}
         onclick={() => leaveWith(command)}
       >
-        <span>{label}</span>
+        <span>{nameAsWords(command)}</span>
         {#if keys}
           <span class="keys" id="menu-key-of-{command}" aria-hidden="true">{keys}</span>
         {/if}

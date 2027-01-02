@@ -1,3 +1,5 @@
+import type { FunctionDescription } from "../lisp/contract";
+import { nameAsWords } from "../lisp/shown-name";
 import { listToArray, LispSymbol, type LispValue } from "../lisp/values";
 import type { TouchButton, TouchRowEntry } from "./contract";
 import { lookupKey, whereIs, type Keymap } from "./keymap";
@@ -8,14 +10,18 @@ export interface TouchRowSources {
   variableEntries: readonly TouchRowEntry[];
   keymaps: Keymap[];
   globalMap: Keymap;
-  labelOfCommand(name: string): string;
+  describe(name: string): FunctionDescription | undefined;
+  currentName(name: string): string;
 }
 
 export function touchButtons(sources: TouchRowSources): TouchButton[] {
   const seen = new Set<string>();
   const buttons: TouchButton[] = [];
-  const sharedEntries = sources.variableEntries.map((entry) => entryOfTheBuffer(entry, sources));
-  for (const entry of [...sources.modeEntries, ...sharedEntries]) {
+  const named = (entry: TouchRowEntry) => underItsCurrentName(entry, sources);
+  const sharedEntries = sources.variableEntries
+    .map(named)
+    .map((entry) => entryOfTheBuffer(entry, sources));
+  for (const entry of [...sources.modeEntries.map(named), ...sharedEntries]) {
     const identity = "command" in entry ? `command ${entry.command}` : `key ${entry.key}`;
     if (seen.has(identity)) continue;
     seen.add(identity);
@@ -37,6 +43,14 @@ export function touchRowEntriesOf(value: LispValue): TouchRowEntry[] {
   });
 }
 
+function underItsCurrentName(
+  entry: TouchRowEntry,
+  { currentName }: TouchRowSources,
+): TouchRowEntry {
+  if ("key" in entry) return entry;
+  return { command: currentName(entry.command) };
+}
+
 function entryOfTheBuffer(
   entry: TouchRowEntry,
   { keymaps, globalMap }: TouchRowSources,
@@ -51,7 +65,7 @@ function buttonOf(entry: TouchRowEntry, sources: TouchRowSources): TouchButton {
   if ("key" in entry) return { label: entry.key, keys: "", entry };
   const keys = whereIs(sources.keymaps, entry.command)[0];
   return {
-    label: sources.labelOfCommand(entry.command),
+    label: sources.describe(entry.command)?.button ?? nameAsWords(entry.command),
     keys: keys === undefined ? "" : formatKeySequence(keys),
     entry,
   };
