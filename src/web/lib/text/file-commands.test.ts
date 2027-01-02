@@ -824,6 +824,20 @@ describe("saving into a folder that does not exist", () => {
   });
 });
 
+describe("a buffer of another kind that shows text", () => {
+  it.each(["save", "save-as"])("is refused by %s, which asks for no file", async (command) => {
+    const { fake, server } = setup();
+    defineCommands({ editor: fake.editor, machine: server.machine, search: { last: undefined } });
+    const content = new TextBuffer({ text: "printed" });
+    fake.editor.show(
+      fake.editor.createBuffer({ kind: "output", name: "*run* ls", mode: "m", content }),
+    );
+    await expect(fake.run(command)).rejects.toThrow("This buffer is not saved in a file");
+    expect(fake.prompts).toEqual([]);
+    expect(server.calls).toEqual([]);
+  });
+});
+
 describe("save-as and revert", () => {
   it("runs after-save-hook once the buffer has its new name", async () => {
     const { fake, server, context } = setup();

@@ -8,16 +8,16 @@
   (shell-run "df -h"))
 
 (defcommand find-text ((text string "Find: "))
-  "Find TEXT in the files under the folder of the shell."
+  "Find TEXT in the files under the folder on screen."
   (shell-run "grep -rnI --" text))
 
 (defcommand switch-branch ()
   "Switch the shell's folder to one of its git branches."
-  (shell-run "git switch --"
-             (completing-read
-              "Branch: "
-              (shell-lines "git branch --format='%(refname:short)'")
-              t)))
+  (shell-send "git switch --"
+              (completing-read
+               "Branch: "
+               (shell-lines "git branch --format='%(refname:short)'")
+               t)))
 
 ;; A button on the row under every screen.
 (add-to-list 'touch-row 'disk-space)

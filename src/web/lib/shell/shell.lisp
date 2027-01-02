@@ -10,3 +10,5 @@
 (define-key ctl-x-map "d" 'open-folder)
 (define-key ctl-x-map "C-f" 'open-file)
 (define-key shell-mode-map "M-x" 'run-command)
+(global-set-key "M-!" 'shell-run)
+(define-key shell-mode-map "M-!" 'shell-run)

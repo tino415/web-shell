@@ -19,6 +19,8 @@ import {
 import {
   addVirtualAuthenticator,
   block,
+  chooseFromTheMenu,
+  closeEverySession,
   enroll,
   expect,
   openMenu,
@@ -54,18 +56,47 @@ test("The menu's example becomes a command of your own", async ({ shell }) => {
   await screenshot(shell, "init-file-own-command");
   await disk.click();
 
-  await expect(output(block(shell, "df -h"))).toContainText("Filesystem");
-  await expect(ownButtons(shell).first()).toHaveText(/Disk/);
-  await keyRow(shell).getByRole("button", { name: "Disk" }).click();
-  await expect(shell.getByRole("article", { name: "df -h", exact: true })).toHaveCount(2);
-  await screenshot(shell, "init-file-command-in-a-shell");
+  await expect(nameInHeader(shell)).toHaveText("*run* df -h");
+  await expect(textOf(shell)).toContainText("Filesystem");
+  await expect(shell.getByRole("article", { name: "df -h", exact: true })).toHaveCount(0);
+  await screenshot(shell, "init-file-command-in-a-buffer");
+});
+
+test("A command of your own shows what it prints with no shell open", async ({ shell }) => {
+  writeInitFile(readFileSync("src/web/lib/shell/init-example.lisp", "utf8"));
+  await closeEverySession(shell);
+  await reload(shell);
+  await expect(startScreen(shell)).toBeVisible();
+  await runCommand(shell, "Disk space");
+
+  await expect(nameInHeader(shell)).toHaveText("*run* df -h");
+  await expect(shell.getByRole("banner")).toContainText("Output");
+  await expect(textOf(shell)).toContainText("Filesystem");
+  await expect(ownButtons(shell).nth(0)).toHaveText(/Run again/);
+  await expect(ownButtons(shell).nth(1)).toHaveText(/Close/);
+  await screenshot(shell, "shell-run-with-no-shell");
+
+  await keyRow(shell).getByRole("button", { name: "Run again" }).click();
+  await expect(busyRing(shell)).toHaveCount(0);
+  await expect(textOf(shell)).toContainText("Filesystem");
+  await chooseFromTheMenu(shell, "Show buffers");
+  const names = shell.getByRole("listbox", { name: "Buffers" }).locator(".row-title");
+  await expect(names.filter({ hasText: "*run* df -h" })).toHaveCount(1);
+  await expect(names.filter({ hasText: "*shell*" })).toHaveCount(0);
+  await screenshot(shell, "shell-run-among-the-buffers");
+
+  await keyRow(shell).getByRole("button", { name: "Close" }).click();
+  await expect(nameInHeader(shell)).toHaveText("*run* df -h");
+  await keyRow(shell).getByRole("button", { name: "Close" }).click();
+  await expect(startScreen(shell)).toBeVisible();
 });
 
 test("Messages lists a command of your own with the line it sent", async ({ shell }) => {
   writeInitFile(readFileSync("src/web/lib/shell/init-example.lisp", "utf8"));
   await reload(shell);
   await keyRow(shell).getByRole("button", { name: "Disk" }).click();
-  await expect(output(block(shell, "df -h"))).toContainText("Filesystem");
+  await expect(nameInHeader(shell)).toHaveText("*run* df -h");
+  await expect(textOf(shell)).toContainText("Filesystem");
 
   const menu = await openMenu(shell);
   await menu.getByRole("button", { name: "Show messages" }).click();
@@ -77,7 +108,7 @@ test("Messages lists a command of your own with the line it sent", async ({ shel
   const line = disk.locator("xpath=following-sibling::li[1]");
   await expect(line.locator(".row-title")).toHaveText("$ df -h");
   await expect(line.locator(".row-title")).toHaveCSS("white-space", "pre-wrap");
-  await expect(line.locator(".detail")).toHaveText("shell-run");
+  await expect(line.locator(".detail")).toHaveText("shell-run, in a buffer of its own");
   await expect(rows.last().locator(".row-title")).toHaveText("Show messages");
   await expect(rows.last().locator(".keys")).toHaveText("menu");
   await screenshot(shell, "messages-what-ran");
@@ -181,7 +212,7 @@ test.describe("a command that reads the lines a line prints", () => {
   test("picks one of them with the swipe keys", async ({ shell }) => {
     await haveOwnCommand(
       shell,
-      String.raw`(shell-run "echo picked"
+      String.raw`(shell-send "echo picked"
         (completing-read "Fruit: " (shell-lines "printf '%s\\n' apple 'blood orange' cherry") t))`,
     );
     await ownButton(shell).click();
@@ -221,6 +252,12 @@ test.describe("a command that reads the lines a line prints", () => {
     await expect(busyRing(shell)).toHaveCount(0);
   });
 });
+
+async function runCommand(page: Page, words: string): Promise<void> {
+  await chooseFromTheMenu(page, "Run command");
+  await page.getByTestId("minibuffer-input").fill(words);
+  await answers(page).filter({ hasText: words }).first().click();
+}
 
 async function haveOwnCommand(page: Page, body: string): Promise<void> {
   const command = `(defcommand own ()\n  :label "Own"\n  ${body})\n`;

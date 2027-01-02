@@ -52,7 +52,14 @@ const examples = [
   {
     name: "of the build",
     text: initExample,
-    inside: ["shell-run", "completing-read", "shell-lines", "add-to-list", "define-key"],
+    inside: [
+      "shell-run",
+      "shell-send",
+      "completing-read",
+      "shell-lines",
+      "add-to-list",
+      "define-key",
+    ],
   },
   {
     name: "that switches the branch",

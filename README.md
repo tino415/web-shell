@@ -180,19 +180,23 @@ every Lisp file. Style draws the same file as blocks or as a tree. A part that
 does not read is shown with its line and can be repaired there. Showing or
 changing a file as a diagram runs nothing of it.
 
-`(shell-run "grep -rn --" text)` runs a line in the shell used last, as if you had
-typed it there, and quotes the words behind the line. `shell-insert` puts the line
-on the command line instead. While the file loads both are refused, so a line
-belongs inside a `defcommand`.
+`(shell-run "grep -rn --" text)` runs a line on its own and quotes the words behind the
+line. It needs no shell: the line runs in the folder of the buffer on screen, in the
+environment of a new shell, and what it prints opens in a buffer named after it, where
+`g` runs it again and `q` closes it. A line gets ten seconds, and of what it prints the
+first 200 kB are kept; one that runs longer belongs in a shell. Run command lists it as
+Shell run, on `M-!`. `shell-send` runs the line in the shell used last, as if you had
+typed it there, and `shell-insert` puts it on the command line instead. While the file
+loads all of them are refused, so a line belongs inside a `defcommand`.
 
 `(shell-lines "git branch --format='%(refname:short)'")` returns the lines a line
 prints, as a list for `completing-read`. It runs in the folder of the shell used
 last and shows no block. A line that fails, prints more than 1000 lines or 1 MB,
 or runs past ten seconds stops the command with a sentence in the echo area. A
-program the line leaves running keeps it from ending, unless its output goes
-elsewhere, as in `>/dev/null 2>&1 &`. Quit ends the wait, and the program runs on
-to its end or to the ten seconds. What a line prints is text: put a picked name
-back into a line as a word, `(shell-run "git switch --" branch)`, and never with
+program the line leaves running keeps it from ending, here and in `shell-run`,
+unless its output goes elsewhere, as in `>/dev/null 2>&1 &`. Quit ends the wait,
+and the program runs on to its end or to the ten seconds. What a line prints is text: put a picked name
+back into a line as a word, `(shell-send "git switch --" branch)`, and never with
 `concat`.
 
 A command with one question asks it on a sheet, and a command with more asks them
@@ -217,8 +221,8 @@ the deleted rows off the list.
 
 Menu, Show messages also lists the commands that ran, between what the app said, newest last. Each
 has the key, button or command that started it and the file it comes from. A line that one of
-your commands sent to a shell stands under it, also the lines of `shell-lines`, which no shell
-shows. The list is kept in the page and is empty after a reload.
+your commands ran stands under it, also the lines of `shell-run` and `shell-lines`, which no
+shell shows. The list is kept in the page and is empty after a reload.
 
 The Lisp runs in the browser and can do what you can do in the app. It is read from
 this one file on disk and from what you type at `M-:`. Opening a file never runs

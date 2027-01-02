@@ -5,6 +5,7 @@ import type { MachineClient } from "../machine/client";
 import * as editing from "./editing-commands";
 import {
   findFile,
+  requireTextOfAFile,
   revertBuffer,
   saveBuffer,
   saveEachBuffer,
@@ -230,8 +231,11 @@ function textCommands({ machine, editor, search }: CommandContext): TextCommand[
       name: "save-as",
       doc: "Write the buffer to FILE and visit it.",
       category: "Files",
-      parameters: [{ name: "file", kind: "file", prompt: "Save as: " }],
-      run: (target, file) => writeFile(files, target, String(file)),
+      parameters: [{ name: "file", kind: "file", optional: true }],
+      run: async (target, file = null) => {
+        requireTextOfAFile(target);
+        await writeFile(files, target, String(file ?? (await editor.readParameter(saveAsFile))));
+      },
     },
     {
       name: "revert",
@@ -241,6 +245,8 @@ function textCommands({ machine, editor, search }: CommandContext): TextCommand[
     },
   ];
 }
+
+const saveAsFile: Parameter = { name: "file", kind: "file", prompt: "Save as: " };
 
 function globalCommands({ editor, machine }: CommandContext): GlobalCommand[] {
   return [

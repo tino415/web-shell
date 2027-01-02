@@ -17,17 +17,7 @@ import {
   textOf,
   writeInitFile,
 } from "./init-file-steps";
-import {
-  block,
-  chooseFromTheMenu,
-  edgesOf,
-  expect,
-  output,
-  screenshot,
-  swipe,
-  tap,
-  test,
-} from "./support";
+import { chooseFromTheMenu, edgesOf, expect, screenshot, swipe, tap, test } from "./support";
 
 const freeMemory = `(defcommand free-memory ()
   (shell-run "free -h"))
@@ -102,12 +92,12 @@ test("A command of your own is made by touch, from no init file to the key row",
 
   await press(shell, "add");
   await expect(question(shell)).toContainText("Add to Free memory:");
-  await expect(answers(shell).first()).toContainText("shell-run");
+  await expect(answers(shell).first()).toContainText("Shell run");
   expect(await answers(shell).locator(".value").evaluateAll(namesCutShort)).toEqual([]);
   await screenshot(shell, "diagram-add-a-step");
-  await pickRow(shell, "shell-run");
+  await pickRow(shell, "Shell run");
   await type(shell, "free -h");
-  await expect(selected(shell)).toHaveText(/shell-run/);
+  await expect(selected(shell)).toHaveText(/Shell run/);
   await screenshot(shell, "diagram-step-selected");
 
   await pressInTheStatusLine(shell, "Save and load");
@@ -118,8 +108,11 @@ test("A command of your own is made by touch, from no init file to the key row",
   await screenshot(shell, "diagram-loaded");
 
   await keyRow(shell).getByRole("button", { name: "Free memory" }).click();
-  await expect(output(block(shell, "free -h"))).toContainText("Mem:");
+  await expect(nameInHeader(shell)).toHaveText("*run* free -h");
+  await expect(textOf(shell)).toContainText("Mem:");
   await screenshot(shell, "diagram-command-has-run");
+  await pressInRow(shell, "close-buffer");
+  await expect(nameInHeader(shell)).toHaveText("init.lisp");
 });
 
 test("A command is taken off the key row again", async ({ shell }) => {
@@ -212,7 +205,9 @@ test("A missing bracket leaves the rest drawn, and is closed from the bar", asyn
   await screenshot(shell, "diagram-bracket-closed");
 
   await keyRow(shell).getByRole("button", { name: "Broken" }).click();
-  await expect(output(block(shell, "echo mended"))).toHaveText("mended");
+  await expect(nameInHeader(shell)).toHaveText("*run* echo mended");
+  await expect(textOf(shell)).toHaveText("mended");
+  await pressInRow(shell, "close-buffer");
   await openInitFile(shell);
   await pressInRow(shell, "show-as-text");
   await expect(textOf(shell)).toContainText('(message "done"))');
@@ -306,7 +301,7 @@ test.describe("on a phone's screen", () => {
 
       const field = shell.locator('[data-step="shell-run"]').getByTestId("slot").first();
       await tapAbove(field.getByTestId("slot-drawn"), above);
-      await expect(question(shell)).toContainText("Line:");
+      await expect(question(shell)).toContainText("Run:");
       await expect(shell.getByTestId("minibuffer-input")).toHaveValue("df -h");
       await shell.getByTestId("minibuffer-quit").click();
       await pressInRow(shell, "switch-diagram-style");

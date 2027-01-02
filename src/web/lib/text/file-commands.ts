@@ -8,7 +8,13 @@ import { resolvePathFrom } from "../files/resolve-path";
 import { baseName, isInside, parentOf } from "../machine/paths";
 import { languageOfPath } from "./languages";
 import type { TextBuffer } from "./text-buffer.svelte";
-import { createTextBuffer, loadLanguage, textContentOf, type TextBufferSpec } from "./text-buffers";
+import {
+  createTextBuffer,
+  loadLanguage,
+  textContentOf,
+  textKind,
+  type TextBufferSpec,
+} from "./text-buffers";
 import { userError, type TextTarget } from "./target";
 
 export interface FileContext {
@@ -62,7 +68,12 @@ export async function showFile(editor: Editor, buffer: Buffer): Promise<void> {
 }
 
 export async function saveBuffer(context: FileContext, target: TextTarget): Promise<void> {
+  requireTextOfAFile(target);
   await savedUnlessRefused(context, target);
+}
+
+export function requireTextOfAFile({ buffer }: TextTarget): void {
+  if (buffer.kind !== textKind) throw userError("This buffer is not saved in a file");
 }
 
 export async function saveEachBuffer(
@@ -112,6 +123,7 @@ export async function writeFile(
   target: TextTarget,
   path: string,
 ): Promise<void> {
+  requireTextOfAFile(target);
   const directory = currentDirectory(context);
   await saveInTurn(target, "save as", async () =>
     saveToPath(context, target, await resolvePath(context, path, directory)),

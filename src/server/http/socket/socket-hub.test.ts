@@ -343,6 +343,40 @@ describe("sessions and blocks over the socket", () => {
     expect(server.target.blocks).toEqual([]);
   });
 
+  test("a line run on its own answers with what it printed and starts no block", async () => {
+    const client = await connect();
+    server.target.captured = { exitCode: 2, stdout: "said\n", timedOut: false };
+
+    client.send({
+      type: "runLine",
+      requestId: "r",
+      targetId: "local",
+      path: "/srv",
+      line: "df -h",
+    });
+
+    expect(await client.waitFor("lineRan")).toEqual({
+      type: "lineRan",
+      requestId: "r",
+      run: { ran: true, output: "said\n", end: { how: "ended", exitCode: 2 } },
+    });
+    const { captures, openedSessions, closedSessions, blocks } = server.target;
+    expect(captures[0]!.argv).toEqual(expect.arrayContaining(["df -h", "/srv"]));
+    expect(captures[0]!.sessionId).toBe(openedSessions[0]);
+    expect(closedSessions).toEqual(openedSessions);
+    expect(blocks).toEqual([]);
+  });
+
+  test("a line for a machine that is not connected is not run and connects nothing", async () => {
+    const { client, nas } = await connectBesideNas();
+
+    client.send({ type: "runLine", requestId: "r", targetId: nas.id, path: "/", line: "ls" });
+
+    expect((await client.waitFor("lineRan")).run).toEqual({ ran: false, reason: "notConnected" });
+    expect(nas.connectCalls).toBe(0);
+    expect(nas.captures).toEqual([]);
+  });
+
   test("a browse answers with what the machine read", async () => {
     const client = await connect();
     const session = await createSession(client);
@@ -961,6 +995,16 @@ describe("liveness", () => {
     server.clock.advance(31 * 24 * 60 * 60_000);
 
     client.send({ type: "readLines", requestId: "lines", sessionId: session.id, line: "ls" });
+
+    expect(await client.waitForClose()).toBe(loggedOutCloseCode);
+    expect(server.target.captures).toEqual([]);
+  });
+
+  test("a line run on its own after the login expired closes the socket and runs nothing", async () => {
+    const client = await connect();
+    server.clock.advance(31 * 24 * 60 * 60_000);
+
+    client.send({ type: "runLine", requestId: "r", targetId: "local", path: "/", line: "ls" });
 
     expect(await client.waitForClose()).toBe(loggedOutCloseCode);
     expect(server.target.captures).toEqual([]);

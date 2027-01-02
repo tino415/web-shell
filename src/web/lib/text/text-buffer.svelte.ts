@@ -210,7 +210,7 @@ export class TextBuffer implements TextContent {
     this.updateModified();
   }
 
-  private forgetUndo(): void {
+  forgetUndo(): void {
     this.dispatch({ effects: this.undoHistory.reconfigure([]) });
     this.dispatch({ effects: this.undoHistory.reconfigure(history()) });
   }

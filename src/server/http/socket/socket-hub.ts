@@ -3,6 +3,7 @@ import type { Duplex } from "node:stream";
 import { WebSocket, WebSocketServer } from "ws";
 import { emptyCompletion } from "../../../shared/completion";
 import type { DirectoryReading, FileReading, FolderMeasuring } from "../../../shared/files";
+import type { LineRun } from "../../../shared/line-run";
 import type {
   ClientMessage,
   RequestId,
@@ -14,6 +15,7 @@ import { textWriteLimit, type FileRefusal } from "../../../shared/text-files";
 import type { Completer } from "../../completion/completer";
 import type { Notifications } from "../../notifications/notifications";
 import { Refusal } from "../../session/refusal";
+import { lineRunIn } from "../../session/line-run";
 import { printedLines } from "../../session/printed-lines";
 import type { SavedCommands } from "../../session/saved-commands";
 import type { SessionEvent, SessionManager } from "../../session/session-manager";
@@ -176,6 +178,9 @@ export class SocketHub {
       case "readLines":
         if (!this.options.isLoginCurrent(client.loginId)) return closeAsLoggedOut(client);
         return this.readLines(client, message);
+      case "runLine":
+        if (!this.options.isLoginCurrent(client.loginId)) return closeAsLoggedOut(client);
+        return this.runLine(client, message);
       case "input":
         return sessions.input(message.blockId, message.data);
       case "resize":
@@ -259,6 +264,14 @@ export class SocketHub {
     const target = this.options.sessions.targetOfSession(message.sessionId);
     const reading = await printedLines(target, message.sessionId, message.line);
     this.send(client, { type: "linesRead", requestId: message.requestId, reading });
+  }
+
+  private async runLine(client: Client, message: MessageOfType<"runLine">): Promise<void> {
+    const target = await this.targetToRead(message.targetId);
+    const run: LineRun = target
+      ? await lineRunIn(target, message.path, message.line)
+      : { ran: false, reason: "notConnected" };
+    this.send(client, { type: "lineRan", requestId: message.requestId, run });
   }
 
   private async complete(client: Client, message: MessageOfType<"complete">): Promise<void> {
