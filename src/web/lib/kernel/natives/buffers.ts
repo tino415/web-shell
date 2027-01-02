@@ -59,7 +59,7 @@ export function bufferNatives(editor: KernelEditor): KernelNative[] {
     },
     {
       name: "buffer-kind",
-      doc: "Return the kind of BUFFER as a symbol: text, files, terminal or list.",
+      doc: "Return the kind of BUFFER as a symbol: text, files, shell, output, list or card.",
       parameters: [optionalBuffer],
       category: "Buffers",
       run: (buffer = null) => field(buffer, (found) => intern(found.kind)),

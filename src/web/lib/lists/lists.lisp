@@ -13,6 +13,11 @@
 (define-key list-mode-map "g" 'refresh-list)
 (define-key list-mode-map "q" 'close-list)
 
+(define-mode 'card-mode :label "Card" :touch-row '(close-buffer))
+
+(define-key card-mode-map "g" 'refresh-card)
+(define-key card-mode-map "q" 'close-buffer)
+
 (global-set-key "C-x C-b" 'show-buffers)
 (global-set-key "C-h b" 'show-keys)
 (global-set-key "C-h c" 'show-commands)

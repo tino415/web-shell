@@ -309,6 +309,63 @@ test("Two doubtful buffers marked in Buffers close with one question", async ({
   await expect(marked).toBeHidden();
 });
 
+test("Describe function opens a card, and its Run runs the command", async ({ shell }) => {
+  await chooseFromTheMenu(shell, "Run command");
+  for (const answer of ["describe-function", "show-buffers"]) {
+    await minibuffer(shell).fill(answer);
+    await shell.keyboard.press("Enter");
+  }
+  const card = shell.getByRole("region", { name: "Show buffers" });
+  await expect(card.getByRole("heading")).toHaveText("Show buffers");
+  await expect(card.locator("dt")).toHaveText(["Does", "Asks", "Keys", "Defined"]);
+  await expect(card.locator("dd")).toHaveText([
+    "List the open buffers; a tap shows one.",
+    "Nothing",
+    "C-x C-b",
+    "Built in",
+  ]);
+  await screenshot(shell, "frame-card-of-a-function");
+  await tap(card.getByRole("button", { name: "Run" }));
+  await expect(machineInHeader(shell)).toHaveText("*Buffers*");
+  await expect(shell.getByRole("listbox", { name: "Buffers" })).toBeVisible();
+});
+
+test("About shows the one buffer marked in Buffers, and its Close closes it", async ({ shell }) => {
+  const file = fileWith("todo.txt", "buy milk\n");
+  await openFile(shell, file);
+  await chooseFromTheMenu(shell, "Show buffers");
+  const buffers = shell.getByRole("listbox", { name: "Buffers" });
+  const marked = shell.getByRole("toolbar", { name: "The marked rows" });
+  await tap(buffers.getByRole("checkbox", { name: "Mark *Buffers*" }));
+  await tap(buffers.getByRole("checkbox", { name: "Mark todo.txt" }));
+  await expect(marked.getByRole("button", { name: "About" })).toBeDisabled();
+  await tap(buffers.getByRole("checkbox", { name: "Mark *Buffers*" }));
+  await screenshot(shell, "frame-buffers-one-marked");
+  await tap(marked.getByRole("button", { name: "About" }));
+
+  const card = shell.getByRole("region", { name: "todo.txt" });
+  await expect(machineInHeader(shell)).toHaveText("*About*");
+  await expect(card.locator("dt")).toHaveText(["File", "State", "Mode"]);
+  await expect(card.locator("dd")).toHaveText([file, "no changes", /^Text/]);
+  await tap(card.getByRole("button", { name: "Text" }));
+  await expect(shell.getByRole("listbox", { name: "Mode of todo.txt" })).toBeVisible();
+  await shell.keyboard.press("q");
+
+  await tap(card.getByRole("button", { name: "Show" }));
+  await textOf(shell).click();
+  await shell.keyboard.type("bread ");
+  await machineInHeader(shell).getByRole("button").click();
+  await tap(candidates(shell).filter({ hasText: "*About*" }));
+  await expect(card.locator("dd").nth(1)).toHaveText("not saved");
+  await screenshot(shell, "frame-card-of-a-buffer");
+  await tap(card.getByRole("button", { name: "Save" }));
+  await expect(card.locator("dd").nth(1)).toHaveText("no changes");
+
+  await tap(card.getByRole("button", { name: "Close" }));
+  await expect(machineInHeader(shell)).toHaveText("*Buffers*");
+  await expect(buffers.getByRole("option").filter({ hasText: "todo.txt" })).toHaveCount(0);
+});
+
 test("The Filter key of a list narrows it to the rows with the words typed", async ({ shell }) => {
   await openFile(shell, fileWith("todo.txt", "buy milk\n"));
   await chooseFromTheMenu(shell, "Show buffers");

@@ -25,6 +25,7 @@ export interface ListRow {
 export interface ListAction {
   label: string;
   losesWork?: boolean;
+  needsOneRow?: boolean;
   run: (marked: readonly ListRow[]) => unknown;
 }
 

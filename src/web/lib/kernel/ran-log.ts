@@ -5,7 +5,8 @@ import { formatKeySequence, type KeySequence } from "./keys";
 const mostSaidLines = 500;
 const mostRowsOfWhatRan = 500;
 
-export type PlaceOfStart = "button" | "menu" | "drawer" | "start" | "list" | "Run command" | "app";
+export type PlaceOfStart =
+  "button" | "menu" | "drawer" | "start" | "list" | "card" | "Run command" | "app";
 export type CommandStart = PlaceOfStart | KeySequence;
 export type LineSender = "shell-run" | "shell-send" | "shell-insert" | "shell-lines";
 

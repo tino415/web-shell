@@ -8,18 +8,21 @@ import {
   bindingRows,
   bufferRows,
   commandListRows,
-  functionRows,
+  functionCard,
   messageRows,
   modeRows,
 } from "./help-rows";
 import { calledFrom } from "./called-from";
 import { listOfLisp } from "./lisp-rows";
 import type { ListContent, ListOrder, ListRow, ListSpec } from "./list-content.svelte";
+import { openCard } from "./open-card";
 import { listContentOf, openList, runRow } from "./open-list";
 
 type Command = Omit<NativeFunction, "interactive" | "category" | "parameters"> & {
   parameters?: readonly Parameter[];
 };
+
+export const bufferListName = "*Buffers*";
 
 export function defineListCommands(editor: Editor): void {
   for (const command of helpCommands(editor)) defineCommand(editor, command);
@@ -45,7 +48,7 @@ function helpCommands(editor: Editor): Command[] {
     {
       name: "show-buffers",
       doc: "List the open buffers; a tap shows one.",
-      run: () => openList(editor, "*Buffers*", listOfBuffers(editor)),
+      run: () => openList(editor, bufferListName, listOfBuffers(editor)),
     },
     {
       name: "show-keys",
@@ -73,16 +76,12 @@ function helpCommands(editor: Editor): Command[] {
     },
     {
       name: "describe-function",
-      doc: "Show a function's kind, parameters, documentation and origin.",
+      doc: "Show what a function does, what it asks, its keys and where it is defined.",
       parameters: [{ name: "function", kind: "function", prompt: "Describe function: " }],
       run: (value) => {
         const from = calledFrom(editor);
         const name = currentNameOf(editor.lisp, functionName(value ?? null));
-        return openList(editor, "*Help*", {
-          title: name,
-          rows: () => functionRows(editor, name, from),
-          from,
-        });
+        return openCard(editor, "*Help*", functionCard(editor, name, from));
       },
     },
     {
@@ -131,10 +130,18 @@ function listOfBuffers(editor: Editor): ListSpec {
     ],
     givenOrder: "Recent",
     actions: [
+      { label: "About", needsOneRow: true, run: ([row]) => describeBufferOf(editor, row) },
       { label: "Save", run: runOnTheBuffers("save-buffers") },
       { label: "Close", losesWork: true, run: runOnTheBuffers("close-buffers") },
     ],
   };
+}
+
+async function describeBufferOf(editor: Editor, row: ListRow | undefined): Promise<void> {
+  if (row === undefined) return;
+  const [buffer] = buffersOf(editor, [row]);
+  if (buffer === undefined) editor.message(`${row.title} is closed`);
+  else await editor.runCommand("describe-buffer", [buffer], "list");
 }
 
 function buffersOf(editor: Editor, rows: readonly ListRow[]): Buffer[] {
@@ -234,7 +241,7 @@ function onRowAtCursor(
   if (list?.rowAtCursor !== undefined) change(list, list.rowAtCursor);
 }
 
-function defineCommand(editor: Editor, command: Command): void {
+export function defineCommand(editor: Editor, command: Command): void {
   editor.lisp.defineFunction({
     parameters: [],
     ...command,

@@ -1,8 +1,7 @@
 import { LispError, type NativeFunction, type Parameter } from "../../lisp/contract";
 import { printValue } from "../../lisp/printer";
 import { intern, list, listToArray, LispSymbol, type LispValue } from "../../lisp/values";
-import type { Buffer } from "../contract";
-import type { KernelEditor } from "../editor.svelte";
+import type { Buffer, Editor } from "../contract";
 import { Keymap } from "../keymap";
 
 export type NativeCategory = "Buffers" | "Keys" | "Modes" | "Minibuffer" | "Help";
@@ -42,14 +41,14 @@ export function keymapArgument(value: LispValue): Keymap {
   return value;
 }
 
-export function bufferArgument(editor: KernelEditor, value: LispValue): Buffer | undefined {
+export function bufferArgument(editor: Editor, value: LispValue): Buffer | undefined {
   if (value === null) return editor.current;
   if (typeof value === "string") return editor.bufferNamed(value);
   if (editor.buffers.includes(value as Buffer)) return value as Buffer;
   throw wrongType("bufferp", value);
 }
 
-export function existingBuffer(editor: KernelEditor, value: LispValue): Buffer {
+export function existingBuffer(editor: Editor, value: LispValue): Buffer {
   const buffer = bufferArgument(editor, value);
   if (buffer) return buffer;
   throw new LispError(

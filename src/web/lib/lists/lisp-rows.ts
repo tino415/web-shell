@@ -1,6 +1,7 @@
 import type { Editor } from "../kernel/contract";
 import { currentNameOf } from "../kernel/former-names";
 import { stringArgument, wrongType } from "../kernel/natives/arguments";
+import type { PlaceOfStart } from "../kernel/ran-log";
 import { LispError } from "../lisp/contract";
 import { displayValue, printValue } from "../lisp/printer";
 import {
@@ -11,11 +12,11 @@ import {
   listToArray,
   type LispValue,
 } from "../lisp/values";
+import type { CardFact, CardSpec } from "./card-content.svelte";
 import {
   ordersOf,
   type FieldKind,
   type FieldValue,
-  type ListAction,
   type ListField,
   type ListRow,
   type ListSpec,
@@ -28,28 +29,64 @@ interface RowOptions {
   open: LispValue;
 }
 
-const optionNames = [":fields", ":sort", ":open", ":actions"];
+const listOptions = [":fields", ":sort", ":open", ":actions"];
+const cardOptions = [":kind", ":actions"];
 
 export function listOfLisp(
   editor: Editor,
   rows: LispValue,
   options: Properties,
 ): Omit<ListSpec, "title"> {
-  refuseUnknownOptions(options);
+  refuseUnknownOptions("show-list", options, listOptions);
   const fields = fieldsOfLisp(options.get(":fields") ?? null);
   const open = options.get(":open") ?? null;
   if (open !== null) refuseWhatCannotBeCalled(open);
   return {
-    rows: async () => rowsOfLisp(editor, await rowsByNow(editor, rows), { fields, open }),
+    rows: async () => rowsOfLisp(editor, await valueByNow(editor, rows), { fields, open }),
     fields,
     sortedBy: sortedByOfLisp(options.get(":sort") ?? null, fields),
-    actions: actionsOfLisp(editor, options.get(":actions") ?? null),
+    actions: labelledCalls(options.get(":actions") ?? null).map(({ label, callee }) => ({
+      label,
+      run: (marked) => call(editor, callee, "list", [list(...marked.map(({ title }) => title))]),
+    })),
   };
 }
 
-function refuseUnknownOptions(options: Properties): void {
-  const unknown = [...options.keys()].find((name) => !optionNames.includes(name));
-  if (unknown !== undefined) throw new LispError("error", `show-list has no option ${unknown}`);
+export function cardOfLisp(
+  editor: Editor,
+  title: string,
+  facts: LispValue,
+  options: Properties,
+): CardSpec {
+  refuseUnknownOptions("show-card", options, cardOptions);
+  const kind = options.get(":kind") ?? null;
+  return {
+    title,
+    kind: kind === null ? undefined : stringArgument(kind),
+    facts: async () => factsOfLisp(await valueByNow(editor, facts)),
+    actions: labelledCalls(options.get(":actions") ?? null).map(({ label, callee }) => ({
+      label,
+      run: () => call(editor, callee, "card", [title]),
+    })),
+  };
+}
+
+function factsOfLisp(facts: LispValue): CardFact[] {
+  return listToArray(facts).flatMap((fact) => {
+    const [name, value] = nameAndValueOf(fact);
+    const shown = { name: stringArgument(name), value: displayValue(value) };
+    return value === null ? [] : [shown];
+  });
+}
+
+function nameAndValueOf(pair: LispValue): [LispValue, LispValue] {
+  if (!isCons(pair)) return [null, null];
+  return [pair.car, isCons(pair.cdr) ? pair.cdr.car : pair.cdr];
+}
+
+function refuseUnknownOptions(caller: string, options: Properties, known: readonly string[]): void {
+  const unknown = [...options.keys()].find((name) => !known.includes(name));
+  if (unknown !== undefined) throw new LispError("error", `${caller} has no option ${unknown}`);
 }
 
 function fieldsOfLisp(value: LispValue): ListField[] {
@@ -86,20 +123,17 @@ function sortedByOfLisp(sort: LispValue, fields: readonly ListField[]): string |
   throw new LispError("error", `The list has no field ${name} to sort by`);
 }
 
-function actionsOfLisp(editor: Editor, actions: LispValue): ListAction[] {
+function labelledCalls(actions: LispValue): { label: string; callee: LispValue }[] {
   return listToArray(actions).map((action) => {
     const [first = null, callee = null] = listToArray(action);
     const label = stringArgument(first);
     refuseWhatCannotBeCalled(callee);
-    return {
-      label,
-      run: (marked) => call(editor, callee, [list(...marked.map(({ title }) => title))]),
-    };
+    return { label, callee };
   });
 }
 
-async function rowsByNow(editor: Editor, rows: LispValue): Promise<LispValue> {
-  return canBeCalled(rows) ? editor.callFunction(rows, []) : rows;
+async function valueByNow(editor: Editor, value: LispValue): Promise<LispValue> {
+  return canBeCalled(value) ? editor.callFunction(value, []) : value;
 }
 
 function rowsOfLisp(editor: Editor, rows: LispValue, options: RowOptions): ListRow[] {
@@ -130,19 +164,24 @@ function fieldValueOf(value: LispValue = null): FieldValue | undefined {
 
 function actionOf(editor: Editor, properties: Properties): (() => unknown) | undefined {
   const action = properties.get(":action") ?? null;
-  if (canBeCalled(action)) return () => call(editor, action);
+  if (canBeCalled(action)) return () => call(editor, action, "list");
   const command = nameOf(properties.get(":command"));
   if (command !== undefined) return () => editor.runCommand(command, undefined, "list");
   return undefined;
 }
 
 function openingOf(editor: Editor, open: LispValue, title: string): (() => unknown) | undefined {
-  return open === null ? undefined : () => call(editor, open, [title]);
+  return open === null ? undefined : () => call(editor, open, "list", [title]);
 }
 
-function call(editor: Editor, callee: LispValue, args?: readonly LispValue[]): Promise<unknown> {
+function call(
+  editor: Editor,
+  callee: LispValue,
+  startedBy: PlaceOfStart,
+  args?: readonly LispValue[],
+): Promise<unknown> {
   if (isSymbol(callee) && isCommand(editor, callee.name))
-    return editor.runCommand(callee.name, args, "list");
+    return editor.runCommand(callee.name, args, startedBy);
   return editor.callFunction(callee, args ?? []);
 }
 
