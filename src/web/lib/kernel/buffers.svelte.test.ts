@@ -1,7 +1,15 @@
 import { flushSync } from "svelte";
 import { describe, expect, it } from "vitest";
 import { createEditor } from "./start";
-import { editorWithBuffers, evaluate, FakeKind, MemorySession } from "./test-support";
+import {
+  answer,
+  editorWithBuffers,
+  evaluate,
+  FakeKind,
+  MemorySession,
+  minibufferOpens,
+} from "./test-support";
+import { list } from "../lisp/values";
 
 function names(editor: { buffers: readonly { name: string }[] }): string[] {
   return editor.buffers.map((buffer) => buffer.name);
@@ -220,5 +228,73 @@ describe("buffer commands", () => {
     const { editor } = editorWithBuffers("a", "b");
     await editor.runCommand("close-buffer");
     expect(names(editor)).toEqual(["b"]);
+  });
+
+  const named = (...buffers: string[]) => [list(...buffers)];
+
+  it("close-buffers asks once for three buffers of which two are doubtful, and a no closes none", async () => {
+    const { editor } = editorWithBuffers("a", "b", "c", "d");
+    for (const name of ["a", "c"]) editor.bufferNamed(name)!.modified = true;
+    const before = names(editor);
+    const refused = editor.runCommand("close-buffers", named("a", "b", "c"));
+    await minibufferOpens(editor);
+    expect(editor.minibuffer.active?.prompt).toBe(
+      "Close 3 buffers? 2 lose changes or end a program. (y or n) ",
+    );
+    await answer(editor, "n");
+    await refused;
+    expect(names(editor)).toEqual(before);
+
+    const allowed = editor.runCommand("close-buffers", named("a", "b", "c"));
+    await answer(editor, "y");
+    await allowed;
+    expect(names(editor)).toEqual(["d"]);
+  });
+
+  it("close-buffers asks the one doubtful buffer's own question, and none without doubt", async () => {
+    const { editor } = editorWithBuffers("a", "b", "c");
+    await editor.runCommand("close-buffers", named("a"));
+    expect(names(editor)).not.toContain("a");
+    editor.bufferNamed("b")!.modified = true;
+    const closing = editor.runCommand("close-buffers", named("b", "c"));
+    await minibufferOpens(editor);
+    expect(editor.minibuffer.active?.prompt).toBe("Buffer b modified; kill anyway? (y or n) ");
+    await answer(editor, "y");
+    await closing;
+    expect(names(editor)).toEqual([]);
+  });
+
+  it("close-buffers takes buffers for names, and closes none for an empty list", async () => {
+    const { editor } = editorWithBuffers("a", "b");
+    await editor.runCommand("close-buffers", [null]);
+    expect(names(editor)).toEqual(["a", "b"]);
+    await editor.runCommand("close-buffers", [editor.bufferNamed("a") as never]);
+    expect(names(editor)).toEqual(["b"]);
+  });
+
+  it("close-buffers asks again when another buffer became doubtful during its question", async () => {
+    const { editor } = editorWithBuffers("a", "b");
+    editor.bufferNamed("a")!.modified = true;
+    const closing = editor.runCommand("close-buffers", named("a", "b"));
+    await minibufferOpens(editor);
+    editor.bufferNamed("b")!.modified = true;
+    await answer(editor, "y");
+    await minibufferOpens(editor);
+    expect(editor.minibuffer.active?.prompt).toBe(
+      "Close 2 buffers? 2 lose changes or end a program. (y or n) ",
+    );
+    await answer(editor, "n");
+    await closing;
+    expect(names(editor)).toEqual(["a", "b"]);
+  });
+
+  it("the state of a buffer is its kind's word, else that it is not saved", () => {
+    const { editor } = editorWithBuffers("a");
+    const [a] = editor.buffers;
+    expect(editor.stateOf(a!)).toBeUndefined();
+    a!.modified = true;
+    expect(editor.stateOf(a!)).toBe("not saved");
+    editor.registerBufferKind({ kind: a!.kind, state: () => "running" });
+    expect(editor.stateOf(a!)).toBe("running");
   });
 });

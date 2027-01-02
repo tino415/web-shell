@@ -43,6 +43,7 @@ const interactive = [
   "open-file",
   "save",
   "save-as",
+  "save-buffers",
   "revert",
   "open-scratch",
 ];

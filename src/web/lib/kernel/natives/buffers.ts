@@ -1,5 +1,6 @@
 import { LispError } from "../../lisp/contract";
-import { intern, isTruthy, type LispValue } from "../../lisp/values";
+import { intern, isList, isTruthy, listToArray, type LispValue } from "../../lisp/values";
+import type { Buffer } from "../contract";
 import type { KernelEditor } from "../editor.svelte";
 import { yOrNo } from "../parameter-readers";
 import {
@@ -163,6 +164,19 @@ export function bufferNatives(editor: KernelEditor): KernelNative[] {
       },
     },
     {
+      name: "close-buffers",
+      doc: "Close each buffer of NAMES, a name or a list of names, asking once when that loses changes or ends a program.",
+      parameters: [{ name: "names", kind: "buffer", prompt: "Close buffer: " }],
+      interactive: true,
+      category: "Buffers",
+      run: async (names) => {
+        const targets = buffersNamed(editor, names);
+        if (!(await isAgreedToClose(editor, targets))) return false;
+        for (const target of targets) editor.kill(target);
+        return true;
+      },
+    },
+    {
       name: "switch-to-next-buffer",
       doc: "Show the next buffer of the list; the one on screen goes to its end.",
       parameters: [],
@@ -200,4 +214,31 @@ export function bufferNatives(editor: KernelEditor): KernelNative[] {
       },
     },
   ];
+}
+
+function buffersNamed(editor: KernelEditor, names: LispValue): Buffer[] {
+  const each = isList(names) ? listToArray(names) : [names];
+  return each.map((name) => existingBuffer(editor, name));
+}
+
+async function isAgreedToClose(
+  editor: KernelEditor,
+  targets: readonly Buffer[],
+  agreedTo?: string,
+): Promise<boolean> {
+  const question = questionBeforeClosing(editor, targets);
+  if (question === agreedTo) return true;
+  if (question !== undefined && !(await yOrNo(editor, question))) return false;
+  return isAgreedToClose(editor, targets, question);
+}
+
+function questionBeforeClosing(
+  editor: KernelEditor,
+  targets: readonly Buffer[],
+): string | undefined {
+  const doubts = targets
+    .map((target) => editor.doubtAboutKilling(target))
+    .filter((doubt) => doubt !== undefined);
+  if (doubts.length < 2) return doubts[0];
+  return `Close ${targets.length} buffers? ${doubts.length} lose changes or end a program. `;
 }

@@ -1,5 +1,5 @@
 import type { Buffer, Editor } from "../kernel/contract";
-import { ListContent, type ListRow, type ListSpec } from "./list-content.svelte";
+import { ListContent, type ListAction, type ListRow, type ListSpec } from "./list-content.svelte";
 
 export const listKind = "list";
 export const listMode = "list-mode";
@@ -16,17 +16,33 @@ export function listContentOf(buffer: Buffer | undefined): ListContent | undefin
     : undefined;
 }
 
-const runningRows = new WeakSet<ListRow>();
-
 export async function runRow(editor: Editor, row: ListRow | undefined): Promise<void> {
-  if (row?.run === undefined || runningRows.has(row)) return;
-  runningRows.add(row);
+  if (row?.run !== undefined) await runUnlessRunning(editor, row, row.run);
+}
+
+export async function runActionOnMarked(
+  editor: Editor,
+  list: ListContent,
+  action: ListAction,
+): Promise<void> {
+  await runUnlessRunning(editor, action, () => list.runOnMarked(action));
+}
+
+const running = new WeakSet<ListRow | ListAction>();
+
+async function runUnlessRunning(
+  editor: Editor,
+  tapped: ListRow | ListAction,
+  run: () => unknown,
+): Promise<void> {
+  if (running.has(tapped)) return;
+  running.add(tapped);
   try {
-    await row.run();
+    await run();
   } catch (error) {
     editor.report(error);
   } finally {
-    runningRows.delete(row);
+    running.delete(tapped);
   }
 }
 

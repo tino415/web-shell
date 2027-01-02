@@ -5,15 +5,29 @@ import type { LineSender, LogEntry, RanCommand, SentLine } from "../kernel/ran-l
 import type { FunctionDescription, Parameter } from "../lisp/contract";
 import { nameAsWords, shownNameIn } from "../lisp/shown-name";
 import { intern } from "../lisp/values";
+import { parentOf } from "../machine/paths";
 import type { CalledFrom } from "./called-from";
 import type { ListRow } from "./list-content.svelte";
+import { listKind } from "./open-list";
 
 export function bufferRows(editor: Editor): ListRow[] {
   return editor.buffers.map((buffer) => ({
+    id: String(buffer.id),
     title: buffer.name,
-    detail: [modeLabel(editor, buffer.mode), buffer.path].filter(Boolean).join(" · "),
+    fields: {
+      kind: modeLabel(editor, buffer.mode),
+      folder: folderShownOf(buffer),
+      get state() {
+        return editor.stateOf(buffer);
+      },
+    },
     run: () => showIfOpen(editor, buffer),
   }));
+}
+
+function folderShownOf({ kind, path, directory }: Buffer): string | undefined {
+  if (kind === listKind) return undefined;
+  return path === undefined ? directory : parentOf(path);
 }
 
 function showIfOpen(editor: Editor, buffer: Buffer): boolean {

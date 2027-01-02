@@ -13,6 +13,9 @@ import {
   writeFile,
   type WhereNow,
 } from "./file-commands";
+import { LispError } from "../lisp/contract";
+import { list } from "../lisp/values";
+import { defineCommands } from "./commands";
 import { languageOfMode, languageOfPath, type Language } from "./languages";
 import { currentTextTarget } from "./target";
 import { TextBuffer } from "./text-buffer.svelte";
@@ -249,6 +252,89 @@ describe("save", () => {
       text: "",
       expectedModifiedMs: "absent",
     });
+  });
+});
+
+describe("save-buffers", () => {
+  const pathOf = (request: unknown) => (request as { path: string }).path;
+
+  async function withAListOverFiles(...paths: string[]) {
+    const env = setup();
+    defineCommands({ ...env.context, search: { last: undefined } });
+    env.server.answer("/api/files/read", (request) => ({
+      path: pathOf(request),
+      text: "a",
+      modifiedMs: 5,
+    }));
+    for (const path of paths) await findFile(env.context, path);
+    env.fake.editor.show(
+      env.fake.editor.createBuffer({ kind: "list", name: "*Buffers*", mode: "m", content: {} }),
+    );
+    env.fake.messages.length = 0;
+    const change = (name: string) =>
+      textContentOf(env.fake.editor.bufferNamed(name)!)!.insertAtPoint("b");
+    return { ...env, change };
+  }
+
+  it("saves each changed file named while a list is the current buffer", async () => {
+    const { fake, server, change } = await withAListOverFiles("/p/f", "/p/g", "/p/h");
+    change("f");
+    change("g");
+    server.answer("/api/files/write", (request) => ({
+      path: pathOf(request),
+      modifiedMs: 9,
+    }));
+    await fake.run("save-buffers", list("f", "h", "*Buffers*"));
+    expect(fake.messages).toEqual(["Wrote /p/f"]);
+    expect(fake.editor.bufferNamed("f")!.modified).toBe(false);
+    expect(fake.editor.bufferNamed("g")!.modified).toBe(true);
+    expect(fake.editor.current!.name).toBe("*Buffers*");
+  });
+
+  it("saves the others when one is refused, and then names that one", async () => {
+    const { fake, server, change } = await withAListOverFiles("/p/f", "/p/g");
+    change("f");
+    change("g");
+    server.answer("/api/files/write", (request) =>
+      pathOf(request) === "/p/f"
+        ? refuse("permission-denied", "Permission denied")()
+        : { path: pathOf(request), modifiedMs: 9 },
+    );
+    await expect(fake.run("save-buffers", list("f", "g"))).rejects.toThrow(
+      "Not saved: f: Permission denied",
+    );
+    expect(fake.messages).toEqual(["Wrote /p/g"]);
+  });
+
+  it("names a changed buffer without a file, and takes buffers for names", async () => {
+    const { fake, server, change } = await withAListOverFiles("/p/f");
+    change("f");
+    server.answer("/api/files/write", (request) => ({ path: pathOf(request), modifiedMs: 9 }));
+    await scratchBuffer(fake.editor);
+    change("*scratch*");
+    await expect(
+      fake.run("save-buffers", list(...(fake.editor.buffers as never[]))),
+    ).rejects.toThrow("Not saved: *scratch*: it has no file");
+    expect(fake.messages).toEqual(["Wrote /p/f"]);
+  });
+
+  it("names the refused one when the question of the next is quit", async () => {
+    const { fake, server, change } = await withAListOverFiles("/p/f", "/p/g");
+    change("f");
+    change("g");
+    server.answer("/api/files/write", (request) => {
+      if (pathOf(request) === "/p/f") refuse("permission-denied", "Permission denied")();
+      throw new LispError("quit", "Quit");
+    });
+    await expect(fake.run("save-buffers", list("f", "g"))).rejects.toThrow(
+      "Not saved: f: Permission denied",
+    );
+  });
+
+  it("says so when none has changes", async () => {
+    const { fake } = await withAListOverFiles("/p/f");
+    await fake.run("save-buffers", list("f"));
+    expect(fake.messages).toEqual(["(No changes need to be saved)"]);
   });
 });
 

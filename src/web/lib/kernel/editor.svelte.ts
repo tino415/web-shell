@@ -135,6 +135,11 @@ export class KernelEditor implements Editor, ReaderEditor {
     this.saveSession();
   }
 
+  stateOf(buffer: Buffer): string | undefined {
+    const state = this.bufferList.kinds.get(buffer.kind)?.state?.(buffer);
+    return state ?? (buffer.modified ? "not saved" : undefined);
+  }
+
   doubtAboutKilling(buffer: Buffer): string | undefined {
     const doubt = this.bufferList.kinds.get(buffer.kind)?.doubtAboutKilling?.(buffer);
     if (doubt !== undefined || !buffer.modified) return doubt;

@@ -1,7 +1,10 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import type { Buffer, Editor } from "../kernel/contract";
+  import { keepFocus } from "../screen/keep-focus";
   import type { ListContent } from "./list-content.svelte";
-  import { runRow } from "./open-list";
+  import ListRows from "./ListRows.svelte";
+  import { runActionOnMarked, runRow } from "./open-list";
 
   interface Props {
     editor: Editor;
@@ -13,62 +16,73 @@
   const filterShownAbove = 12;
 
   const list = $derived(buffer.content as ListContent);
+  const showsFilter = $derived(
+    list.filterIsAskedFor || list.filter !== "" || list.rows.length > filterShownAbove,
+  );
 
-  let rowsElement: HTMLElement | undefined = $state();
+  let rows: ListRows;
+  let filterField: HTMLInputElement | undefined = $state();
 
   $effect(() => {
-    const row = rowsElement?.querySelectorAll<HTMLElement>(".row")[list.cursor];
-    row?.scrollIntoView?.({ block: "nearest" });
+    if (list.filterHasTheKeys) filterField?.focus();
   });
 
   export function focus(): void {
-    rowsElement?.focus({ preventScroll: true });
-  }
-
-  function tap(index: number) {
-    list.setCursor(index);
-    void runRow(editor, list.visibleRows[index]);
+    if (untrack(() => list.filterHasTheKeys)) filterField?.focus();
+    else rows.focus();
   }
 </script>
 
 <div class="list" data-testid="list-view">
-  <h2 class="title">{list.title}</h2>
-  {#if list.rows.length > filterShownAbove}
-    <input
-      class="filter"
-      data-testid="list-filter"
-      type="search"
-      placeholder="Filter"
-      aria-label="Filter"
-      autocapitalize="off"
-      autocomplete="off"
-      spellcheck="false"
-      value={list.filter}
-      oninput={(event) => list.setFilter(event.currentTarget.value)}
-    />
+  <div class={["top", { fielded: list.fields.length > 0 }]}>
+    <h2 class="title">{list.title}</h2>
+    {#if showsFilter}
+      <input
+        bind:this={filterField}
+        class="filter"
+        data-testid="list-filter"
+        type="search"
+        placeholder="Filter"
+        aria-label="Filter"
+        autocapitalize="off"
+        autocomplete="off"
+        spellcheck="false"
+        value={list.filter}
+        oninput={(event) => list.setFilter(event.currentTarget.value)}
+        onfocus={() => (list.filterHasTheKeys = true)}
+        onblur={() => (list.filterHasTheKeys = false)}
+      />
+    {/if}
+  </div>
+  <ListRows bind:this={rows} {list} onRun={(row) => void runRow(editor, row)} />
+  {#if list.markedRows.length > 0}
+    <div class="actions" role="toolbar" aria-label="The marked rows" data-buttons-take-enter>
+      <span class="count">
+        {list.markedRows.length} marked{#if list.hiddenMarks > 0}, {list.hiddenMarks} hidden{/if}
+      </span>
+      {@render button("All", () => list.markEveryVisibleRow())}
+      {@render button("Clear", () => list.unmarkAll())}
+      {#each list.actions as action (action)}
+        {@render button(
+          action.label,
+          () => void runActionOnMarked(editor, list, action),
+          action.losesWork,
+        )}
+      {/each}
+    </div>
   {/if}
-  <ul class="rows" bind:this={rowsElement} tabindex="-1" role="listbox" aria-label={list.title}>
-    {#each list.visibleRows as row, index (index)}
-      <li
-        class={["row", { runnable: row.run !== undefined }]}
-        role="option"
-        aria-selected={index === list.cursor}
-        onclick={() => tap(index)}
-        onkeydown={() => undefined}
-      >
-        <span class="text">
-          <span class="row-title">{row.title}</span>
-          {#if row.detail}
-            <span class="detail">{row.detail}</span>
-          {/if}
-        </span>
-        {#if row.keys}
-          <span class="keys">{row.keys}</span>
-        {/if}
-      </li>
-    {/each}
-  </ul>
 </div>
+
+{#snippet button(label: string, onTap: () => void, losesWork = false)}
+  <button
+    type="button"
+    class={{ "loses-work": losesWork }}
+    onpointerdown={keepFocus}
+    onclick={onTap}
+  >
+    {label}
+  </button>
+{/snippet}
 
 <style>
   .list {
@@ -76,6 +90,10 @@
     flex-direction: column;
     block-size: 100%;
     min-block-size: 0;
+  }
+
+  .top {
+    display: contents;
   }
 
   .title {
@@ -95,76 +113,63 @@
     font: inherit;
   }
 
-  .rows {
-    flex: 1 1 auto;
-    min-block-size: 0;
-    margin: 0;
-    padding: 0;
-    overflow-y: auto;
-    list-style: none;
-    outline: none;
-  }
-
-  .row {
+  .actions {
     display: flex;
+    flex: none;
+    flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
-    gap: var(--space-3);
-    min-block-size: var(--size-tap);
-    padding: var(--space-1) var(--space-3);
-    border-block-end: 1px solid var(--color-border);
+    gap: var(--space-1);
+    padding: var(--space-1) var(--space-2);
+    border-block-start: 1px solid var(--color-border);
+    background: var(--color-surface);
   }
 
-  .runnable {
+  .count {
+    margin-inline-end: auto;
+    padding-inline: var(--space-1);
+    color: var(--color-muted);
+    font-size: 0.8125rem;
+    white-space: nowrap;
+  }
+
+  .actions button {
+    min-block-size: var(--size-tap);
+    min-inline-size: var(--size-tap);
+    padding: 0 var(--space-3);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius);
+    background: var(--color-raised);
+    color: inherit;
+    font: inherit;
+    font-size: 0.875rem;
     cursor: pointer;
   }
 
-  .row[aria-selected="true"] {
-    background: var(--color-raised);
-    box-shadow: inset 3px 0 0 var(--color-accent);
-  }
-
-  .text {
-    display: flex;
-    flex-direction: column;
-    min-inline-size: 0;
-  }
-
-  .row-title {
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-  }
-
-  .detail {
-    color: var(--color-muted);
-    font-size: 0.8125rem;
-    overflow-wrap: anywhere;
-  }
-
-  .keys {
-    flex: 0 0 auto;
-    color: var(--color-muted);
-    font-family: var(--font-mono);
-    font-size: 0.8125rem;
+  .actions .loses-work {
+    color: var(--color-fail);
   }
 
   @media (width < 720px) {
-    .rows {
-      display: flex;
-      flex-direction: column;
-    }
-
-    .row {
-      flex: none;
-    }
-
-    .row:first-child {
-      margin-block-start: auto;
-    }
-
     .filter {
       order: 1;
       margin-block: var(--space-2);
+    }
+
+    .actions {
+      order: 2;
+    }
+  }
+
+  @media (width >= 720px) {
+    .top.fielded {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .top.fielded .filter {
+      inline-size: 220px;
+      margin-block: var(--space-1);
     }
   }
 </style>

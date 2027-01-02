@@ -16,6 +16,7 @@ export interface Editor {
   kill(buffer: Buffer): void;
   bufferNamed(name: string): Buffer | undefined;
   bufferVisiting(path: string): Buffer | undefined;
+  stateOf(buffer: Buffer): string | undefined;
 
   readonly globalMap: Keymap;
   defineKeymap(name: string, parent?: string): Keymap;
@@ -90,6 +91,7 @@ export interface BufferSpec {
 export interface BufferKind {
   kind: string;
   receiveKey?(buffer: Buffer, stroke: KeyStroke): boolean;
+  state?(buffer: Buffer): string | undefined;
   doubtAboutKilling?(buffer: Buffer): string | undefined;
   killed?(buffer: Buffer): void;
   saved?(buffer: Buffer): unknown;

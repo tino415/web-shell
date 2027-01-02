@@ -22,6 +22,7 @@ import {
   startScreen,
   startShellFromTheStartScreen,
   status,
+  tap,
   test,
 } from "./support";
 
@@ -257,6 +258,73 @@ test("On a phone a short list lies at the bottom of its buffer", async ({ shell,
   expect((await edgesOf(buffers.getByRole("option").last())).bottom).toBeCloseTo(place.bottom, 0);
   expect((await edgesOf(buffers.getByRole("option").first())).top).toBeGreaterThan(place.top + 100);
   await screenshot(shell, "frame-short-list");
+});
+
+test("Two doubtful buffers marked in Buffers close with one question", async ({
+  shell,
+  isMobile,
+}) => {
+  await closeEverySession(shell);
+  await startShellFromTheStartScreen(shell);
+  const machine = await machineInHeader(shell).innerText();
+  await runLine(shell, "cat");
+  await openFile(shell, fileWith("todo.txt", "buy milk\n"));
+  await textOf(shell).click();
+  await shell.keyboard.type("bread ");
+  await chooseFromTheMenu(shell, "Show buffers");
+  const buffers = shell.getByRole("listbox", { name: "Buffers" });
+  const titles = buffers.locator(".row-title");
+  await expect(buffers.getByRole("option").filter({ hasText: "todo.txt" })).toContainText(
+    "not saved",
+  );
+  await expect(buffers.getByRole("option").filter({ hasText: "*shell*" })).toContainText("running");
+  await screenshot(shell, "frame-buffers");
+
+  if (isMobile) {
+    await tap(commandRow(shell).getByRole("button", { name: "Sort" }));
+    await expect(minibufferSheet(shell)).toContainText("Sort by: ");
+    await screenshot(shell, "frame-buffers-sort");
+    await tap(candidates(shell).filter({ hasText: "Name" }));
+  } else {
+    await shell
+      .getByRole("group", { name: "Columns" })
+      .getByRole("button", { name: "Name" })
+      .click();
+  }
+  await expect(titles).toHaveText(["*Buffers*", `*shell* ${machine}`, "todo.txt"]);
+
+  await tap(buffers.getByRole("checkbox", { name: `Mark *shell* ${machine}` }));
+  await tap(buffers.getByRole("checkbox", { name: "Mark todo.txt" }));
+  const marked = shell.getByRole("toolbar", { name: "The marked rows" });
+  await expect(marked).toContainText("2 marked");
+  await screenshot(shell, "frame-buffers-marked");
+
+  await tap(marked.getByRole("button", { name: "Close" }));
+  await expect(minibufferSheet(shell)).toContainText(
+    "Close 2 buffers? 2 lose changes or end a program. ",
+  );
+  await screenshot(shell, "frame-buffers-close-asks");
+  await tap(candidates(shell).filter({ hasText: "Yes" }));
+  await expect(titles).toHaveText(["*Buffers*"]);
+  await expect(marked).toBeHidden();
+});
+
+test("The Filter key of a list narrows it to the rows with the words typed", async ({ shell }) => {
+  await openFile(shell, fileWith("todo.txt", "buy milk\n"));
+  await chooseFromTheMenu(shell, "Show buffers");
+  await tap(commandRow(shell).getByRole("button", { name: "Filter" }));
+  await expect(shell.getByTestId("list-filter")).toBeFocused();
+  await shell.keyboard.type("todo");
+  const rows = shell.getByRole("listbox", { name: "Buffers" }).getByRole("option");
+  await expect(rows).toHaveCount(1);
+  await screenshot(shell, "frame-buffers-filter");
+  await tap(commandRow(shell).getByRole("button", { name: "Sort" }));
+  await expect(minibuffer(shell)).toBeFocused();
+  await tap(candidates(shell).filter({ hasText: "Name" }));
+  await expect(minibufferSheet(shell)).toBeHidden();
+  await expect(shell.getByTestId("list-filter")).toHaveValue("todo");
+  await tap(rows);
+  await expect(textOf(shell)).toContainText("buy milk");
 });
 
 test("On a phone Machines and settings lies whole at the bottom of its drawer", async ({

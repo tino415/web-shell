@@ -1,10 +1,15 @@
-(define-mode 'list-mode :label "List" :touch-row '(refresh-list close-list))
+(define-mode 'list-mode :label "List" :touch-row '(sort-list filter-list refresh-list close-list))
 
 (define-key list-mode-map "n" 'select-next-row)
 (define-key list-mode-map "<down>" 'select-next-row)
 (define-key list-mode-map "p" 'select-previous-row)
 (define-key list-mode-map "<up>" 'select-previous-row)
 (define-key list-mode-map "RET" 'run-row)
+(define-key list-mode-map "s" 'sort-list)
+(define-key list-mode-map "/" 'filter-list)
+(define-key list-mode-map "m" 'mark-row)
+(define-key list-mode-map "u" 'unmark-row)
+(define-key list-mode-map "U" 'unmark-all-rows)
 (define-key list-mode-map "g" 'refresh-list)
 (define-key list-mode-map "q" 'close-list)
 

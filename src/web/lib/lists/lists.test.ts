@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeEditor } from "../screen/fake-editor.svelte";
-import { intern, list } from "../lisp/values";
+import { intern, list as lispList } from "../lisp/values";
 import { createEditor } from "../kernel/start";
+import { answer, minibufferOpens } from "../kernel/test-support";
 import { messageRows } from "./help-rows";
 import { listsFeature } from "./index";
 import type { ListContent } from "./list-content.svelte";
@@ -40,6 +41,11 @@ describe("listsFeature", () => {
       "show-messages",
       "refresh-list",
       "close-list",
+      "sort-list",
+      "filter-list",
+      "mark-row",
+      "unmark-row",
+      "unmark-all-rows",
     ]) {
       const native = editor.lisp.natives.get(name);
       expect(native?.interactive, name).toBe(true);
@@ -52,7 +58,7 @@ describe("listsFeature", () => {
     expect(editor.lisp.natives.get("close-list")?.button).toBe("Close");
   });
 
-  it("lists the buffers with mode and path, and shows the tapped one", async () => {
+  it("lists the buffers with kind, folder and state, and shows the tapped one", async () => {
     const editor = await installed();
     editor.defineMode({ name: "text-mode", label: "Text" });
     const notes = editor.createBuffer({
@@ -61,14 +67,17 @@ describe("listsFeature", () => {
       mode: "text-mode",
       content: {},
       path: "/w/notes.txt",
+      directory: "/w",
     });
+    notes.modified = true;
+    notes.directory = "/elsewhere";
     editor.show(notes);
     await editor.lisp.run("show-buffers");
     expect(editor.current?.name).toBe("*Buffers*");
     expect(editor.current?.readOnly).toBe(true);
-    expect(shownRows(editor)).toEqual([
-      { title: "notes.txt", detail: "Text · /w/notes.txt", keys: undefined },
-      { title: "*Buffers*", detail: "list-mode", keys: undefined },
+    expect(shownList(editor).rows.map(({ title, fields }) => ({ title, ...fields }))).toEqual([
+      { title: "notes.txt", kind: "Text", folder: "/w", state: "not saved" },
+      { title: "*Buffers*", kind: "list-mode", folder: undefined, state: undefined },
     ]);
     await shownList(editor).rows[0]?.run?.();
     expect(editor.current).toBe(notes);
@@ -355,11 +364,88 @@ describe("listsFeature", () => {
     expect(editor.bufferNamed("*Messages*")).toBeUndefined();
   });
 
+  it("shows a state that changes while Buffers is open", async () => {
+    const editor = await installed();
+    const notes = editor.createBuffer({ kind: "text", name: "notes", mode: "m", content: {} });
+    await editor.lisp.run("show-buffers");
+    const [row] = shownList(editor).rows;
+    expect(row!.fields!.state).toBeUndefined();
+    notes.modified = true;
+    expect(row!.fields!.state).toBe("not saved");
+  });
+
+  it("marks, unmarks and filters from its mode's commands", async () => {
+    const editor = await installed();
+    for (const name of ["a", "b"])
+      editor.createBuffer({ kind: "text", name, mode: "text-mode", content: {} });
+    await editor.lisp.run("show-buffers");
+    const list = shownList(editor);
+    const marked = () => list.markedRows.map(({ title }) => title);
+    await editor.lisp.run("mark-row");
+    await editor.lisp.run("select-next-row");
+    await editor.lisp.run("mark-row");
+    expect(marked()).toEqual(["a", "b"]);
+    await editor.lisp.run("unmark-row");
+    expect(marked()).toEqual(["a"]);
+    await editor.lisp.run("unmark-all-rows");
+    expect(marked()).toEqual([]);
+    expect(list.filterIsAskedFor).toBe(false);
+    await editor.lisp.run("filter-list");
+    expect(list.filterIsAskedFor).toBe(true);
+  });
+
+  it("sorts by the order picked, and turns it round when it is picked again", async () => {
+    const editor = createEditor();
+    await listsFeature().install(editor);
+    for (const name of ["b", "a"])
+      editor.createBuffer({ kind: "text", name, mode: "text-mode", content: {} });
+    await editor.runCommand("show-buffers");
+    const list = editor.current!.content as ListContent;
+    const titles = () => list.visibleRows.map(({ title }) => title);
+
+    const sorting = editor.runCommand("sort-list");
+    await minibufferOpens(editor);
+    expect(editor.minibuffer.active).toMatchObject({
+      prompt: "Sort by: ",
+      candidates: [
+        { value: "Recent", detail: "↑ pick again to turn it round" },
+        { value: "Name" },
+        { value: "Kind" },
+        { value: "Folder" },
+        { value: "State" },
+      ],
+    });
+    await answer(editor, "Name");
+    await sorting;
+    expect(titles()).toEqual(["*Buffers*", "a", "b"]);
+
+    const turning = editor.runCommand("sort-list");
+    await answer(editor, "Name");
+    await turning;
+    expect(titles()).toEqual(["b", "a", "*Buffers*"]);
+  });
+
+  it("gives the actions of Buffers the marked buffers, whatever they are named by now", async () => {
+    const editor = await installed();
+    const shell = editor.createBuffer({ kind: "shell", name: "box 2", mode: "m", content: {} });
+    editor.createBuffer({ kind: "text", name: "other", mode: "m", content: {} });
+    await editor.lisp.run("show-buffers");
+    const list = shownList(editor);
+    list.mark(list.rows.find(({ title }) => title === "box 2")!);
+    shell.name = "box";
+    for (const action of list.actions) await list.runOnMarked(action);
+    expect(list.actions.map(({ label }) => label)).toEqual(["Save", "Close"]);
+    expect(editor.commandsRun).toEqual([
+      { name: "save-buffers", args: [lispList(shell)], startedBy: "list" },
+      { name: "close-buffers", args: [lispList(shell)], startedBy: "list" },
+    ]);
+  });
+
   it("shows a list from Lisp rows running commands and functions", async () => {
     const editor = await installed();
     const action = { lispFunction: true as const, name: "my-action" };
-    const rows = list(
-      list(
+    const rows = lispList(
+      lispList(
         intern(":title"),
         "Save",
         intern(":detail"),
@@ -369,7 +455,7 @@ describe("listsFeature", () => {
         intern(":command"),
         intern("save"),
       ),
-      list(intern(":title"), "Act", intern(":action"), action),
+      lispList(intern(":title"), "Act", intern(":action"), action),
     );
     await editor.lisp.run("show-list", "*Mine*", rows);
     expect(editor.current?.name).toBe("*Mine*");

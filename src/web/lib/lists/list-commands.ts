@@ -1,7 +1,8 @@
-import type { Editor } from "../kernel/contract";
+import type { Buffer, Editor } from "../kernel/contract";
+import { completionFrom } from "../kernel/completion";
 import { currentNameOf } from "../kernel/former-names";
 import type { NativeFunction, Parameter } from "../lisp/contract";
-import { isLispFunction, isSymbol, type LispValue } from "../lisp/values";
+import { isLispFunction, isSymbol, list as lispList, type LispValue } from "../lisp/values";
 import {
   bindingRows,
   bufferRows,
@@ -12,6 +13,7 @@ import {
 } from "./help-rows";
 import { calledFrom } from "./called-from";
 import { rowsOfLisp } from "./lisp-rows";
+import type { ListContent, ListOrder, ListRow, ListSpec } from "./list-content.svelte";
 import { listContentOf, openList, runRow } from "./open-list";
 
 type Command = Omit<NativeFunction, "interactive" | "category" | "parameters"> & {
@@ -40,8 +42,7 @@ function helpCommands(editor: Editor): Command[] {
     {
       name: "show-buffers",
       doc: "List the open buffers; a tap shows one.",
-      run: () =>
-        openList(editor, "*Buffers*", { title: "Buffers", rows: () => bufferRows(editor) }),
+      run: () => openList(editor, "*Buffers*", listOfBuffers(editor)),
     },
     {
       name: "show-keys",
@@ -109,6 +110,35 @@ function helpCommands(editor: Editor): Command[] {
   ];
 }
 
+function listOfBuffers(editor: Editor): ListSpec {
+  const runOnTheBuffers = (command: string) => (marked: readonly ListRow[]) =>
+    editor.runCommand(command, [lispList(...buffersOf(editor, marked))], "list");
+  return {
+    title: "Buffers",
+    rows: () => bufferRows(editor),
+    fields: [
+      { name: "kind", label: "Kind" },
+      { name: "folder", label: "Folder" },
+      {
+        name: "state",
+        label: "State",
+        kind: "state",
+        tones: { "not saved": "warn", running: "ok" },
+      },
+    ],
+    givenOrder: "Recent",
+    actions: [
+      { label: "Save", run: runOnTheBuffers("save-buffers") },
+      { label: "Close", losesWork: true, run: runOnTheBuffers("close-buffers") },
+    ],
+  };
+}
+
+function buffersOf(editor: Editor, rows: readonly ListRow[]): Buffer[] {
+  const ids = new Set(rows.map(({ id }) => id));
+  return editor.buffers.filter(({ id }) => ids.has(String(id)));
+}
+
 function listModeCommands(editor: Editor): Command[] {
   const list = () => listContentOf(editor.current);
   return [
@@ -128,6 +158,36 @@ function listModeCommands(editor: Editor): Command[] {
       run: () => runRow(editor, list()?.rowAtCursor),
     },
     {
+      name: "mark-row",
+      doc: "Mark the row under the cursor for the actions of the list.",
+      run: () => onRowAtCursor(list(), (shown, row) => shown.mark(row)),
+    },
+    {
+      name: "unmark-row",
+      doc: "Take the mark off the row under the cursor.",
+      run: () => onRowAtCursor(list(), (shown, row) => shown.unmark(row)),
+    },
+    {
+      name: "unmark-all-rows",
+      doc: "Take the marks off all rows.",
+      run: () => list()?.unmarkAll(),
+    },
+    {
+      name: "sort-list",
+      button: "Sort",
+      doc: "Sort the rows by the order picked; picking the one in use turns it round.",
+      run: async () => {
+        const shown = list();
+        if (shown !== undefined) await askForTheOrder(editor, shown);
+      },
+    },
+    {
+      name: "filter-list",
+      button: "Filter",
+      doc: "Show only the rows that hold the text typed in the filter field.",
+      run: () => list()?.askForTheFilter(),
+    },
+    {
       name: "refresh-list",
       button: "Refresh",
       doc: "Build the rows again.",
@@ -145,6 +205,30 @@ function listModeCommands(editor: Editor): Command[] {
       },
     },
   ];
+}
+
+async function askForTheOrder(editor: Editor, list: ListContent): Promise<void> {
+  const chosen = await editor.minibuffer.read({
+    prompt: "Sort by: ",
+    completion: completionFrom(
+      list.orders.map((order) => ({ value: order.label, detail: turningOf(list, order) })),
+    ),
+    requireMatch: true,
+  });
+  const order = list.orders.find(({ label }) => label === chosen);
+  if (order) list.sortBy(order);
+}
+
+function turningOf(list: ListContent, order: ListOrder): string | undefined {
+  if (order !== list.sortedBy) return undefined;
+  return list.isTurnedRound ? "↓ pick again to turn it back" : "↑ pick again to turn it round";
+}
+
+function onRowAtCursor(
+  list: ListContent | undefined,
+  change: (list: ListContent, row: ListRow) => void,
+): void {
+  if (list?.rowAtCursor !== undefined) change(list, list.rowAtCursor);
 }
 
 function defineCommand(editor: Editor, command: Command): void {
